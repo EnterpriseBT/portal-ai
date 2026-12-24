@@ -21,7 +21,7 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   }),
 }));
 
-const { toolFailure, bulkPreflightEnvelope } =
+const { toolFailure, bulkPreflightEnvelope, refusalEnvelope } =
   await import("../../tools/tool-error.util.js");
 
 const opts = {
@@ -133,5 +133,47 @@ describe("bulkPreflightEnvelope (#1161)", () => {
       });
     }
     expect(logError).toHaveBeenCalledTimes(2);
+  });
+});
+
+// #1426: the envelope a tool returns for a refusal it caught, which
+// sql_query uses directly and bulkPreflightEnvelope wraps.
+describe("refusalEnvelope (#1426)", () => {
+  it("keeps a 4xx's message, code, recommendation and details", () => {
+    const err = new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      "function not allowed: foo",
+      {
+        recommendation: "Use a listed function.",
+        details: { reason: "unknown_function" },
+      }
+    );
+    expect(refusalEnvelope(err)).toEqual({
+      success: false,
+      message: "function not allowed: foo",
+      code: ApiCode.PORTAL_SQL_FORBIDDEN,
+      recommendation: "Use a listed function.",
+      details: { reason: "unknown_function" },
+    });
+  });
+
+  it("omits a recommendation and details the error doesn't carry", () => {
+    expect(
+      refusalEnvelope(new ApiError(409, ApiCode.SQL_QUERY_JOB_CANCELLED, "x"))
+    ).toEqual({
+      success: false,
+      message: "x",
+      code: ApiCode.SQL_QUERY_JOB_CANCELLED,
+    });
+  });
+
+  it.each([
+    ["a 5xx", new ApiError(500, ApiCode.TOOL_EXECUTION_FAILED, "SELECT …")],
+    ["a plain Error", new Error("boom")],
+    ["a ZodError", z.string().safeParse(1).error],
+    ["a non-Error value", "boom"],
+  ])("returns null for %s", (_label, err) => {
+    expect(refusalEnvelope(err)).toBeNull();
   });
 });

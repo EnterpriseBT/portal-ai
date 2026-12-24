@@ -952,9 +952,12 @@ describe("view_management tools — integration (#645)", () => {
         const query = { sql: "SELECT c_name FROM ne_accounts" };
 
         // Not attached yet. sql_query resolves (and caches) the session's
-        // views, then refuses the unknown relation by throwing.
-        const unknownView = { code: ApiCode.PORTAL_SQL_FORBIDDEN };
-        await expect(call("sql_query", query)).rejects.toMatchObject(
+        // views, then refuses the unknown relation, as a result (#1426).
+        const unknownView = {
+          success: false,
+          code: ApiCode.PORTAL_SQL_FORBIDDEN,
+        };
+        await expect(call("sql_query", query)).resolves.toMatchObject(
           unknownView
         );
 
@@ -988,7 +991,7 @@ describe("view_management tools — integration (#645)", () => {
         expect(
           await call("curated_view_detach", { curatedViewIds: [viewId] })
         ).toMatchObject({ success: true, removed: [viewId] });
-        await expect(call("sql_query", query)).rejects.toMatchObject(
+        await expect(call("sql_query", query)).resolves.toMatchObject(
           unknownView
         );
       });

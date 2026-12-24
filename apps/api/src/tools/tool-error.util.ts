@@ -46,6 +46,33 @@ export function toolFailure(
   return { error: opts.fallback, code: ApiCode.TOOL_EXECUTION_FAILED };
 }
 
+/** A refusal a tool returns: the 4xx `ApiError`'s whole envelope. */
+export interface ToolRefusal {
+  success: false;
+  message: string;
+  code: string;
+  recommendation?: string;
+  details?: Record<string, unknown>;
+}
+
+/**
+ * #1426: a 4xx `ApiError` as a tool result, keeping its message, code,
+ * recommendation and details (a cost estimate, a refusal's `reason`, a
+ * `function_lookup` pointer), so the agent can explain or fix it. `null` for
+ * anything else, which the caller handles as the server's failure.
+ */
+export function refusalEnvelope(err: unknown): ToolRefusal | null {
+  if (!(err instanceof ApiError) || err.status === undefined) return null;
+  if (err.status >= 500) return null;
+  return {
+    success: false,
+    message: err.message,
+    code: err.code,
+    ...(err.recommendation ? { recommendation: err.recommendation } : {}),
+    ...(err.details ? { details: err.details } : {}),
+  };
+}
+
 /** The code both bulk tools answer a non-4xx pre-flight failure with. */
 export const BULK_PREFLIGHT_FAILED = "BULK_JOB_PREFLIGHT_FAILED";
 
@@ -61,15 +88,8 @@ export function bulkPreflightEnvelope(
   err: unknown,
   opts: { tool: string; fallback: string }
 ): Record<string, unknown> {
-  if (err instanceof ApiError && err.status !== undefined && err.status < 500) {
-    return {
-      success: false,
-      message: err.message,
-      code: err.code,
-      ...(err.recommendation ? { recommendation: err.recommendation } : {}),
-      ...(err.details ? { details: err.details } : {}),
-    };
-  }
+  const refusal = refusalEnvelope(err);
+  if (refusal) return { ...refusal };
   const failure = toolFailure(err, opts);
   return {
     success: false,
