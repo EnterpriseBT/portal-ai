@@ -11,6 +11,7 @@ import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 import { PortalSqlService } from "../services/portal-sql.service.js";
 import { JobsService } from "../services/jobs.service.js";
 import { ApiError } from "../services/http.service.js";
+import { refusalEnvelope } from "./tool-error.util.js";
 import {
   CostAcknowledgementService,
   computeSqlQuerySignature,
@@ -144,7 +145,14 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
             portalId,
           });
         } catch (err) {
-          throw withFunctionLookup(err);
+          // #1426: a refusal (the SQL gate's, a Postgres error mapped to a
+          // 400, the cost gate's) is a result the agent can act on. Thrown,
+          // it was stored as the generic "The tool failed while running."
+          // Anything else is still the server's failure.
+          const pointed = withFunctionLookup(err);
+          const refusal = refusalEnvelope(pointed);
+          if (refusal) return refusal;
+          throw pointed;
         }
       },
     });
@@ -219,8 +227,10 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
     // ── Escalation: predictive EXPLAIN trigger (spec D8a, hybrid).
     //    EXPLAIN the validated query (non-executing); if PG's estimated
     //    plan cost crosses the threshold, escalate up front — no wasted
-    //    synchronous attempt. EXPLAIN failures degrade to the sync path
-    //    (the 30s backstop below still protects us), so swallow here.
+    //    synchronous attempt. A refusal is final (#1426): the sync path
+    //    would refuse the same query. A timeout or a server failure
+    //    degrades to the sync path (the 30s backstop below still protects
+    //    us).
     if (escalationEnabled) {
       const estimate = await PortalSqlService.explainSqlQuery({
         sql,
@@ -228,6 +238,7 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
         organizationId,
         userId,
       }).catch((err) => {
+        if (refusalEnvelope(err) && !isPortalSqlTimeout(err)) throw err;
         logger.info(
           { stationId, err },
           "sql_query EXPLAIN probe failed; falling back to sync path"

@@ -213,7 +213,8 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
       estimatedRows: 5_000_000,
     });
 
-    await expect(execEsc()).rejects.toMatchObject({
+    await expect(execEsc()).resolves.toMatchObject({
+      success: false,
       code: ApiCode.SQL_QUERY_COST_NOT_ACKNOWLEDGED,
     });
     // No wasted synchronous attempt, and the rejection is recorded.
@@ -258,13 +259,14 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
       new ApiError(400, ApiCode.PORTAL_SQL_TIMEOUT, "query timed out (30s)")
     );
 
-    await expect(execEsc()).rejects.toMatchObject({
+    await expect(execEsc()).resolves.toMatchObject({
+      success: false,
       code: ApiCode.SQL_QUERY_COST_NOT_ACKNOWLEDGED,
     });
     expect(mockRecordRejection).toHaveBeenCalledTimes(1);
   });
 
-  it("rethrows a non-timeout sync error without escalating", async () => {
+  it("returns a non-timeout refusal without escalating (#1426)", async () => {
     mockExplainSqlQuery.mockResolvedValueOnce({
       totalCost: 10,
       estimatedRows: 5,
@@ -273,10 +275,83 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
       new ApiError(400, ApiCode.PORTAL_SQL_FORBIDDEN, "nope")
     );
 
-    await expect(execEsc()).rejects.toMatchObject({
+    await expect(execEsc()).resolves.toMatchObject({
+      success: false,
       code: ApiCode.PORTAL_SQL_FORBIDDEN,
     });
     expect(mockRecordRejection).not.toHaveBeenCalled();
+  });
+
+  // #1426: a refusal is a result the agent can act on, not a crash.
+  it("keeps the cost estimate on the cost rejection it returns", async () => {
+    mockExplainSqlQuery.mockResolvedValueOnce({
+      totalCost: 2_000_000,
+      estimatedRows: 5_000_000,
+    });
+
+    await expect(execEsc()).resolves.toMatchObject({
+      success: false,
+      code: ApiCode.SQL_QUERY_COST_NOT_ACKNOWLEDGED,
+      recommendation: expect.any(String),
+      details: { estimatedCost: 2_000_000, estimatedRows: 5_000_000 },
+    });
+  });
+
+  it("returns the EXPLAIN probe's refusal without running the query again", async () => {
+    mockExplainSqlQuery.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        "schema-qualified relation not allowed: pg_catalog.pg_class"
+      )
+    );
+
+    await expect(execEsc()).resolves.toMatchObject({
+      success: false,
+      code: ApiCode.PORTAL_SQL_FORBIDDEN,
+      message: "schema-qualified relation not allowed: pg_catalog.pg_class",
+    });
+    expect(mockAnalyticsSqlQuery).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the sync path when the EXPLAIN probe times out", async () => {
+    mockExplainSqlQuery.mockRejectedValueOnce(
+      new ApiError(400, ApiCode.PORTAL_SQL_TIMEOUT, "query timed out (30s)")
+    );
+    mockAnalyticsSqlQuery.mockResolvedValueOnce({ rows: [{ x: 1 }] });
+
+    await expect(execEsc()).resolves.toEqual({
+      rows: [{ x: 1 }],
+      pipeline: INLINE_PIPELINE,
+    });
+  });
+
+  it("falls back to the sync path when the EXPLAIN probe fails with a 5xx", async () => {
+    mockExplainSqlQuery.mockRejectedValueOnce(
+      new ApiError(503, ApiCode.DB_ADMISSION_TIMEOUT, "busy")
+    );
+    mockAnalyticsSqlQuery.mockResolvedValueOnce({ rows: [{ x: 1 }] });
+
+    await expect(execEsc()).resolves.toEqual({
+      rows: [{ x: 1 }],
+      pipeline: INLINE_PIPELINE,
+    });
+  });
+
+  it("still throws a server failure from the sync path", async () => {
+    mockExplainSqlQuery.mockResolvedValueOnce({
+      totalCost: 10,
+      estimatedRows: 5,
+    });
+    const fault = new ApiError(
+      500,
+      ApiCode.TOOL_EXECUTION_FAILED,
+      "Database error (XX000)"
+    );
+    mockAnalyticsSqlQuery.mockRejectedValueOnce(fault);
+
+    // handleToolError stores the generic failure; no raw text is returned.
+    await expect(execEsc()).rejects.toBe(fault);
   });
 
   it("on retry-with-ack (valid) enqueues the job and returns the handle envelope", async () => {
@@ -315,10 +390,11 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
     expect(result).toMatchObject({ pipeline: INLINE_PIPELINE });
   });
 
-  it("rejects retry-with-ack when the acknowledgement is invalid (no prior rejection)", async () => {
+  it("refuses retry-with-ack when the acknowledgement is invalid (no prior rejection)", async () => {
     mockValidateAck.mockResolvedValueOnce({ ok: false, reason: "missing" });
 
-    await expect(execEsc({ acknowledgeCost: true })).rejects.toMatchObject({
+    await expect(execEsc({ acknowledgeCost: true })).resolves.toMatchObject({
+      success: false,
       code: ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID,
     });
     expect(mockJobsCreate).not.toHaveBeenCalled();
@@ -333,7 +409,8 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
       error: null,
     });
 
-    await expect(execEsc({ acknowledgeCost: true })).rejects.toMatchObject({
+    await expect(execEsc({ acknowledgeCost: true })).resolves.toMatchObject({
+      success: false,
       code: ApiCode.SQL_QUERY_JOB_CANCELLED,
     });
   });
@@ -347,7 +424,8 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
       error: "boom",
     });
 
-    await expect(execEsc({ acknowledgeCost: true })).rejects.toMatchObject({
+    await expect(execEsc({ acknowledgeCost: true })).resolves.toMatchObject({
+      success: false,
       code: ApiCode.SQL_QUERY_JOB_FAILED,
     });
   });
@@ -365,7 +443,8 @@ describe("SqlQueryTool — function refusals point at function_lookup (#1370)", 
         { reason: "unknown_function", function: "foo_bar" }
       )
     );
-    await expect(execSync()).rejects.toMatchObject({
+    await expect(execSync()).resolves.toMatchObject({
+      success: false,
       message:
         "function not allowed: foo_bar. Call `function_lookup` to find a function that does this.",
     });
@@ -385,7 +464,8 @@ describe("SqlQueryTool — function refusals point at function_lookup (#1370)", 
           }
         )
       );
-      await expect(execSync()).rejects.toMatchObject({
+      await expect(execSync()).resolves.toMatchObject({
+        success: false,
         code: ApiCode.PORTAL_SQL_FORBIDDEN,
         message:
           "MARGIN takes 2 arguments, got 1. Call `function_lookup` for its arguments and an example.",
@@ -402,6 +482,11 @@ describe("SqlQueryTool — function refusals point at function_lookup (#1370)", 
       { reason: "schema_qualified_function" }
     );
     mockAnalyticsSqlQuery.mockRejectedValueOnce(refusal);
-    await expect(execSync()).rejects.toBe(refusal);
+    await expect(execSync()).resolves.toEqual({
+      success: false,
+      code: ApiCode.PORTAL_SQL_FORBIDDEN,
+      message: "schema-qualified function not allowed: platform.margin",
+      details: { reason: "schema_qualified_function" },
+    });
   });
 });
