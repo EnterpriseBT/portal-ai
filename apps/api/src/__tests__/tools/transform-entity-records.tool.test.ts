@@ -1109,8 +1109,8 @@ describe("TransformEntityRecordsTool — behind the lock gate (#811)", () => {
 });
 
 describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
-  // The compute breaks a ROWS frame's ties on the record id; the agent says
-  // so when it explains the values, and drops ROWS when ties should match.
+  // The compute breaks ties on the record id except where they're meant to
+  // match; the agent says which when it explains the values.
   it("says how a window's ties are broken", () => {
     const text = JSON.stringify(
       (
@@ -1120,7 +1120,7 @@ describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
       ).toJSONSchema?.() ?? new TransformEntityRecordsTool().schema
     );
     expect(text).toContain(
-      "Ties in a `ROWS` frame are broken on `entity_record_id`"
+      "Ties in the window's order break on `entity_record_id`, except RANK-type functions"
     );
   });
 });

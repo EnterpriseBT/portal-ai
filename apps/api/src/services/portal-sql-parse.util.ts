@@ -131,8 +131,12 @@ export interface ParsedWindow {
   named: boolean;
   /** The frame is a ROWS frame. */
   rowsFrame: boolean;
-  /** The frame is the default one (none written). */
-  defaultFrame: boolean;
+  /** A frame is written (ROWS, RANGE or GROUPS), not the default one. */
+  explicitFrame: boolean;
+  /** The frame treats tied rows as one unit on purpose: a RANGE or GROUPS
+   *  frame with an offset (RANGE allows only one ORDER BY column there), or
+   *  EXCLUDE GROUP / EXCLUDE TIES. */
+  peerFrame: boolean;
   /** The window has an ORDER BY. */
   ordered: boolean;
   /** Its ORDER BY already ends on `entity_record_id`. */
@@ -153,7 +157,11 @@ interface RawWindowDef {
 
 // Postgres's FRAMEOPTION_* bits (nodes/parsenodes.h).
 const FRAMEOPTION_NONDEFAULT = 0x1;
+const FRAMEOPTION_RANGE = 0x2;
 const FRAMEOPTION_ROWS = 0x4;
+const FRAMEOPTION_GROUPS = 0x8;
+const FRAMEOPTION_OFFSETS = 0x800 | 0x1000 | 0x2000 | 0x4000;
+const FRAMEOPTION_EXCLUDE_PEERS = 0x10000 | 0x20000;
 
 function describeWindow(w: RawWindowDef): ParsedWindow {
   const order = w.orderClause ?? [];
@@ -163,7 +171,11 @@ function describeWindow(w: RawWindowDef): ParsedWindow {
     location: w.location ?? -1,
     named: Boolean(w.refname || w.name),
     rowsFrame: (frame & FRAMEOPTION_ROWS) !== 0,
-    defaultFrame: (frame & FRAMEOPTION_NONDEFAULT) === 0,
+    explicitFrame: (frame & FRAMEOPTION_NONDEFAULT) !== 0,
+    peerFrame:
+      ((frame & (FRAMEOPTION_RANGE | FRAMEOPTION_GROUPS)) !== 0 &&
+        (frame & FRAMEOPTION_OFFSETS) !== 0) ||
+      (frame & FRAMEOPTION_EXCLUDE_PEERS) !== 0,
     ordered: order.length > 0,
     endsOnRecordId:
       last?.length === 1 && last[0]?.String?.sval === "entity_record_id",
@@ -821,8 +833,8 @@ export function parseTransformProjection(
 }
 
 /**
- * #1417: window functions whose value depends on the order of rows that tie
- * on the window's ORDER BY, without a frame. Frames ignore them.
+ * #1417: window functions that ignore the frame and number or offset rows,
+ * so tied rows get values in scan order whatever the frame says.
  */
 const ROW_ORDER_WINDOW_FUNCTIONS = new Set([
   "row_number",
@@ -830,6 +842,46 @@ const ROW_ORDER_WINDOW_FUNCTIONS = new Set([
   "lag",
   "lead",
 ]);
+
+/** #1417: window functions that give tied rows one shared value by design. */
+const PEER_WINDOW_FUNCTIONS = new Set([
+  "rank",
+  "dense_rank",
+  "percent_rank",
+  "cume_dist",
+]);
+
+/**
+ * #1417: aggregates whose result doesn't depend on the order rows arrive in,
+ * so a RANGE or GROUPS frame (the default included) gives tied rows the same,
+ * well-defined value. Any other aggregate or value function (EMA, NPV, IRR,
+ * first_value, last_value, nth_value, array_agg, string_agg) reads the tied
+ * rows in scan order.
+ */
+const ORDER_FREE_AGGREGATES = new Set([
+  "count",
+  "sum",
+  "avg",
+  "min",
+  "max",
+  "median",
+  "stddev",
+  "stddev_samp",
+  "stddev_pop",
+  "variance",
+  "var_samp",
+  "var_pop",
+  "bool_and",
+  "bool_or",
+  "every",
+  "bit_and",
+  "bit_or",
+  "corr",
+  "covar_samp",
+  "covar_pop",
+]);
+
+const FRAME_KEYWORDS = new Set(["rows", "range", "groups"]);
 
 const SELECT_FENCE_PREFIX_BYTES = Buffer.byteLength("SELECT \n", "utf8");
 
@@ -843,16 +895,17 @@ const isWordByte = (b: number): boolean =>
 
 /**
  * #1417: from a window's `(` at byte `open`, its matching `)` and the last
- * bare `ROWS` word at its top level (the frame keyword: a frame's offsets
- * can't reference a column). Strings, quoted identifiers, dollar quotes and
+ * bare `ROWS`, `RANGE` or `GROUPS` word at its top level: the frame keyword
+ * when a frame is written (a frame's offsets can't reference a column, and
+ * EXCLUDE says GROUP, not GROUPS). Strings, quoted identifiers, dollar quotes and
  * comments are skipped, so nothing inside them counts.
  */
 function scanWindow(
   buf: Buffer,
   open: number
-): { close: number; rowsAt: number } {
+): { close: number; frameAt: number } {
   let depth = 0;
-  let rowsAt = -1;
+  let frameAt = -1;
   let i = open;
   while (i < buf.length) {
     const b = buf[i]!;
@@ -906,15 +959,17 @@ function scanWindow(
       while (i < buf.length && isWordByte(buf[i]!)) i++;
       if (
         depth === 1 &&
-        buf.subarray(start, i).toString("latin1").toLowerCase() === "rows"
+        FRAME_KEYWORDS.has(
+          buf.subarray(start, i).toString("latin1").toLowerCase()
+        )
       ) {
-        rowsAt = start;
+        frameAt = start;
       }
     } else if (b === 0x28) {
       depth++;
       i++;
     } else if (b === 0x29) {
-      if (--depth === 0) return { close: i, rowsAt };
+      if (--depth === 0) return { close: i, frameAt };
       i++;
     } else i++;
   }
@@ -924,20 +979,36 @@ function scanWindow(
 const needsTiebreak = (c: ParsedFunctionCall): boolean => {
   const w = c.window;
   if (!w || w.named || w.endsOnRecordId || w.location < 0) return false;
-  if (w.rowsFrame) return true;
-  return (
-    w.defaultFrame && ROW_ORDER_WINDOW_FUNCTIONS.has(c.name.split(".").pop()!)
-  );
+  const name = c.name.split(".").pop()!;
+  if (PEER_WINDOW_FUNCTIONS.has(name) || w.peerFrame) return false;
+  if (ROW_ORDER_WINDOW_FUNCTIONS.has(name) || w.rowsFrame) return true;
+  // RANGE or GROUPS, the default frame included: tied rows are peers. An
+  // order-free aggregate gives peers one value; anything else reads them in
+  // scan order. An unordered window is the whole partition, and ordering it
+  // would turn it into a running one, so it's left as written.
+  return w.ordered && !ORDER_FREE_AGGREGATES.has(name);
 };
 
 /**
  * #1417: a whole-source projection, with `entity_record_id` appended to the
- * ORDER BY of every window whose value depends on the order of rows that tie
- * on it: a ROWS frame (a running sum ordered by region gave each tied record
- * a value in scan order), and `row_number`, `ntile`, `lag` and `lead`. A
- * RANGE or GROUPS frame treats ties as peers and is left as written, as is a
- * named window. The record id is unique per source row, so the values no
- * longer depend on the plan. The result is checked by parsing it again.
+ * ORDER BY of every window whose value would otherwise depend on the order
+ * Postgres reads rows that tie on it:
+ *
+ * - `row_number`, `ntile`, `lag` and `lead`, whatever the frame;
+ * - any function over a ROWS frame (a running sum ordered by region gave
+ *   each tied record a value in scan order);
+ * - an ordered window over a RANGE or GROUPS frame (the default included)
+ *   whose function isn't an order-free aggregate: EMA, NPV, IRR,
+ *   first_value, last_value, nth_value, array_agg, string_agg. Each tied
+ *   record then gets its own running value, in record-id order.
+ *
+ * Left as written: the rank family (ties share a rank by design), an
+ * order-free aggregate over RANGE or GROUPS (ties share one well-defined
+ * value), a frame that treats ties as a unit on purpose (RANGE or GROUPS
+ * with an offset, EXCLUDE GROUP or TIES), an unordered window (the whole partition)
+ * and a named one. The id goes before a written frame, or before the `)`.
+ * The record id is unique per source row, so the values no longer depend
+ * on the plan. The result is checked by parsing it again.
  */
 export function tiebreakTransformWindows(fragment: string): string {
   const { parsed } = parseTransformProjection(fragment);
@@ -946,11 +1017,11 @@ export function tiebreakTransformWindows(fragment: string): string {
   const wrapped = Buffer.from(`SELECT ${fenceSql(fragment)}`, "utf8");
   const inserts = targets.map((c) => {
     const w = c.window!;
-    const { close, rowsAt } = scanWindow(wrapped, w.location);
-    if (w.rowsFrame && rowsAt < 0) {
-      throw new Error("tiebreakTransformWindows: ROWS frame not found");
+    const { close, frameAt } = scanWindow(wrapped, w.location);
+    if (w.explicitFrame && frameAt < 0) {
+      throw new Error("tiebreakTransformWindows: frame not found");
     }
-    const at = w.rowsFrame ? rowsAt : close;
+    const at = w.explicitFrame ? frameAt : close;
     const text = w.ordered
       ? ` , "entity_record_id" `
       : ` ORDER BY "entity_record_id" `;

@@ -703,6 +703,63 @@ describe("tiebreakTransformWindows (#1417)", () => {
     );
   });
 
+  it("leaves the rank family alone, even over a ROWS frame", () => {
+    for (const f of [
+      `rank() OVER (ORDER BY c_r ${ROWS}) AS k`,
+      `dense_rank() OVER (ORDER BY c_r) AS k`,
+      `percent_rank() OVER (PARTITION BY c_p ORDER BY c_r ${ROWS}) AS k`,
+      `cume_dist() OVER (ORDER BY c_r) AS k`,
+    ]) {
+      expect(tiebreakTransformWindows(f)).toBe(f);
+    }
+  });
+
+  it("tiebreaks row_number before an explicit RANGE or GROUPS frame", () => {
+    expect(
+      tiebreakTransformWindows(
+        `row_number() OVER (ORDER BY c_r RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS n`
+      )
+    ).toBe(
+      `row_number() OVER (ORDER BY c_r  , "entity_record_id" RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS n`
+    );
+    expect(
+      tiebreakTransformWindows(
+        `ntile(4) OVER (ORDER BY c_r GROUPS UNBOUNDED PRECEDING) AS q`
+      )
+    ).toBe(
+      `ntile(4) OVER (ORDER BY c_r  , "entity_record_id" GROUPS UNBOUNDED PRECEDING) AS q`
+    );
+  });
+
+  it("tiebreaks an order-sensitive function under the default frame", () => {
+    expect(
+      tiebreakTransformWindows(`EMA(c_a, 0.2) OVER (ORDER BY c_d) AS e`)
+    ).toBe(`EMA(c_a, 0.2) OVER (ORDER BY c_d , "entity_record_id" ) AS e`);
+    for (const f of [
+      `last_value(c_a) OVER (ORDER BY c_d) AS v`,
+      `first_value(c_a) OVER (PARTITION BY c_p ORDER BY c_d) AS v`,
+      `nth_value(c_a, 2) OVER (ORDER BY c_d) AS v`,
+      `array_agg(c_a) OVER (ORDER BY c_d) AS v`,
+      `NPV(0.1, c_a) OVER (ORDER BY c_d) AS v`,
+    ]) {
+      expect(tiebreakTransformWindows(f)).toContain(
+        `c_d , "entity_record_id" )`
+      );
+    }
+  });
+
+  it("leaves frames that treat ties as a unit, and unordered windows, as written", () => {
+    for (const f of [
+      `EMA(c_a, 0.2) OVER (ORDER BY c_d RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS e`,
+      `last_value(c_a) OVER (ORDER BY c_d GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) AS v`,
+      `sum(c_a) OVER (ORDER BY c_d ${ROWS} EXCLUDE TIES) AS s`,
+      `array_agg(c_a) OVER (PARTITION BY c_p) AS v`,
+      `avg(c_a) OVER (ORDER BY c_d GROUPS UNBOUNDED PRECEDING) AS v`,
+    ]) {
+      expect(tiebreakTransformWindows(f)).toBe(f);
+    }
+  });
+
   it("rewrites each window in a projection with several", () => {
     const out = tiebreakTransformWindows(
       `sum(c_a) OVER (ORDER BY c_d ${ROWS}) AS a, ` +

@@ -309,6 +309,27 @@ describe("whole-source transform staging (#1417)", () => {
     }
   });
 
+  // The rank family ignores the frame: tied records share a rank, so the
+  // tiebreak must not reach it even over a ROWS frame.
+  it("keeps tied ranks shared over a ROWS frame", async () => {
+    const t = await seed();
+    const projection =
+      `rank() OVER (ORDER BY "${t.region}" ` +
+      `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS k`;
+    const jobId = newJob();
+    await BulkTransformService.computeStaging({
+      jobId,
+      sourceConnectorEntityId: t.entityId,
+      organizationId: t.organizationId,
+      expression: projection,
+      dedupeByKey: false,
+    });
+    const staged = await readAll(jobId);
+    expect(
+      [...staged.values()].map((r) => Number(r.k)).sort((a, b) => a - b)
+    ).toEqual([1, 1, 1, 1, 5, 5, 5]);
+  });
+
   it("computes a platform median per group", async () => {
     const t = await seed();
     const projection = `median("${t.amount}") OVER (PARTITION BY "${t.region}") AS m`;

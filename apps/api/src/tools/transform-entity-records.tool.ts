@@ -87,8 +87,9 @@ const ExpressionSchema = z.discriminatedUnion("kind", [
         "Projection of ONLY the derived columns, each `<expr> AS <alias>` " +
           "(bare columns are rejected). A window (`… OVER (…)`) is computed " +
           "over every record the filter selects, as the job found them; an " +
-          "aggregate needs `OVER`. Ties in a `ROWS` frame are broken on " +
-          "`entity_record_id`; without one, tied records share a value. " +
+          "aggregate needs `OVER`. Ties in the window's order break on " +
+          "`entity_record_id`, except RANK-type functions and " +
+          "SUM/COUNT/AVG/MIN/MAX without `ROWS`: ties share those. " +
           "A write to the source entity fills the record each row came " +
           "from. E.g. " +
           '`("c_min_km" + "c_max_km") / 2.0 AS avg_km`.'
