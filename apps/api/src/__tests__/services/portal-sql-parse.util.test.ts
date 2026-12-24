@@ -19,6 +19,7 @@ import {
   ROW_SET_FUNCTION,
   AGGREGATE_WITHOUT_OVER,
   parseTransformProjection,
+  tiebreakTransformWindows,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -640,5 +641,73 @@ describe("parseTransformProjection — whole-source windows (#1417)", () => {
         /computes over many rows/
       );
     }
+  });
+});
+
+describe("tiebreakTransformWindows (#1417)", () => {
+  const ROWS = "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW";
+
+  it("appends the record id to a ROWS frame's ORDER BY", () => {
+    expect(
+      tiebreakTransformWindows(
+        `sum("c_amount") OVER (ORDER BY "c_region" ${ROWS}) AS r`
+      )
+    ).toBe(
+      `sum("c_amount") OVER (ORDER BY "c_region"  , "entity_record_id" ${ROWS}) AS r`
+    );
+  });
+
+  it("keeps a sort direction and adds an ORDER BY to an unordered ROWS frame", () => {
+    expect(
+      tiebreakTransformWindows(
+        `sum(c_a) over (partition by c_p order by c_r desc nulls last rows unbounded preceding) AS r, ` +
+          `sum(c_a) OVER (ROWS UNBOUNDED PRECEDING) AS s`
+      )
+    ).toBe(
+      `sum(c_a) over (partition by c_p order by c_r desc nulls last  , "entity_record_id" rows unbounded preceding) AS r, ` +
+        `sum(c_a) OVER ( ORDER BY "entity_record_id" ROWS UNBOUNDED PRECEDING) AS s`
+    );
+  });
+
+  it("orders row_number, ntile, lag and lead by the record id last", () => {
+    expect(
+      tiebreakTransformWindows(
+        `row_number() OVER (ORDER BY c_r) AS n, lag(c_a) OVER (PARTITION BY c_p) AS l`
+      )
+    ).toBe(
+      `row_number() OVER (ORDER BY c_r , "entity_record_id" ) AS n, ` +
+        `lag(c_a) OVER (PARTITION BY c_p ORDER BY "entity_record_id" ) AS l`
+    );
+  });
+
+  it("leaves peer-aware windows, and one already tiebroken, as written", () => {
+    const fragments = [
+      `sum(c_a) OVER (ORDER BY c_r) AS r`,
+      `rank() OVER (ORDER BY c_r) AS k`,
+      `sum(c_a) OVER (ORDER BY c_r RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS g`,
+      `sum(c_a) OVER (ORDER BY c_r, "entity_record_id" ${ROWS}) AS t`,
+      `sum(c_a) OVER () AS total`,
+      `c_a * 2 AS doubled`,
+    ];
+    for (const f of fragments) expect(tiebreakTransformWindows(f)).toBe(f);
+  });
+
+  it("finds the frame past strings, quoted names and comments that say rows", () => {
+    const out = tiebreakTransformWindows(
+      `sum(c_a) OVER (PARTITION BY "rows" ORDER BY c_r || 'rows) rows' ` +
+        `/* rows ( */ ${ROWS}) AS "rows é"`
+    );
+    expect(out).toBe(
+      `sum(c_a) OVER (PARTITION BY "rows" ORDER BY c_r || 'rows) rows' ` +
+        `/* rows ( */  , "entity_record_id" ${ROWS}) AS "rows é"`
+    );
+  });
+
+  it("rewrites each window in a projection with several", () => {
+    const out = tiebreakTransformWindows(
+      `sum(c_a) OVER (ORDER BY c_d ${ROWS}) AS a, ` +
+        `avg(c_a) OVER (ORDER BY c_d ROWS 2 PRECEDING) AS b`
+    );
+    expect(out.match(/"entity_record_id"/g)).toHaveLength(2);
   });
 });

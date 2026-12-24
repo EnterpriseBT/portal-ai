@@ -1109,9 +1109,9 @@ describe("TransformEntityRecordsTool — behind the lock gate (#811)", () => {
 });
 
 describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
-  // A running window over a column with ties gave each tied record a value
-  // that depended on scan order; the agent needs a unique tiebreak.
-  it("tells the agent to end a running window's ORDER BY in a unique column", () => {
+  // The compute breaks a ROWS frame's ties on the record id; the agent says
+  // so when it explains the values, and drops ROWS when ties should match.
+  it("says how a window's ties are broken", () => {
     const text = JSON.stringify(
       (
         new TransformEntityRecordsTool().schema as unknown as {
@@ -1119,6 +1119,8 @@ describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
         }
       ).toJSONSchema?.() ?? new TransformEntityRecordsTool().schema
     );
-    expect(text).toContain("tiebreak on `entity_record_id`");
+    expect(text).toContain(
+      "Ties in a `ROWS` frame are broken on `entity_record_id`"
+    );
   });
 });

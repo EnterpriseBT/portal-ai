@@ -116,9 +116,58 @@ export interface ParsedFunctionCall {
   nonLiteralArgs: ReadonlySet<number>;
   /** #1370: called with `OVER (…)`, as a window function. */
   windowed: boolean;
+  /** #1417: the call's window, when it has one. */
+  window?: ParsedWindow;
   /** #1370: written with aggregate-only syntax: `*`, `DISTINCT`, an ORDER BY
    *  inside the call, `FILTER` or `WITHIN GROUP`. */
   aggregateSyntax: boolean;
+}
+
+/** #1417: what the tiebreak needs to know about one call's window. */
+export interface ParsedWindow {
+  /** UTF-8 byte offset of the window's `(` in the parsed text. */
+  location: number;
+  /** `OVER w` or `OVER (w …)`: a named window, left as written. */
+  named: boolean;
+  /** The frame is a ROWS frame. */
+  rowsFrame: boolean;
+  /** The frame is the default one (none written). */
+  defaultFrame: boolean;
+  /** The window has an ORDER BY. */
+  ordered: boolean;
+  /** Its ORDER BY already ends on `entity_record_id`. */
+  endsOnRecordId: boolean;
+}
+
+interface RawWindowDef {
+  name?: string;
+  refname?: string;
+  orderClause?: Array<{
+    SortBy?: {
+      node?: { ColumnRef?: { fields?: Array<{ String?: { sval?: string } }> } };
+    };
+  }>;
+  frameOptions?: number;
+  location?: number;
+}
+
+// Postgres's FRAMEOPTION_* bits (nodes/parsenodes.h).
+const FRAMEOPTION_NONDEFAULT = 0x1;
+const FRAMEOPTION_ROWS = 0x4;
+
+function describeWindow(w: RawWindowDef): ParsedWindow {
+  const order = w.orderClause ?? [];
+  const last = order[order.length - 1]?.SortBy?.node?.ColumnRef?.fields;
+  const frame = w.frameOptions ?? 0;
+  return {
+    location: w.location ?? -1,
+    named: Boolean(w.refname || w.name),
+    rowsFrame: (frame & FRAMEOPTION_ROWS) !== 0,
+    defaultFrame: (frame & FRAMEOPTION_NONDEFAULT) === 0,
+    ordered: order.length > 0,
+    endsOnRecordId:
+      last?.length === 1 && last[0]?.String?.sval === "entity_record_id",
+  };
 }
 
 export interface ParsedPortalSql {
@@ -195,7 +244,7 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
       const fc = value as {
         funcname?: unknown[];
         args?: unknown[];
-        over?: unknown;
+        over?: RawWindowDef;
         agg_star?: boolean;
         agg_distinct?: boolean;
         agg_order?: unknown[];
@@ -234,6 +283,7 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
           stringLiterals,
           nonLiteralArgs,
           windowed: fc.over != null,
+          ...(fc.over != null ? { window: describeWindow(fc.over) } : {}),
           aggregateSyntax:
             fc.agg_star === true ||
             fc.agg_distinct === true ||
@@ -770,6 +820,157 @@ export function parseTransformProjection(
   return { parsed, wholeSource: parsed.calls.some((c) => c.windowed) };
 }
 
+/**
+ * #1417: window functions whose value depends on the order of rows that tie
+ * on the window's ORDER BY, without a frame. Frames ignore them.
+ */
+const ROW_ORDER_WINDOW_FUNCTIONS = new Set([
+  "row_number",
+  "ntile",
+  "lag",
+  "lead",
+]);
+
+const SELECT_FENCE_PREFIX_BYTES = Buffer.byteLength("SELECT \n", "utf8");
+
+const isWordByte = (b: number): boolean =>
+  (b >= 0x30 && b <= 0x39) ||
+  (b >= 0x41 && b <= 0x5a) ||
+  (b >= 0x61 && b <= 0x7a) ||
+  b === 0x5f ||
+  b === 0x24 ||
+  b >= 0x80;
+
+/**
+ * #1417: from a window's `(` at byte `open`, its matching `)` and the last
+ * bare `ROWS` word at its top level (the frame keyword: a frame's offsets
+ * can't reference a column). Strings, quoted identifiers, dollar quotes and
+ * comments are skipped, so nothing inside them counts.
+ */
+function scanWindow(
+  buf: Buffer,
+  open: number
+): { close: number; rowsAt: number } {
+  let depth = 0;
+  let rowsAt = -1;
+  let i = open;
+  while (i < buf.length) {
+    const b = buf[i]!;
+    const next = buf[i + 1];
+    if (b === 0x27) {
+      // '…', with '' escapes; E'…' also takes backslash escapes.
+      const p = buf[i - 1];
+      const escapes =
+        (p === 0x45 || p === 0x65) && !isWordByte(buf[i - 2] ?? 0x20);
+      i++;
+      while (i < buf.length) {
+        if (escapes && buf[i] === 0x5c) i += 2;
+        else if (buf[i] === 0x27 && buf[i + 1] === 0x27) i += 2;
+        else if (buf[i] === 0x27) break;
+        else i++;
+      }
+      i++;
+    } else if (b === 0x22) {
+      i++;
+      while (i < buf.length) {
+        if (buf[i] === 0x22 && buf[i + 1] === 0x22) i += 2;
+        else if (buf[i] === 0x22) break;
+        else i++;
+      }
+      i++;
+    } else if (b === 0x2d && next === 0x2d) {
+      while (i < buf.length && buf[i] !== 0x0a) i++;
+    } else if (b === 0x2f && next === 0x2a) {
+      let nest = 0;
+      while (i < buf.length) {
+        if (buf[i] === 0x2f && buf[i + 1] === 0x2a) {
+          nest++;
+          i += 2;
+        } else if (buf[i] === 0x2a && buf[i + 1] === 0x2f) {
+          i += 2;
+          if (--nest === 0) break;
+        } else i++;
+      }
+    } else if (b === 0x24 && !isWordByte(buf[i - 1] ?? 0x20)) {
+      const tag = /^\$(?:[A-Za-z_\x80-\uffff][\w\x80-\uffff]*)?\$/.exec(
+        buf.subarray(i, i + 64).toString("latin1")
+      );
+      if (!tag) {
+        i++;
+        continue;
+      }
+      const end = buf.indexOf(tag[0], i + tag[0].length, "latin1");
+      i = end < 0 ? buf.length : end + tag[0].length;
+    } else if (isWordByte(b) && !(b >= 0x30 && b <= 0x39)) {
+      const start = i;
+      while (i < buf.length && isWordByte(buf[i]!)) i++;
+      if (
+        depth === 1 &&
+        buf.subarray(start, i).toString("latin1").toLowerCase() === "rows"
+      ) {
+        rowsAt = start;
+      }
+    } else if (b === 0x28) {
+      depth++;
+      i++;
+    } else if (b === 0x29) {
+      if (--depth === 0) return { close: i, rowsAt };
+      i++;
+    } else i++;
+  }
+  throw new Error("tiebreakTransformWindows: unbalanced window");
+}
+
+const needsTiebreak = (c: ParsedFunctionCall): boolean => {
+  const w = c.window;
+  if (!w || w.named || w.endsOnRecordId || w.location < 0) return false;
+  if (w.rowsFrame) return true;
+  return (
+    w.defaultFrame && ROW_ORDER_WINDOW_FUNCTIONS.has(c.name.split(".").pop()!)
+  );
+};
+
+/**
+ * #1417: a whole-source projection, with `entity_record_id` appended to the
+ * ORDER BY of every window whose value depends on the order of rows that tie
+ * on it: a ROWS frame (a running sum ordered by region gave each tied record
+ * a value in scan order), and `row_number`, `ntile`, `lag` and `lead`. A
+ * RANGE or GROUPS frame treats ties as peers and is left as written, as is a
+ * named window. The record id is unique per source row, so the values no
+ * longer depend on the plan. The result is checked by parsing it again.
+ */
+export function tiebreakTransformWindows(fragment: string): string {
+  const { parsed } = parseTransformProjection(fragment);
+  const targets = parsed.calls.filter(needsTiebreak);
+  if (targets.length === 0) return fragment;
+  const wrapped = Buffer.from(`SELECT ${fenceSql(fragment)}`, "utf8");
+  const inserts = targets.map((c) => {
+    const w = c.window!;
+    const { close, rowsAt } = scanWindow(wrapped, w.location);
+    if (w.rowsFrame && rowsAt < 0) {
+      throw new Error("tiebreakTransformWindows: ROWS frame not found");
+    }
+    const at = w.rowsFrame ? rowsAt : close;
+    const text = w.ordered
+      ? ` , "entity_record_id" `
+      : ` ORDER BY "entity_record_id" `;
+    return { at: at - SELECT_FENCE_PREFIX_BYTES, text };
+  });
+  let out = Buffer.from(fragment, "utf8");
+  for (const { at, text } of inserts.sort((a, b) => b.at - a.at)) {
+    out = Buffer.concat([
+      out.subarray(0, at),
+      Buffer.from(text, "utf8"),
+      out.subarray(at),
+    ]);
+  }
+  const rewritten = out.toString("utf8");
+  if (parseTransformProjection(rewritten).parsed.calls.some(needsTiebreak)) {
+    throw new Error("tiebreakTransformWindows: a window kept its ties");
+  }
+  return rewritten;
+}
+
 /** #1370: `details.reason` for an aggregate or window function in a
  *  fragment that is evaluated one row at a time. */
 export const ROW_SET_FUNCTION = "row_set_function";
@@ -827,6 +1028,29 @@ export const isColumnComparison =
     return (
       e?.kind === "AEXPR_OP" &&
       e.name?.[0]?.String?.sval === op &&
+      fields?.length === 1 &&
+      fields[0]?.String?.sval === column
+    );
+  };
+
+/**
+ * #1417: the predicate `"<column>" IS NULL`, used to identify a server-built
+ * conjunct in a WHERE (the soft-delete guard).
+ */
+export const isColumnNull =
+  (column: string) =>
+  (n: AstNode): boolean => {
+    const t = n.NullTest as
+      | {
+          nulltesttype?: string;
+          arg?: {
+            ColumnRef?: { fields?: Array<{ String?: { sval?: string } }> };
+          };
+        }
+      | undefined;
+    const fields = t?.arg?.ColumnRef?.fields;
+    return (
+      t?.nulltesttype === "IS_NULL" &&
       fields?.length === 1 &&
       fields[0]?.String?.sval === column
     );

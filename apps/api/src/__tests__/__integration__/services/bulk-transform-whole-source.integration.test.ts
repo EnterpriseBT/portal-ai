@@ -260,6 +260,55 @@ describe("whole-source transform staging (#1417)", () => {
     ).toBe(280);
   });
 
+  // A deleted record keeps its wide-table row, with `deleted` set. Read as
+  // source, its values fed every other record's window.
+  it("leaves deleted records out of the count and the window", async () => {
+    const t = await seed();
+    await db.execute(
+      sql.raw(`UPDATE "${t.table}" SET "deleted" = 1 WHERE "${t.ord}" = 7`)
+    );
+    expect(
+      await BulkTransformService.countSourceRows(t.entityId, t.organizationId)
+    ).toBe(6);
+    const jobId = newJob();
+    const { stagedRows } = await BulkTransformService.computeStaging({
+      jobId,
+      sourceConnectorEntityId: t.entityId,
+      organizationId: t.organizationId,
+      expression: `sum("${t.amount}") OVER () AS total`,
+      dedupeByKey: false,
+    });
+    expect(stagedRows).toBe(6);
+    const staged = await readAll(jobId);
+    expect(new Set([...staged.values()].map((r) => Number(r.total)))).toEqual(
+      new Set([210])
+    );
+  });
+
+  // Tied ORDER BY values under a ROWS frame gave each tied record a value in
+  // scan order. The server breaks the tie on entity_record_id.
+  it("breaks ties in a ROWS frame on entity_record_id", async () => {
+    const t = await seed();
+    const frame = "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW";
+    const jobId = newJob();
+    await BulkTransformService.computeStaging({
+      jobId,
+      sourceConnectorEntityId: t.entityId,
+      organizationId: t.organizationId,
+      expression: `sum("${t.amount}") OVER (ORDER BY "${t.region}" ${frame}) AS running`,
+      dedupeByKey: false,
+    });
+    const staged = await readAll(jobId);
+    const expected = await direct(
+      t,
+      `sum("${t.amount}") OVER (ORDER BY "${t.region}", "entity_record_id" ${frame}) AS running`
+    );
+    expect(staged.size).toBe(7);
+    for (const [id, row] of expected) {
+      expect(String(staged.get(id)!.running)).toBe(String(row.running));
+    }
+  });
+
   it("computes a platform median per group", async () => {
     const t = await seed();
     const projection = `median("${t.amount}") OVER (PARTITION BY "${t.region}") AS m`;

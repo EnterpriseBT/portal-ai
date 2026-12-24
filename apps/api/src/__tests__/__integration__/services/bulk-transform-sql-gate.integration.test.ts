@@ -172,7 +172,7 @@ describe("BulkTransformService sourceFilter on the SQL-kind path (#671)", () => 
     await db.execute(
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
-          `organization_id text NOT NULL, c_id text NOT NULL, c_amount numeric)`
+          `organization_id text NOT NULL, c_id text NOT NULL, c_amount numeric, deleted bigint)`
       )
     );
     await db.execute(
@@ -261,7 +261,7 @@ describe("BulkTransformService keyset paging (#671)", () => {
     await db.execute(
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
-          `organization_id text NOT NULL, c_id text NOT NULL, c_doubled numeric)`
+          `organization_id text NOT NULL, c_id text NOT NULL, c_doubled numeric, deleted bigint)`
       )
     );
     const values = Array.from(
@@ -366,7 +366,7 @@ describe("BulkTransformService resolves platform functions like sql_query (#1370
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
           `organization_id text NOT NULL, c_id text NOT NULL, ` +
-          `c_revenue numeric, c_cost numeric)`
+          `c_revenue numeric, c_cost numeric, deleted bigint)`
       )
     );
     await db.execute(
@@ -500,7 +500,7 @@ describe("BulkTransformService reads the org's periods like sql_query (#1370)", 
     await db.execute(
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
-          `organization_id text NOT NULL, c_id text NOT NULL, c_closed date)`
+          `organization_id text NOT NULL, c_id text NOT NULL, c_closed date, deleted bigint)`
       )
     );
     await db.execute(

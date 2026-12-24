@@ -38,9 +38,11 @@ import {
   fenceSql,
   isColumnComparison,
   isColumnEquality,
+  isColumnNull,
   parsePortalSql,
   parsePortalSqlExpression,
   parseTransformProjection,
+  tiebreakTransformWindows,
   assertFramingAliasesOnce,
 } from "./portal-sql-parse.util.js";
 
@@ -63,13 +65,16 @@ function assertTransformSql(selectSql: string, sourceTableName: string): void {
  * #671: the source rows a transform job reads, as one WHERE shared by every
  * read and count:
  *
- *   "organization_id" = <org> [AND (<fenced fragment>)] [AND "entity_record_id" > <cursor>]
+ *   "organization_id" = <org> AND "deleted" IS NULL
+ *     [AND (<fenced fragment>)] [AND "entity_record_id" > <cursor>]
  *
  * The fragment is the job's `sourceFilter`; the cursor is the keyset position
  * (server-built from the previous page's last row, never agent input). The
  * exact statement is checked by {@link assertTransformSql}, and its WHERE by
- * {@link assertConjunction}: exactly the org filter, the fragment as ONE
- * conjunct, then the cursor. So a fragment can only narrow, and can't stand in
+ * {@link assertConjunction}: exactly the org filter, the soft-delete guard,
+ * the fragment as ONE conjunct, then the cursor. #1417: a deleted record
+ * keeps its wide-table row with `deleted` set; read as source, it would feed
+ * every other record's window. So a fragment can only narrow, and can't stand in
  * for or escape around the cursor. The SQL-kind batch read, the tool-kind read
  * and both counts all apply the filter the same way, behind the same gate.
  */
@@ -84,7 +89,9 @@ interface SourceScope {
 const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
 function sourceWhere(scope: SourceScope): string {
-  let where = `WHERE "organization_id" = ${literal(scope.organizationId)}`;
+  let where =
+    `WHERE "organization_id" = ${literal(scope.organizationId)} ` +
+    `AND "deleted" IS NULL`;
   if (scope.whereSqlFragment) {
     where += ` AND (${fenceSql(scope.whereSqlFragment)})`;
   }
@@ -101,14 +108,13 @@ function assertSourceSql(selectSql: string, scope: SourceScope): void {
   );
   const conjuncts = [
     isColumnEquality("organization_id"),
+    isColumnNull("deleted"),
     ...(scope.whereSqlFragment ? [() => true] : []),
     ...(scope.afterEntityRecordId !== undefined
       ? [isColumnComparison("entity_record_id", ">")]
       : []),
   ];
-  if (conjuncts.length > 1) {
-    assertConjunction(parsePortalSql(selectSql), conjuncts);
-  }
+  assertConjunction(parsePortalSql(selectSql), conjuncts);
 }
 
 /**
@@ -569,8 +575,9 @@ export class BulkTransformService {
         "bulk_transform computeStaging: dedupeByKey needs a keyField"
       );
     }
-    const projection = opts.expression.trim();
-    parseTransformProjection(projection);
+    // A window over tied ORDER BY values breaks the tie on the record id,
+    // so the values don't depend on the plan; the rewrite is checked again.
+    const projection = tiebreakTransformWindows(opts.expression.trim());
     const keyExpr =
       opts.keyField !== undefined
         ? quoteIdent(opts.keyField)
