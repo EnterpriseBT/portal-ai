@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { entityLockKey } from "../../db/advisory-lock.util.js";
-import { db, reserveConnection } from "../../db/client.js";
+import { db, openLockConnection } from "../../db/client.js";
 import { environment } from "../../environment.js";
 import { trgmIndexName } from "../../services/wide-table-reconciler.service.js";
 import { createLogger } from "../../utils/logger.util.js";
@@ -49,8 +49,8 @@ function pgCode(error: unknown): string | undefined {
  *
  * Every build and drop is `CONCURRENTLY`, so a sync writing the table is never
  * blocked, which also means no statement here can run inside a transaction.
- * Statements run one at a time on one reserved connection, so the sweep holds
- * one connection of the shared pool.
+ * Statements run one at a time on one connection of the sweep's own, outside
+ * the shared pool (#1429).
  *
  * Each statement runs under the entity's advisory lock (`withEntityLock`'s
  * key, taken session-scoped with `pg_try_advisory_lock`), and an entity whose
@@ -129,23 +129,31 @@ export const wideTableSearchIndexSweepProcessor = async (opts?: {
   summary.tablesScanned = new Set(columns.map((c) => c.entity_id)).size;
   let builds = 0;
 
-  const reserved = await reserveConnection();
+  // #1429: a connection of its own, ended below, never one reserved from
+  // the pool: a backend terminated mid-build would otherwise crash the API
+  // on its unlock, or carry its 57P01 into the pool for a later request.
+  const conn = openLockConnection();
   /** Runs `statement` holding the entity's lock; false when it's held. */
   const underEntityLock = async (
     entityId: string,
     statement: string
   ): Promise<boolean> => {
     const key = entityLockKey(entityId).toString();
-    const rows = (await reserved.unsafe(
+    const rows = (await conn.unsafe(
       `SELECT pg_try_advisory_lock($1::bigint) AS locked`,
       [key]
     )) as unknown as Array<{ locked: boolean }>;
     if (rows[0]?.locked !== true) return false;
     try {
-      await reserved.unsafe(statement);
+      await conn.unsafe(statement);
       return true;
     } finally {
-      await reserved.unsafe(`SELECT pg_advisory_unlock($1::bigint)`, [key]);
+      // Its own error never replaces the statement's (#1429): after a
+      // terminated backend it fails on reconnect, and the dead session's
+      // lock is already gone. Otherwise the lock ends with the session.
+      await conn
+        .unsafe(`SELECT pg_advisory_unlock($1::bigint)`, [key])
+        .catch(() => undefined);
     }
   };
 
@@ -220,7 +228,7 @@ export const wideTableSearchIndexSweepProcessor = async (opts?: {
       }
     }
   } finally {
-    reserved.release();
+    await conn.end({ timeout: 5 }).catch(() => undefined);
   }
 
   summary.durationMs = Date.now() - started;

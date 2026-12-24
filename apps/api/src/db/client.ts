@@ -50,21 +50,19 @@ export const db = drizzle(instrumentSqlForRequests(connection), { schema });
  * Reserve a dedicated connection from the pool. **The caller must release
  * it** — a reserved connection that is never released is permanently gone.
  *
- * Exposed for session-scoped advisory locks (#460), which cannot use a pooled
- * connection: the lock would be released back into the pool still held.
- *
- * **Invariant:** reserved connections must stay well below the pool `max`
- * above. Today at most one is held per running sync, bounded by the jobs
- * worker's `concurrency`. If either that concurrency or this pool size
- * changes, re-check that headroom — the failure mode is connection-acquisition
- * timeouts elsewhere in the app, which will not look like a sync problem.
+ * Only for brief work: a reserved connection whose backend is terminated
+ * can't be discarded, and released, it carries the killed session's error into
+ * the pool (#1429). Hold a session advisory lock on
+ * {@link openLockConnection}, and a long statement on
+ * {@link openDedicatedConnection}.
  */
 export const reserveConnection = () => connection.reserve();
 
 /**
  * #1417: a one-connection client of its own, outside the pool, for a long
- * statement an operator, a failover or an idle timeout may terminate: a
- * whole-source transform's compute. postgres.js keeps a terminated session's
+ * statement or session an operator, a failover or an idle timeout may
+ * terminate: a whole-source transform's compute. A session advisory lock
+ * uses {@link openLockConnection}. postgres.js keeps a terminated session's
  * error on the connection object and hands it to the next query that
  * reconnects it, so a pooled connection would fail an unrelated request
  * later. Ending this client discards the connection however it ended. It
@@ -75,6 +73,24 @@ export const openDedicatedConnection = () =>
   postgres(environment.DATABASE_URL, {
     max: 1,
     idle_timeout: 0,
+    connect_timeout: 10,
+    password: () => passwordResolver.resolve(),
+    onnotice: () => undefined,
+  });
+
+/**
+ * #1429: a one-connection client for a session advisory lock. Like
+ * {@link openDedicatedConnection}, but with no lifetime: postgres.js closes an
+ * idle connection whose `max_lifetime` (30–60 minutes by default) has run out,
+ * and a lock's connection sits idle for the whole of the work it guards, so a
+ * long sync would lose its lock silently while still writing. `0` turns the
+ * timer off. The caller must `end()` it; ending it releases the lock.
+ */
+export const openLockConnection = () =>
+  postgres(environment.DATABASE_URL, {
+    max: 1,
+    idle_timeout: 0,
+    max_lifetime: 0,
     connect_timeout: 10,
     password: () => passwordResolver.resolve(),
     onnotice: () => undefined,

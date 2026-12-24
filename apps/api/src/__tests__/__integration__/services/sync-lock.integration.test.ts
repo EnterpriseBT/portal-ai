@@ -13,14 +13,21 @@
  * alive?" with another timer, starved by the same reap. A session lock lets
  * the database answer it: the holder's connection is open, or it is not.
  *
- * So case 3 below is deliberately not mocked anywhere. If `reserve()` does not
- * hand out a connection that is its own session, the liveness claim fails here
- * — in a test, before anything depends on it — rather than in production.
+ * So case 3 below is deliberately not mocked anywhere. If a connection weren't
+ * its own session, the liveness claim would fail here — in a test, before
+ * anything depends on it — rather than in production. Since #1429 the service
+ * holds each lock on a dedicated one-connection client; the last describe
+ * terminates that backend mid-lock.
  */
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import { sql } from "drizzle-orm";
 import postgres from "postgres";
 
-import { SyncLockService } from "../../../services/sync-lock.service.js";
+import { db, openLockConnection } from "../../../db/client.js";
+import {
+  SEAT_LOCK_NAMESPACE,
+  SyncLockService,
+} from "../../../services/sync-lock.service.js";
 
 const INSTANCE_A = "inst-aaaa-0001";
 const INSTANCE_B = "inst-bbbb-0002";
@@ -236,4 +243,101 @@ describe("sync lock against a real database (#460)", () => {
     expect(first).toBe("ran");
     expect(second).toBe("ran-again");
   });
+});
+
+// #1429: an operator, a failover or an idle timeout can terminate a lock's
+// backend while the lock is held. On a reserved pool connection the unlock
+// then wrote to a closed socket and postgres.js threw outside any promise,
+// crashing the API; and the released connection carried the killed session's
+// 57P01 into the pool, failing a later, unrelated query.
+describe("a lock whose backend is terminated while held (#1429)", () => {
+  const KEY = "inst-term-1429";
+  let outside: ReturnType<typeof postgres>;
+  const uncaught: unknown[] = [];
+  const onUncaught = (err: unknown) => uncaught.push(err);
+
+  beforeEach(() => {
+    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL not set");
+    outside = postgres(process.env.DATABASE_URL, { max: 1 });
+    uncaught.length = 0;
+    process.on("uncaughtException", onUncaught);
+  });
+
+  afterEach(async () => {
+    process.off("uncaughtException", onUncaught);
+    await outside.end();
+  });
+
+  /** Terminate whichever backend holds (NAMESPACE, hashtext(key)). */
+  const terminateHolder = async (namespace: number, key: string) => {
+    const rows = (await outside.unsafe(
+      `SELECT pg_terminate_backend(pid) AS done
+         FROM pg_locks
+        WHERE locktype = 'advisory' AND granted AND objsubid = 2
+          AND classid::bigint = $1
+          AND objid::bigint = (hashtext($2)::bigint & 4294967295)`,
+      [namespace, key]
+    )) as unknown as Array<{ done: boolean }>;
+    expect(rows).toEqual([{ done: true }]);
+    // Let the client see its socket close.
+    await new Promise((r) => setTimeout(r, 200));
+  };
+
+  /** More concurrent queries than the pool has connections (10). */
+  const poolStillWorks = async () => {
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => db.execute(sql`SELECT 1 AS one`))
+    );
+    expect(results).toHaveLength(20);
+  };
+
+  const helpers: Array<
+    [string, number, (fn: () => Promise<string>) => Promise<unknown>]
+  > = [
+    [
+      "withInstanceLock",
+      NAMESPACE,
+      (fn) => SyncLockService.withInstanceLock(KEY, fn),
+    ],
+    [
+      "withInstanceLockWait",
+      NAMESPACE,
+      (fn) =>
+        SyncLockService.withInstanceLockWait(KEY, fn, { timeoutMs: 1_000 }),
+    ],
+    [
+      "withSeatLock",
+      SEAT_LOCK_NAMESPACE,
+      (fn) => SyncLockService.withSeatLock(KEY, fn),
+    ],
+  ];
+
+  it("a lock's connection has no lifetime timer", async () => {
+    // postgres.js closes an idle connection whose max_lifetime has run out
+    // (30–60 minutes by default), and a lock's connection is idle for the
+    // whole of its work: a long sync would lose its lock while still writing.
+    const conn = openLockConnection();
+    try {
+      expect(conn.options.max_lifetime).toBe(0);
+    } finally {
+      await conn.end();
+    }
+  });
+
+  it.each(helpers)(
+    "%s: no crash, the pool is unharmed, and the key is free again",
+    async (_name, namespace, run) => {
+      await run(async () => {
+        await terminateHolder(namespace, KEY);
+        return "done";
+      });
+      await new Promise((r) => setTimeout(r, 100));
+
+      expect(uncaught).toEqual([]);
+      await poolStillWorks();
+      // The dead session released the lock; a new holder gets it.
+      expect(await run(async () => "again")).toBeDefined();
+      expect(uncaught).toEqual([]);
+    }
+  );
 });
