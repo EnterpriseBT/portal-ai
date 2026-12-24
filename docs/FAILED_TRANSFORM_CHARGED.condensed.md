@@ -47,7 +47,8 @@ Bulk geocode charges per address resolved (`bulk-geocode.processor.ts:152`), so 
 2. The job ends **failed**; its result shows `recordsSucceeded 0`, `recordsFailed 1500`, and the error names the failures. The portal's progress block shows it failed.
 3. `SELECT count(*) FROM tool_usage_ledger WHERE tool_call_id = 'job:<job id>'` is **0**.
 4. Fill a number column the same way: the job completes, `recordsSucceeded 1500`, and one ledger row lands.
-5. Partial: *"Fill flag2 on ledger with amount for east records and leave it blank for west records."* (`CASE WHEN "c_region" = 'east' THEN "c_amount" END`). East's 750 writes fail and west's 750 blanks write: the job **completes** with `recordsSucceeded 750` and `recordsFailed 750`, and one ledger row lands.
+5. Partial. A target's write is one statement per page (1,000 records), so one refused value fails its whole page: the failures must line up with pages. Find the last record of the first page, `SELECT entity_record_id FROM "er__<ledger id>" WHERE organization_id = '<org>' AND deleted IS NULL ORDER BY entity_record_id OFFSET 999 LIMIT 1`, then ask: *"Fill flag2 on ledger with exactly this expression, even though the types differ: `CASE WHEN entity_record_id <= '<that id>' THEN "c_amount" END AS flag2`"*. Page 1's 1,000 writes fail and page 2's 500 blanks write: the job **completes** with `recordsSucceeded 500` and `recordsFailed 1000`, one ledger row lands, and the chat says "Done — 500 of 1500 records written".
+6. A prompt that fails some records on every page (*"Fill flag2 with amount for east records and blank for west"*) fails every page, so the job ends **failed** and isn't charged.
 
 ## Out of scope
 
