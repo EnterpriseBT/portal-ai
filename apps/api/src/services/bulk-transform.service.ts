@@ -355,6 +355,27 @@ function describeLimit(ms: number): string {
 const isQueryCanceled = (err: unknown): boolean =>
   (err as { code?: string } | null)?.code === "57014";
 
+/**
+ * #1417: whether an error means the connection itself is gone: the server
+ * ended the session (SQLSTATE class 57P, such as `pg_terminate_backend`'s
+ * 57P01, or a connection exception, class 08), or the client saw the socket
+ * close. Such a connection takes no more writes: postgres.js would queue one
+ * on a null socket and throw an uncaught TypeError, and releasing it would
+ * hand the dead connection to the pool's next query.
+ */
+const isConnectionLost = (err: unknown): boolean => {
+  const code = (err as { code?: string } | null)?.code ?? "";
+  return (
+    code.startsWith("57P") ||
+    code.startsWith("08") ||
+    code === "CONNECTION_CLOSED" ||
+    code === "CONNECTION_DESTROYED" ||
+    code === "CONNECTION_ENDED" ||
+    code === "ECONNRESET" ||
+    code === "EPIPE"
+  );
+};
+
 export class BulkTransformService {
   /**
    * Pre-flight: run an EXPLAIN against the SELECT that the processor
@@ -581,6 +602,7 @@ export class BulkTransformService {
     const staging = stagingRelation(opts.jobId);
     const timeoutMs = opts.timeoutMs ?? BULK_TRANSFORM_COMPUTE_TIMEOUT_MS;
     const conn = await reserveConnection();
+    let connectionLost = false;
     try {
       const [{ pid }] = await conn.unsafe<Array<{ pid: number }>>(
         "SELECT pg_backend_pid() AS pid"
@@ -611,7 +633,11 @@ export class BulkTransformService {
         await conn.unsafe("COMMIT");
         return { stagedRows: n, computeMs: Date.now() - startedAt };
       } catch (err) {
-        await conn.unsafe("ROLLBACK").catch(() => undefined);
+        connectionLost = isConnectionLost(err);
+        // A lost connection's transaction ended with its session.
+        if (!connectionLost) {
+          await conn.unsafe("ROLLBACK").catch(() => undefined);
+        }
         if (isQueryCanceled(err)) {
           if (opts.wasCancelled?.()) throw new BulkTransformCancelledError();
           if (/statement timeout/i.test((err as Error).message)) {
@@ -622,9 +648,14 @@ export class BulkTransformService {
         }
         throw err;
       }
+    } catch (err) {
+      connectionLost ||= isConnectionLost(err);
+      throw err;
     } finally {
       opts.onBackendPid?.(null);
-      conn.release();
+      // The pool drops a closed connection itself; handing it back would
+      // reopen it as idle.
+      if (!connectionLost) conn.release();
     }
   }
 

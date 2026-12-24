@@ -437,6 +437,54 @@ describe("whole-source transform staging (#1417)", () => {
       }
       expect(await stagingExists(jobId)).toBe(false);
     });
+
+    // An operator, a failover or an idle timeout can kill the compute's
+    // backend. The connection is gone, so nothing may be written to it again
+    // or handed back to the pool: either crashed the process with an uncaught
+    // TypeError from the client's deferred write.
+    it("survives its backend being terminated", async () => {
+      const t = await seed();
+      const jobId = newJob();
+      const lock = hold(t.table);
+      await lock.ready;
+      const uncaught: unknown[] = [];
+      const onUncaught = (err: unknown) => uncaught.push(err);
+      process.on("uncaughtException", onUncaught);
+      try {
+        const run = BulkTransformService.computeStaging({
+          jobId,
+          sourceConnectorEntityId: t.entityId,
+          organizationId: t.organizationId,
+          expression: "count(*) OVER () AS n",
+          dedupeByKey: false,
+          wasCancelled: () => false,
+          onBackendPid: (pid) => {
+            if (pid === null) return;
+            setTimeout(() => {
+              db.execute(sql.raw(`SELECT pg_terminate_backend(${pid})`)).then(
+                () => undefined,
+                () => undefined
+              );
+            }, 300);
+          },
+        });
+        const err = await run.catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(err).not.toBeInstanceOf(BulkTransformCancelledError);
+        expect(err).not.toBeInstanceOf(UnrecoverableError);
+      } finally {
+        await lock.release();
+      }
+      // More queries than the pool has connections, so a dead one handed back
+      // would be picked up.
+      for (let i = 0; i < 12; i++) {
+        await expect(db.execute(sql`SELECT 1 AS one`)).resolves.toBeDefined();
+      }
+      await new Promise((r) => setImmediate(r));
+      process.off("uncaughtException", onUncaught);
+      expect(uncaught).toEqual([]);
+      expect(await stagingExists(jobId)).toBe(false);
+    });
   });
 
   it("is out of the SQL reader role's reach", async () => {
