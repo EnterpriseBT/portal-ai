@@ -35,10 +35,10 @@ const session = {
   end: mockEnd,
 };
 
-const mockOpenDedicatedConnection = jest.fn<() => typeof session>();
+const mockOpenLockConnection = jest.fn<() => typeof session>();
 
 jest.unstable_mockModule("../../db/client.js", () => ({
-  openDedicatedConnection: mockOpenDedicatedConnection,
+  openLockConnection: mockOpenLockConnection,
   db: {},
 }));
 
@@ -46,8 +46,12 @@ jest.unstable_mockModule("../../environment.js", () => ({
   environment: { LOG_LEVEL: "silent" },
 }));
 
-const { SyncLockService, SYNC_LOCK_NAMESPACE } =
-  await import("../../services/sync-lock.service.js");
+const {
+  SyncLockService,
+  SYNC_LOCK_NAMESPACE,
+  REQUEST_LOCK_SESSION_LIMIT,
+  SeatLockWaitTimeoutError,
+} = await import("../../services/sync-lock.service.js");
 
 /** Make the next `pg_try_advisory_lock` return `granted`. */
 const lockReturns = (granted: boolean) => {
@@ -63,7 +67,7 @@ describe("SyncLockService.withInstanceLock (#460)", () => {
   beforeEach(() => {
     mockUnsafe.mockReset();
     mockEnd.mockReset().mockResolvedValue(undefined);
-    mockOpenDedicatedConnection.mockReset().mockReturnValue(session);
+    mockOpenLockConnection.mockReset().mockReturnValue(session);
   });
 
   it("runs fn and returns its value when the lock is granted", async () => {
@@ -174,7 +178,7 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
   beforeEach(() => {
     mockUnsafe.mockReset();
     mockEnd.mockReset().mockResolvedValue(undefined);
-    mockOpenDedicatedConnection.mockReset().mockReturnValue(session);
+    mockOpenLockConnection.mockReset().mockReturnValue(session);
   });
 
   /** Queue try-lock responses; unlock and anything past the queue succeed. */
@@ -266,7 +270,105 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
       pollMs: 1,
     });
 
-    expect(mockOpenDedicatedConnection).toHaveBeenCalledTimes(1);
+    expect(mockOpenLockConnection).toHaveBeenCalledTimes(1);
     expect(mockEnd).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #1429: each request-path lock (first-login provisioning, seat changes) is a
+// connection of its own, and provisioning runs on every request from a user
+// with no membership yet, so their number is capped; the rest wait for a slot
+// within the lock's own time limit.
+describe("SyncLockService request-path lock sessions (#1429)", () => {
+  beforeEach(() => {
+    mockUnsafe.mockReset().mockResolvedValue([{ locked: true }]);
+    mockEnd.mockReset().mockResolvedValue(undefined);
+    mockOpenLockConnection.mockReset().mockReturnValue(session);
+  });
+
+  /** fn that holds its lock until `release()` is called. */
+  const held = () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    return { fn: async () => gate, release: () => release() };
+  };
+
+  it("opens at most the limit at once; the next one opens as one ends", async () => {
+    const holders = Array.from({ length: REQUEST_LOCK_SESSION_LIMIT + 1 }, () =>
+      held()
+    );
+    const runs = holders.map((h, i) =>
+      SyncLockService.withSeatLock(`org-${i}`, h.fn, { timeoutMs: 5_000 })
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockOpenLockConnection).toHaveBeenCalledTimes(
+      REQUEST_LOCK_SESSION_LIMIT
+    );
+
+    holders[0]!.release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockOpenLockConnection).toHaveBeenCalledTimes(
+      REQUEST_LOCK_SESSION_LIMIT + 1
+    );
+
+    holders.forEach((h) => h.release());
+    await Promise.all(runs);
+  });
+
+  it("times out waiting for a slot without opening a connection", async () => {
+    const holders = Array.from({ length: REQUEST_LOCK_SESSION_LIMIT }, () =>
+      held()
+    );
+    const runs = holders.map((h, i) =>
+      SyncLockService.withProvisioningLock(`sub-${i}`, h.fn, {
+        timeoutMs: 5_000,
+      })
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    const fn = jest.fn<() => Promise<number>>(async () => 1);
+
+    await expect(
+      SyncLockService.withSeatLock("org-late", fn, { timeoutMs: 30 })
+    ).rejects.toBeInstanceOf(SeatLockWaitTimeoutError);
+    expect(fn).not.toHaveBeenCalled();
+    expect(mockOpenLockConnection).toHaveBeenCalledTimes(
+      REQUEST_LOCK_SESSION_LIMIT
+    );
+
+    holders.forEach((h) => h.release());
+    await Promise.all(runs);
+  });
+
+  it("frees the slot when fn throws, and ends the session", async () => {
+    for (let i = 0; i < REQUEST_LOCK_SESSION_LIMIT + 1; i += 1) {
+      await expect(
+        SyncLockService.withSeatLock("org-1", async () => {
+          throw new Error("invite blew up");
+        })
+      ).rejects.toThrow("invite blew up");
+    }
+    // Every call got a slot: none leaked.
+    expect(mockOpenLockConnection).toHaveBeenCalledTimes(
+      REQUEST_LOCK_SESSION_LIMIT + 1
+    );
+    expect(mockEnd).toHaveBeenCalledTimes(REQUEST_LOCK_SESSION_LIMIT + 1);
+  });
+
+  it("doesn't count background locks against the limit", async () => {
+    const holders = Array.from({ length: REQUEST_LOCK_SESSION_LIMIT }, () =>
+      held()
+    );
+    const runs = holders.map((h, i) =>
+      SyncLockService.withSeatLock(`org-${i}`, h.fn, { timeoutMs: 5_000 })
+    );
+    await new Promise((r) => setTimeout(r, 20));
+
+    // A sync never waits behind logins and invites.
+    await expect(
+      SyncLockService.withInstanceLock(INSTANCE, async () => "synced")
+    ).resolves.toEqual({ acquired: true, value: "synced" });
+
+    holders.forEach((h) => h.release());
+    await Promise.all(runs);
   });
 });

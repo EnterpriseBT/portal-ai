@@ -35,8 +35,9 @@ const _mockSelectChain = {
 };
 jest.unstable_mockModule("../../db/client.js", () => ({
   db: { select: () => _mockSelectChain },
-  // SyncLockService's advisory locks (#629, #1429) and BulkTransformService's
-  // compute (#1417), pulled in transitively by the tools' services.
+  // Pulled in transitively by the tools' services: SyncLockService's
+  // advisory locks (#629, #1429) and BulkTransformService's compute (#1417).
+  openLockConnection: jest.fn(),
   openDedicatedConnection: jest.fn(),
   connectDatabase: jest.fn(),
   closeDatabase: jest.fn(),

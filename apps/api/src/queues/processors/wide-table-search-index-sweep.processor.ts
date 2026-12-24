@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { entityLockKey } from "../../db/advisory-lock.util.js";
-import { db, openDedicatedConnection } from "../../db/client.js";
+import { db, openLockConnection } from "../../db/client.js";
 import { environment } from "../../environment.js";
 import { trgmIndexName } from "../../services/wide-table-reconciler.service.js";
 import { createLogger } from "../../utils/logger.util.js";
@@ -132,7 +132,7 @@ export const wideTableSearchIndexSweepProcessor = async (opts?: {
   // #1429: a connection of its own, ended below, never one reserved from
   // the pool: a backend terminated mid-build would otherwise crash the API
   // on its unlock, or carry its 57P01 into the pool for a later request.
-  const conn = openDedicatedConnection();
+  const conn = openLockConnection();
   /** Runs `statement` holding the entity's lock; false when it's held. */
   const underEntityLock = async (
     entityId: string,
@@ -148,7 +148,12 @@ export const wideTableSearchIndexSweepProcessor = async (opts?: {
       await conn.unsafe(statement);
       return true;
     } finally {
-      await conn.unsafe(`SELECT pg_advisory_unlock($1::bigint)`, [key]);
+      // Its own error never replaces the statement's (#1429): after a
+      // terminated backend it fails on reconnect, and the dead session's
+      // lock is already gone. Otherwise the lock ends with the session.
+      await conn
+        .unsafe(`SELECT pg_advisory_unlock($1::bigint)`, [key])
+        .catch(() => undefined);
     }
   };
 

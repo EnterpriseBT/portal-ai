@@ -1,4 +1,4 @@
-import { openDedicatedConnection } from "../db/client.js";
+import { openLockConnection } from "../db/client.js";
 import { createLogger } from "../utils/logger.util.js";
 
 const logger = createLogger({ module: "sync-lock" });
@@ -182,8 +182,58 @@ export class SeatLockWaitTimeoutError extends Error {
  * is asserted against a real server in `sync-lock.integration.test.ts`.
  */
 /**
+ * #1429: how many request-path lock sessions (first-login provisioning, seat
+ * changes) may be open at once. Each is its own connection outside the pool,
+ * and provisioning runs on every request from a user with no membership yet,
+ * so a page's burst of parallel requests would otherwise open a connection
+ * each. Background locks aren't counted: the jobs worker's concurrency already
+ * bounds them, and a sync must never wait behind logins.
+ */
+export const REQUEST_LOCK_SESSION_LIMIT = 5;
+
+/** A counting semaphore whose waiters give up at a deadline. */
+class SessionSlots {
+  private inUse = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly limit: number) {}
+
+  /** True once a slot is held; false when `deadline` passes first. */
+  acquire(deadline: number): Promise<boolean> {
+    if (this.inUse < this.limit) {
+      this.inUse += 1;
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const grant = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(
+        () => {
+          const at = this.waiters.indexOf(grant);
+          if (at >= 0) this.waiters.splice(at, 1);
+          resolve(false);
+        },
+        Math.max(0, deadline - Date.now())
+      );
+      this.waiters.push(grant);
+    });
+  }
+
+  /** Hands the slot straight to the next waiter, if any. */
+  release(): void {
+    const next = this.waiters.shift();
+    if (next) next();
+    else this.inUse -= 1;
+  }
+}
+
+const requestLockSlots = new SessionSlots(REQUEST_LOCK_SESSION_LIMIT);
+
+/**
  * #1429: every lock here runs on a one-connection client of its own
- * (`openDedicatedConnection`) and ends it however the work ends.
+ * (`openLockConnection`) and ends it however the work ends.
  *
  * Ending the session releases its advisory locks, so no `pg_advisory_unlock`
  * is sent. That matters when an operator, a failover or an idle timeout has
@@ -197,7 +247,7 @@ export class SeatLockWaitTimeoutError extends Error {
  * Never throws: `fn`'s outcome is what the caller reports.
  */
 async function endLockSession(
-  conn: ReturnType<typeof openDedicatedConnection>,
+  conn: ReturnType<typeof openLockConnection>,
   namespace: number,
   key: string
 ): Promise<void> {
@@ -282,7 +332,7 @@ export class SyncLockService {
   ): Promise<T> {
     const pollMs = opts.pollMs ?? 5_000;
     const deadline = Date.now() + opts.timeoutMs;
-    const conn = openDedicatedConnection();
+    const conn = openLockConnection();
 
     try {
       for (;;) {
@@ -328,7 +378,7 @@ export class SyncLockService {
     // An advisory lock is session-scoped, so it must not be taken on a pooled
     // connection — the lock would be released back into the pool still held.
     // It isn't taken on a reserved one either (#1429): see endLockSession.
-    const conn = openDedicatedConnection();
+    const conn = openLockConnection();
 
     try {
       const rows = (await conn.unsafe(
@@ -353,6 +403,47 @@ export class SyncLockService {
   }
 
   /**
+   * #1429: the wait-then-hold lock the request-path helpers share. Waits for
+   * one of {@link REQUEST_LOCK_SESSION_LIMIT} session slots, then for the
+   * lock, both within `timeoutMs`; throws `timeoutError()` when either runs
+   * out. Runs `fn` holding the lock on a connection of its own.
+   */
+  private static async withRequestLock<T>(
+    namespace: number,
+    key: string,
+    fn: () => Promise<T>,
+    opts: { timeoutMs?: number; pollMs?: number },
+    timeoutError: () => Error
+  ): Promise<T> {
+    const timeoutMs = opts.timeoutMs ?? 10_000;
+    const pollMs = opts.pollMs ?? 250;
+    const deadline = Date.now() + timeoutMs;
+    if (!(await requestLockSlots.acquire(deadline))) throw timeoutError();
+
+    try {
+      const conn = openLockConnection();
+      try {
+        for (;;) {
+          const rows = (await conn.unsafe(
+            `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
+            [namespace, key]
+          )) as unknown as Array<{ locked: boolean }>;
+          if (rows[0]?.locked === true) break;
+
+          if (Date.now() + pollMs > deadline) throw timeoutError();
+          await new Promise((resolve) => setTimeout(resolve, pollMs));
+        }
+
+        return await fn();
+      } finally {
+        await endLockSession(conn, namespace, key);
+      }
+    } finally {
+      requestLockSlots.release();
+    }
+  }
+
+  /**
    * Wait-then-hold advisory lock for first-login provisioning (#583), keyed by
    * the Auth0 `sub`.
    *
@@ -373,33 +464,22 @@ export class SyncLockService {
     fn: () => Promise<T>,
     opts: { timeoutMs?: number; pollMs?: number } = {}
   ): Promise<T> {
-    const timeoutMs = opts.timeoutMs ?? 10_000;
-    const pollMs = opts.pollMs ?? 250;
-    const deadline = Date.now() + timeoutMs;
-    const conn = openDedicatedConnection();
-
-    try {
-      for (;;) {
-        const rows = (await conn.unsafe(
-          `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
-          [PROVISION_LOCK_NAMESPACE, auth0Sub]
-        )) as unknown as Array<{ locked: boolean }>;
-        if (rows[0]?.locked === true) break;
-
-        if (Date.now() + pollMs > deadline) {
-          logger.warn(
-            { event: "provision-lock.wait-timeout", auth0Sub },
-            "Provisioning advisory lock not released within the wait budget"
-          );
-          throw new ProvisioningLockWaitTimeoutError(timeoutMs, auth0Sub);
-        }
-        await new Promise((resolve) => setTimeout(resolve, pollMs));
+    return SyncLockService.withRequestLock(
+      PROVISION_LOCK_NAMESPACE,
+      auth0Sub,
+      fn,
+      opts,
+      () => {
+        logger.warn(
+          { event: "provision-lock.wait-timeout", auth0Sub },
+          "Provisioning advisory lock not released within the wait budget"
+        );
+        return new ProvisioningLockWaitTimeoutError(
+          opts.timeoutMs ?? 10_000,
+          auth0Sub
+        );
       }
-
-      return await fn();
-    } finally {
-      await endLockSession(conn, PROVISION_LOCK_NAMESPACE, auth0Sub);
-    }
+    );
   }
 
   /**
@@ -416,32 +496,21 @@ export class SyncLockService {
     fn: () => Promise<T>,
     opts: { timeoutMs?: number; pollMs?: number } = {}
   ): Promise<T> {
-    const timeoutMs = opts.timeoutMs ?? 10_000;
-    const pollMs = opts.pollMs ?? 250;
-    const deadline = Date.now() + timeoutMs;
-    const conn = openDedicatedConnection();
-
-    try {
-      for (;;) {
-        const rows = (await conn.unsafe(
-          `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
-          [SEAT_LOCK_NAMESPACE, organizationId]
-        )) as unknown as Array<{ locked: boolean }>;
-        if (rows[0]?.locked === true) break;
-
-        if (Date.now() + pollMs > deadline) {
-          logger.warn(
-            { event: "seat-lock.wait-timeout", organizationId },
-            "Seat advisory lock not released within the wait budget"
-          );
-          throw new SeatLockWaitTimeoutError(timeoutMs, organizationId);
-        }
-        await new Promise((resolve) => setTimeout(resolve, pollMs));
+    return SyncLockService.withRequestLock(
+      SEAT_LOCK_NAMESPACE,
+      organizationId,
+      fn,
+      opts,
+      () => {
+        logger.warn(
+          { event: "seat-lock.wait-timeout", organizationId },
+          "Seat advisory lock not released within the wait budget"
+        );
+        return new SeatLockWaitTimeoutError(
+          opts.timeoutMs ?? 10_000,
+          organizationId
+        );
       }
-
-      return await fn();
-    } finally {
-      await endLockSession(conn, SEAT_LOCK_NAMESPACE, organizationId);
-    }
+    );
   }
 }

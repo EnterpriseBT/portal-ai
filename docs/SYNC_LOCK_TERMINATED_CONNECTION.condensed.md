@@ -20,9 +20,14 @@
 ## Decision — what holds a session lock
 
 - **A. Keep the reserved connection; guard the unlock.** Catch the throw and skip `release()` after an error. postgres.js has no way to discard a reserved connection, so an unreleased one is a permanent pool leak, and the `TypeError` isn't thrown into the `await`, so there is nothing to catch.
-- **B. A dedicated connection per lock (chosen).** One private helper in `SyncLockService` opens `openDedicatedConnection()`, takes the lock (try or wait), runs `fn`, and `end()`s the client in `finally`. Ending the session releases the lock, so no `pg_advisory_unlock` is sent: nothing writes to a socket that may be dead, and the dead connection never reaches the pool. The four helpers become thin callers of it. The sweep switches to `openDedicatedConnection()` and `end()`s it the same way (it unlocks per entity on a live connection and keeps doing so, since it holds the session across many entities).
+- **B. A dedicated connection per lock (chosen).** One private helper in `SyncLockService` opens `openDedicatedConnection()`, takes the lock (try or wait), runs `fn`, and `end()`s the client in `finally`. Ending the session releases the lock, so no `pg_advisory_unlock` is sent: nothing writes to a socket that may be dead, and the dead connection never reaches the pool. The four helpers become thin callers of it. The sweep switches to the same lock connection and `end()`s it the same way. It still unlocks per entity, since it holds the session across many entities, but the unlock's own error is swallowed so it never replaces the statement's.
 
-B also takes the locks out of the pool's headroom: today each held lock costs one of the pool's 10 connections. The cost is a connection handshake per lock. The request-path locks (first login, invite, accept) are rare, and the worker ones are bounded by the jobs worker's concurrency, so the extra connections stay small.
+B also takes the locks out of the pool's headroom: today each held lock costs one of the pool's 10 connections. Two details, from code review:
+
+- **No lifetime timer.** postgres.js closes an idle connection whose `max_lifetime` (30–60 minutes by default) has run out, and a lock's connection is idle for the whole of its work, so a long sync would lose its lock while still writing. Locks use `openLockConnection` (`max_lifetime: 0`) in `apps/api/src/db/client.ts`, not `openDedicatedConnection`.
+- **A cap on request-path lock sessions.** First-login provisioning runs on every request from a user with no membership yet, so a page's burst of parallel requests would open a connection each. Provisioning and seat locks wait for one of `REQUEST_LOCK_SESSION_LIMIT` (5) slots within their existing 10 s limit, and time out with their own error. Background locks aren't counted: the jobs worker's concurrency bounds them, and a sync must never wait behind logins.
+
+A connect failure while taking a lock (the database down or full) is a plain error, as a pool failure was before: a job retries through BullMQ, a request gets its 500.
 
 A lock lost mid-`fn` (the session terminated) still isn't noticed by `fn`. That's today's behavior and out of scope; this ticket only stops the termination from crashing the API or poisoning the pool.
 

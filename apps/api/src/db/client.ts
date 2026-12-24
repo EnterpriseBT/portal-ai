@@ -52,16 +52,17 @@ export const db = drizzle(instrumentSqlForRequests(connection), { schema });
  *
  * Only for brief work: a reserved connection whose backend is terminated
  * can't be discarded, and released, it carries the killed session's error into
- * the pool (#1429). Hold a session advisory lock, or anything long, on
- * {@link openDedicatedConnection} instead.
+ * the pool (#1429). Hold a session advisory lock on
+ * {@link openLockConnection}, and a long statement on
+ * {@link openDedicatedConnection}.
  */
 export const reserveConnection = () => connection.reserve();
 
 /**
  * #1417: a one-connection client of its own, outside the pool, for a long
  * statement or session an operator, a failover or an idle timeout may
- * terminate: a whole-source transform's compute, and every session advisory
- * lock (#1429). postgres.js keeps a terminated session's
+ * terminate: a whole-source transform's compute. A session advisory lock
+ * uses {@link openLockConnection}. postgres.js keeps a terminated session's
  * error on the connection object and hands it to the next query that
  * reconnects it, so a pooled connection would fail an unrelated request
  * later. Ending this client discards the connection however it ended. It
@@ -72,6 +73,24 @@ export const openDedicatedConnection = () =>
   postgres(environment.DATABASE_URL, {
     max: 1,
     idle_timeout: 0,
+    connect_timeout: 10,
+    password: () => passwordResolver.resolve(),
+    onnotice: () => undefined,
+  });
+
+/**
+ * #1429: a one-connection client for a session advisory lock. Like
+ * {@link openDedicatedConnection}, but with no lifetime: postgres.js closes an
+ * idle connection whose `max_lifetime` (30–60 minutes by default) has run out,
+ * and a lock's connection sits idle for the whole of the work it guards, so a
+ * long sync would lose its lock silently while still writing. `0` turns the
+ * timer off. The caller must `end()` it; ending it releases the lock.
+ */
+export const openLockConnection = () =>
+  postgres(environment.DATABASE_URL, {
+    max: 1,
+    idle_timeout: 0,
+    max_lifetime: 0,
     connect_timeout: 10,
     password: () => passwordResolver.resolve(),
     onnotice: () => undefined,

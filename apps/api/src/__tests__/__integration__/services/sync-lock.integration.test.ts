@@ -23,7 +23,7 @@ import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { sql } from "drizzle-orm";
 import postgres from "postgres";
 
-import { db } from "../../../db/client.js";
+import { db, openLockConnection } from "../../../db/client.js";
 import {
   SEAT_LOCK_NAMESPACE,
   SyncLockService,
@@ -311,6 +311,18 @@ describe("a lock whose backend is terminated while held (#1429)", () => {
       (fn) => SyncLockService.withSeatLock(KEY, fn),
     ],
   ];
+
+  it("a lock's connection has no lifetime timer", async () => {
+    // postgres.js closes an idle connection whose max_lifetime has run out
+    // (30–60 minutes by default), and a lock's connection is idle for the
+    // whole of its work: a long sync would lose its lock while still writing.
+    const conn = openLockConnection();
+    try {
+      expect(conn.options.max_lifetime).toBe(0);
+    } finally {
+      await conn.end();
+    }
+  });
 
   it.each(helpers)(
     "%s: no crash, the pool is unharmed, and the key is free again",

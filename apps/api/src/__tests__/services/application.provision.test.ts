@@ -14,7 +14,7 @@ jest.unstable_mockModule("../../db/client.js", () => ({
   // Pulled in transitively via SyncLockService (application.service imports it
   // for ensureProvisioned). This unit suite doesn't exercise the lock, so a
   // stub that just satisfies the import binding is enough.
-  openDedicatedConnection: () => ({
+  openLockConnection: () => ({
     unsafe: async () => [{ locked: true }],
     end: async () => {},
   }),
