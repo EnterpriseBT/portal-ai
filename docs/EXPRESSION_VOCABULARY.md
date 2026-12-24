@@ -21,6 +21,8 @@ Capabilities live in `packages/core/src/registries/tool-capabilities.ts` (system
 
 There is no platform library of formulas or metrics. A metric is bound to an org's own entities, so the platform's built-in formulas are the registry's ratio family (`MARGIN`, `DSCR`, `CAP_RATE` and the rest).
 
+**Where an expression runs over many rows.** `sql_query` and a pinned result run a whole query. A transform's projection (`transform_entity_records`) is computed per source record, but it may use a window function (`… OVER (PARTITION BY …)`, `OVER (ORDER BY …)`), aggregates and the platform's aggregates included: the job then computes the projection once over every source record its filter selects, as the job found them, and writes the results (#1417). An aggregate without `OVER` is refused there (`aggregate_without_over`), since it has no record to write to. A `sourceFilter` is one row at a time and refuses every row-set function.
+
 **Consumers of the vocabulary:** the SQL gate's allowlist (`portal-sql-parse.util.ts`), `sql_query`'s description (it lists the names by family), `function_lookup` (signatures on demand), result units (`portal-sql-result-units.util.ts`), Help → Functions, and later the formula type checker (#1371) and autocomplete (#1261).
 
 ## The rules

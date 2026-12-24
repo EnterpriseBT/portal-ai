@@ -793,6 +793,36 @@ describe("JobProgressDetailSchema (#458)", () => {
     ).toBe(false);
   });
 
+  // #1417: a whole-source transform reports its phase with the detail.
+  it("accepts a computing or writing phase", () => {
+    for (const phase of ["computing", "writing"] as const) {
+      expect(
+        JobProgressDetailSchema.safeParse({ processed: 0, total: 7, phase })
+          .success
+      ).toBe(true);
+    }
+  });
+
+  it("rejects an unknown phase", () => {
+    expect(
+      JobProgressDetailSchema.safeParse({
+        processed: 0,
+        total: 7,
+        phase: "reading",
+      }).success
+    ).toBe(false);
+  });
+
+  it("BulkTransformResultSchema takes a non-negative computeMs", () => {
+    const base = { recordsProcessed: 3, recordsFailed: 0, durationMs: 10 };
+    expect(
+      BulkTransformResultSchema.safeParse({ ...base, computeMs: 4 }).success
+    ).toBe(true);
+    expect(
+      BulkTransformResultSchema.safeParse({ ...base, computeMs: -1 }).success
+    ).toBe(false);
+  });
+
   it("JobSchema parses with a null progressDetail", () => {
     const result = JobSchema.safeParse(buildValidJob({ progressDetail: null }));
     expect(result.success).toBe(true);

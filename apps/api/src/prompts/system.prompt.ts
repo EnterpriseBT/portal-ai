@@ -1338,7 +1338,9 @@ export function buildSystemPrompt(
     stable.push(
       "- Descriptive stats → `count()`, `avg()`, `stddev_samp()`, " +
         "`variance()`, `min()`, `max()`, `percentile_cont(p) WITHIN GROUP " +
-        "(ORDER BY col)` for median / p25 / p75."
+        "(ORDER BY col)` for median / p25 / p75. `percentile_cont` can't " +
+        "take OVER, so a median filling a column per record is " +
+        "`MEDIAN(col) OVER (PARTITION BY …)`."
     );
     stable.push(
       "- Correlation → `corr(a, b)` (Pearson); rank with " +

@@ -48,9 +48,27 @@ const mockUpdateProgress = jest.fn<
   (jobId: string, update: Record<string, unknown>) => Promise<void>
 >(async () => {});
 
+const mockTransitionIfNonTerminal = jest.fn<
+  (
+    jobId: string,
+    status: string,
+    patch?: Record<string, unknown>
+  ) => Promise<boolean>
+>(async () => false);
+
+const mockTransitionUnlessCancelled = jest.fn<
+  (
+    jobId: string,
+    status: string,
+    patch?: Record<string, unknown>
+  ) => Promise<boolean>
+>(async () => true);
+
 jest.unstable_mockModule("../../services/job-events.service.js", () => ({
   JobEventsService: {
     transition: mockTransition,
+    transitionIfNonTerminal: mockTransitionIfNonTerminal,
+    transitionUnlessCancelled: mockTransitionUnlessCancelled,
     publishCustomEvent: jest.fn(async () => {}),
     updateProgress: mockUpdateProgress,
   },
@@ -61,6 +79,7 @@ jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
 }));
 
 const { createJobsWorker } = await import("../../queues/jobs.worker.js");
+const { UnrecoverableError } = await import("bullmq");
 
 const job = (type: string): BullJob =>
   ({ data: { jobId: "job-1", type } }) as unknown as BullJob;
@@ -238,5 +257,75 @@ describe("jobs worker forwards progress events (#458)", () => {
   it("drops a null update without calling the service", async () => {
     await fireProgress(null);
     expect(mockUpdateProgress).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #1417: a bulk transform's writes refuse only a cancelled row, so a cancel
+ * is never overwritten by the processor's return, its failure or a retry,
+ * while a finish after a reap still records its outcome.
+ */
+describe("jobs worker keeps a bulk transform's cancel (#1417)", () => {
+  beforeEach(() => {
+    captured = undefined;
+    mockTransition.mockClear();
+    mockTransitionUnlessCancelled.mockClear();
+  });
+
+  it("writes completion through the guard", async () => {
+    createJobsWorker({
+      bulk_transform: async () => ({
+        recordsProcessed: 0,
+        recordsFailed: 0,
+        recordsSucceeded: 0,
+        durationMs: 1,
+      }),
+    } as never);
+    await captured!(job("bulk_transform"));
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
+      "job-1",
+      "completed",
+      expect.objectContaining({ progress: 100 })
+    );
+    expect(terminalCall()).toBeUndefined();
+  });
+
+  it("writes a final failure through the guard", async () => {
+    createJobsWorker({
+      bulk_transform: async () => {
+        throw new UnrecoverableError("compute timed out");
+      },
+    } as never);
+    await expect(captured!(job("bulk_transform"))).rejects.toThrow(
+      "compute timed out"
+    );
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
+      "job-1",
+      "failed",
+      expect.objectContaining({
+        error: expect.stringContaining("compute timed out"),
+      })
+    );
+    expect(terminalCall()).toBeUndefined();
+  });
+
+  it("writes a retry's pending through the guard", async () => {
+    const retrying = {
+      ...job("bulk_transform"),
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+    } as unknown as BullJob;
+    createJobsWorker({
+      bulk_transform: async () => {
+        throw new Error("connection reset");
+      },
+    } as never);
+    await expect(captured!(retrying)).rejects.toThrow("connection reset");
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
+      "job-1",
+      "pending",
+      expect.objectContaining({ error: expect.any(String) })
+    );
+    expect(terminalCall()).toBeUndefined();
   });
 });

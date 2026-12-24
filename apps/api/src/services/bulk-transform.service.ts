@@ -14,14 +14,23 @@
  */
 
 import { sql } from "drizzle-orm";
-import { db } from "../db/client.js";
+import { UnrecoverableError } from "bullmq";
+
+import { BULK_TRANSFORM_COMPUTE_TIMEOUT_MS } from "@portalai/core/constants";
+
+import { db, openDedicatedConnection } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
 import {
   readValueExpr,
   wideTableStatementCache,
 } from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
-import { executeWithPlatformScope } from "../utils/platform-sql-scope.util.js";
+import { computeApplicationName } from "../utils/bulk-transform-compute.util.js";
+import {
+  PERIOD_VIEW,
+  executeWithPlatformScope,
+  platformScopeStatements,
+} from "../utils/platform-sql-scope.util.js";
 import {
   assertConjunction,
   assertFunctionCallsAllowed,
@@ -29,8 +38,11 @@ import {
   fenceSql,
   isColumnComparison,
   isColumnEquality,
+  isColumnNull,
   parsePortalSql,
   parsePortalSqlExpression,
+  parseTransformProjection,
+  tiebreakTransformWindows,
   assertFramingAliasesOnce,
 } from "./portal-sql-parse.util.js";
 
@@ -53,13 +65,16 @@ function assertTransformSql(selectSql: string, sourceTableName: string): void {
  * #671: the source rows a transform job reads, as one WHERE shared by every
  * read and count:
  *
- *   "organization_id" = <org> [AND (<fenced fragment>)] [AND "entity_record_id" > <cursor>]
+ *   "organization_id" = <org> AND "deleted" IS NULL
+ *     [AND (<fenced fragment>)] [AND "entity_record_id" > <cursor>]
  *
  * The fragment is the job's `sourceFilter`; the cursor is the keyset position
  * (server-built from the previous page's last row, never agent input). The
  * exact statement is checked by {@link assertTransformSql}, and its WHERE by
- * {@link assertConjunction}: exactly the org filter, the fragment as ONE
- * conjunct, then the cursor. So a fragment can only narrow, and can't stand in
+ * {@link assertConjunction}: exactly the org filter, the soft-delete guard,
+ * the fragment as ONE conjunct, then the cursor. #1417: a deleted record
+ * keeps its wide-table row with `deleted` set; read as source, it would feed
+ * every other record's window. So a fragment can only narrow, and can't stand in
  * for or escape around the cursor. The SQL-kind batch read, the tool-kind read
  * and both counts all apply the filter the same way, behind the same gate.
  */
@@ -74,7 +89,9 @@ interface SourceScope {
 const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
 function sourceWhere(scope: SourceScope): string {
-  let where = `WHERE "organization_id" = ${literal(scope.organizationId)}`;
+  let where =
+    `WHERE "organization_id" = ${literal(scope.organizationId)} ` +
+    `AND "deleted" IS NULL`;
   if (scope.whereSqlFragment) {
     where += ` AND (${fenceSql(scope.whereSqlFragment)})`;
   }
@@ -91,14 +108,13 @@ function assertSourceSql(selectSql: string, scope: SourceScope): void {
   );
   const conjuncts = [
     isColumnEquality("organization_id"),
+    isColumnNull("deleted"),
     ...(scope.whereSqlFragment ? [() => true] : []),
     ...(scope.afterEntityRecordId !== undefined
       ? [isColumnComparison("entity_record_id", ">")]
       : []),
   ];
-  if (conjuncts.length > 1) {
-    assertConjunction(parsePortalSql(selectSql), conjuncts);
-  }
+  assertConjunction(parsePortalSql(selectSql), conjuncts);
 }
 
 /**
@@ -292,6 +308,79 @@ function dataPatchExpr(
   return objects.length === 1 ? objects[0]! : `(${objects.join(" || ")})`;
 }
 
+/** #1417: where a whole-source transform stages its computed rows. Created
+ *  by migration 0171; owned by the API's role, granted to no one else. */
+export const BULK_TRANSFORM_STAGING_SCHEMA = "bulk_transform_staging";
+
+/** #1417: a job's staging table, `bt_` + its id's hex digits (35 chars). */
+export function stagingTableName(jobId: string): string {
+  return `bt_${jobId.replace(/-/g, "").toLowerCase()}`;
+}
+
+function stagingRelation(jobId: string): string {
+  return `${quoteIdent(BULK_TRANSFORM_STAGING_SCHEMA)}.${quoteIdent(
+    stagingTableName(jobId)
+  )}`;
+}
+
+/** #1417: the job was cancelled while its compute statement ran. */
+export class BulkTransformCancelledError extends Error {
+  constructor() {
+    super("The job was cancelled while it computed, so nothing was written.");
+    this.name = "BulkTransformCancelledError";
+  }
+}
+
+export interface ComputeStagingOptions {
+  jobId: string;
+  sourceConnectorEntityId: string;
+  organizationId: string;
+  /** The projection, as stored on the job. */
+  expression: string;
+  keyField?: string;
+  /** Keep one row per keyField (greatest entity_record_id), as a write to
+   *  another entity by key needs; after the window has seen every row. */
+  dedupeByKey: boolean;
+  whereSqlFragment?: string;
+  /** Called with the compute's backend pid before the statement starts, and
+   *  with null before the connection closes, so a cancel can never reach a
+   *  backend the compute no longer runs on. */
+  onBackendPid?: (pid: number | null) => void;
+  /** True when the job's cancel watchdog cancelled the statement. */
+  wasCancelled?: () => boolean;
+  /** The statement_timeout; defaults to BULK_TRANSFORM_COMPUTE_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+function describeLimit(ms: number): string {
+  return ms >= 60_000
+    ? `${Math.round(ms / 60_000)}-minute`
+    : `${Math.max(1, Math.round(ms / 1000))}-second`;
+}
+
+const isQueryCanceled = (err: unknown): boolean =>
+  (err as { code?: string } | null)?.code === "57014";
+
+/**
+ * #1417: whether an error means the connection itself is gone: the server
+ * ended the session (SQLSTATE class 57P, such as `pg_terminate_backend`'s
+ * 57P01, or a connection exception, class 08), or the client saw the socket
+ * close. Such a connection gets no ROLLBACK: its transaction ended with the
+ * session, and the client would only reconnect to send it.
+ */
+const isConnectionLost = (err: unknown): boolean => {
+  const code = (err as { code?: string } | null)?.code ?? "";
+  return (
+    code.startsWith("57P") ||
+    code.startsWith("08") ||
+    code === "CONNECTION_CLOSED" ||
+    code === "CONNECTION_DESTROYED" ||
+    code === "CONNECTION_ENDED" ||
+    code === "ECONNRESET" ||
+    code === "EPIPE"
+  );
+};
+
 export class BulkTransformService {
   /**
    * Pre-flight: run an EXPLAIN against the SELECT that the processor
@@ -311,8 +400,9 @@ export class BulkTransformService {
       wideTableRepo.tableName(sourceConnectorEntityId)
     );
     const orgLit = `'${organizationId.replace(/'/g, "''")}'`;
-    // #1370: the same fragment rules runBatch applies.
-    parsePortalSqlExpression(expression, "target");
+    // #1417: a projection's rules; a window is allowed here (EXPLAIN plans
+    // it), and the job computes it over the whole source.
+    parseTransformProjection(expression);
     const selectText =
       `SELECT ${fenceSql(expression)} FROM ${sourceTable} ` +
       `WHERE "organization_id" = ${orgLit} LIMIT 1`;
@@ -465,6 +555,153 @@ export class BulkTransformService {
       rows,
       lastEntityRecordId: typeof last === "string" ? last : undefined,
     };
+  }
+
+  /**
+   * #1417: a whole-source transform's compute phase. Evaluates the projection
+   * once over every filtered source row, in one statement (one snapshot), into
+   * the job's unlogged staging table, so a window sees the whole source rather
+   * than a page. Runs on a dedicated connection, under the platform scope and
+   * a statement timeout, with the same gate as `runBatch`: the inner SELECT is
+   * checked standalone, and only server-built text wraps it. A retry
+   * recomputes into a fresh table; a failure leaves none.
+   */
+  static async computeStaging(
+    opts: ComputeStagingOptions
+  ): Promise<{ stagedRows: number; computeMs: number }> {
+    const startedAt = Date.now();
+    if (opts.dedupeByKey && opts.keyField === undefined) {
+      throw new Error(
+        "bulk_transform computeStaging: dedupeByKey needs a keyField"
+      );
+    }
+    // A window over tied ORDER BY values breaks the tie on the record id,
+    // so the values don't depend on the plan; the rewrite is checked again.
+    const projection = tiebreakTransformWindows(opts.expression.trim());
+    const keyExpr =
+      opts.keyField !== undefined
+        ? quoteIdent(opts.keyField)
+        : `"entity_record_id"`;
+
+    const sourceTable = quoteIdent(
+      wideTableRepo.tableName(opts.sourceConnectorEntityId)
+    );
+    const sourceSql = `SELECT * FROM ${sourceTable} ${sourceWhere(opts)}`;
+    assertSourceSql(sourceSql, opts);
+    const selectSql =
+      `WITH batch AS (${sourceSql}) ` +
+      `SELECT ${keyExpr}::text AS "__src_key", ` +
+      `row_to_json(batch.*) AS "__source_row", ` +
+      `batch."entity_record_id"::text AS "__cursor", ` +
+      `${fenceSql(projection)} FROM batch`;
+    assertTransformSql(
+      selectSql,
+      wideTableRepo.tableName(opts.sourceConnectorEntityId)
+    );
+    assertFramingAliasesOnce(parsePortalSql(selectSql));
+    // The window has seen every row; only then keep the last row per key.
+    const stagedSql = opts.dedupeByKey
+      ? `SELECT DISTINCT ON ("__src_key") * FROM (${selectSql}) computed ` +
+        `ORDER BY "__src_key", "__cursor" DESC`
+      : selectSql;
+
+    const staging = stagingRelation(opts.jobId);
+    const timeoutMs = opts.timeoutMs ?? BULK_TRANSFORM_COMPUTE_TIMEOUT_MS;
+    // Its own connection, not a pooled one: a terminated session leaves
+    // state on its connection that would fail the pool's next query.
+    const conn = openDedicatedConnection();
+    try {
+      const [{ pid }] = await conn.unsafe<Array<{ pid: number }>>(
+        "SELECT pg_backend_pid() AS pid"
+      );
+      opts.onBackendPid?.(pid);
+      await conn.unsafe("BEGIN");
+      try {
+        await conn.unsafe(
+          `SET LOCAL statement_timeout = ${Math.floor(timeoutMs)}`
+        );
+        // The cancel watchdog signals this backend only while it carries
+        // the job's tag, which the transaction's end reverts.
+        await conn.unsafe(
+          `SET LOCAL application_name = '${computeApplicationName(opts.jobId)}'`
+        );
+        for (const statement of platformScopeStatements(opts.organizationId)) {
+          await conn.unsafe(statement);
+        }
+        await conn.unsafe(`DROP TABLE IF EXISTS ${staging}`);
+        await conn.unsafe(`CREATE UNLOGGED TABLE ${staging} AS ${stagedSql}`);
+        await conn.unsafe(
+          `ALTER TABLE ${staging} ADD PRIMARY KEY ("__cursor")`
+        );
+        const [{ n }] = await conn.unsafe<Array<{ n: number }>>(
+          `SELECT count(*)::int AS n FROM ${staging}`
+        );
+        await conn.unsafe(`DROP VIEW pg_temp.${PERIOD_VIEW}`);
+        await conn.unsafe("COMMIT");
+        return { stagedRows: n, computeMs: Date.now() - startedAt };
+      } catch (err) {
+        if (!isConnectionLost(err)) {
+          await conn.unsafe("ROLLBACK").catch(() => undefined);
+        }
+        if (isQueryCanceled(err)) {
+          if (opts.wasCancelled?.()) throw new BulkTransformCancelledError();
+          if (/statement timeout/i.test((err as Error).message)) {
+            throw new UnrecoverableError(
+              `The computation ran longer than its ${describeLimit(timeoutMs)} limit, so nothing was written. Narrow the source with a filter, or simplify the expression.`
+            );
+          }
+        }
+        throw err;
+      }
+    } finally {
+      opts.onBackendPid?.(null);
+      await conn.end({ timeout: 5 }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * #1417: one keyset page of a job's staged rows, in `__cursor`
+   * (entity_record_id) order, with the framing columns `runBatch` returns,
+   * so the fan-out takes either. Server-built SQL over the job's own table.
+   */
+  static async readStagedPage(opts: {
+    jobId: string;
+    afterEntityRecordId?: string;
+    batchSize: number;
+  }): Promise<{
+    rows: Array<Record<string, unknown>>;
+    lastEntityRecordId?: string;
+  }> {
+    const after =
+      opts.afterEntityRecordId !== undefined
+        ? `WHERE "__cursor" > ${literal(opts.afterEntityRecordId)} `
+        : "";
+    const result = await db.execute(
+      sql.raw(
+        `SELECT * FROM ${stagingRelation(opts.jobId)} ${after}` +
+          `ORDER BY "__cursor" LIMIT ${Math.floor(opts.batchSize)}`
+      )
+    );
+    const rows = Array.isArray(result)
+      ? (result as unknown as Array<Record<string, unknown>>)
+      : [];
+    const last = rows[rows.length - 1]?.["__cursor"];
+    return {
+      rows,
+      lastEntityRecordId: typeof last === "string" ? last : undefined,
+    };
+  }
+
+  /** #1417: drop a job's staging table. Never throws: cleanup is best-effort,
+   *  and the hourly sweep catches what this misses. */
+  static async dropStaging(jobId: string): Promise<void> {
+    try {
+      await db.execute(
+        sql.raw(`DROP TABLE IF EXISTS ${stagingRelation(jobId)}`)
+      );
+    } catch (err) {
+      logger.warn({ jobId, err }, "Could not drop a bulk transform's staging");
+    }
   }
 
   /**

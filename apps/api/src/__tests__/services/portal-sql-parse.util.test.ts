@@ -17,6 +17,9 @@ import {
   collectPeriodSetKeys,
   periodSetError,
   ROW_SET_FUNCTION,
+  AGGREGATE_WITHOUT_OVER,
+  parseTransformProjection,
+  tiebreakTransformWindows,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -568,5 +571,200 @@ describe("periodSetError (#1370)", () => {
 
   it("leaves any other 22023 alone", () => {
     expect(periodSetError("22023", "invalid parameter")).toBeNull();
+  });
+});
+
+describe("parseTransformProjection — whole-source windows (#1417)", () => {
+  const refusal = (fragment: string) => {
+    try {
+      parseTransformProjection(fragment);
+    } catch (err) {
+      return err as ApiError;
+    }
+    throw new Error(`expected ${fragment} to be refused`);
+  };
+
+  it.each([
+    "ema(c_close, 0.2) OVER (ORDER BY c_day) AS e",
+    "sum(c_amount) OVER (ORDER BY c_day) AS running",
+    "rank() OVER (ORDER BY c_amount DESC) AS r",
+    "median(c_amount) OVER (PARTITION BY c_region) AS region_median",
+    "count(*) OVER () AS n",
+    "c_amount / sum(c_amount) OVER () AS share",
+  ])("marks %s whole-source", (fragment) => {
+    expect(parseTransformProjection(fragment).wholeSource).toBe(true);
+  });
+
+  it("leaves a one-row projection on the paged path", () => {
+    const { wholeSource } = parseTransformProjection(
+      "pmt(0.05 / 12, 360, c_loan) AS payment, irr(c_flows) AS r, min(c_a, c_b) AS lower"
+    );
+    expect(wholeSource).toBe(false);
+  });
+
+  it("makes a mixed projection whole-source", () => {
+    expect(
+      parseTransformProjection(
+        'c_amount * 2 AS "double", sum(c_amount) OVER (ORDER BY c_day) AS running'
+      ).wholeSource
+    ).toBe(true);
+  });
+
+  it.each([
+    ["sum(c_amount) AS total", "sum"],
+    ["median(c_amount) AS m", "median"],
+    ["count(*) AS n", "count"],
+    ["sum(c_amount) OVER () - avg(c_amount) AS gap", "avg"],
+  ])("refuses the aggregate without OVER in %s", (fragment, fn) => {
+    const e = refusal(fragment);
+    expect(e.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(e.details).toEqual({ reason: AGGREGATE_WITHOUT_OVER, function: fn });
+    expect(e.message).toMatch(/Add OVER \(PARTITION BY/);
+  });
+
+  it("still refuses a relation, a sub-select and an unknown function", () => {
+    expect(refusal("(SELECT 1 FROM er__x) AS x").code).toBe(
+      ApiCode.PORTAL_SQL_FORBIDDEN
+    );
+    expect(refusal("pg_sleep(1) OVER () AS x").details).toMatchObject({
+      reason: "unknown_function",
+    });
+  });
+
+  it("leaves parsePortalSqlExpression refusing windows for both kinds", () => {
+    for (const kind of ["target", "where"] as const) {
+      const fragment =
+        kind === "target"
+          ? "sum(c_amount) OVER () AS total"
+          : "c_amount > sum(c_amount) OVER ()";
+      expect(() => parsePortalSqlExpression(fragment, kind)).toThrow(
+        /computes over many rows/
+      );
+    }
+  });
+});
+
+describe("tiebreakTransformWindows (#1417)", () => {
+  const ROWS = "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW";
+
+  it("appends the record id to a ROWS frame's ORDER BY", () => {
+    expect(
+      tiebreakTransformWindows(
+        `sum("c_amount") OVER (ORDER BY "c_region" ${ROWS}) AS r`
+      )
+    ).toBe(
+      `sum("c_amount") OVER (ORDER BY "c_region"  , "entity_record_id" ${ROWS}) AS r`
+    );
+  });
+
+  it("keeps a sort direction and adds an ORDER BY to an unordered ROWS frame", () => {
+    expect(
+      tiebreakTransformWindows(
+        `sum(c_a) over (partition by c_p order by c_r desc nulls last rows unbounded preceding) AS r, ` +
+          `sum(c_a) OVER (ROWS UNBOUNDED PRECEDING) AS s`
+      )
+    ).toBe(
+      `sum(c_a) over (partition by c_p order by c_r desc nulls last  , "entity_record_id" rows unbounded preceding) AS r, ` +
+        `sum(c_a) OVER ( ORDER BY "entity_record_id" ROWS UNBOUNDED PRECEDING) AS s`
+    );
+  });
+
+  it("orders row_number, ntile, lag and lead by the record id last", () => {
+    expect(
+      tiebreakTransformWindows(
+        `row_number() OVER (ORDER BY c_r) AS n, lag(c_a) OVER (PARTITION BY c_p) AS l`
+      )
+    ).toBe(
+      `row_number() OVER (ORDER BY c_r , "entity_record_id" ) AS n, ` +
+        `lag(c_a) OVER (PARTITION BY c_p ORDER BY "entity_record_id" ) AS l`
+    );
+  });
+
+  it("leaves peer-aware windows, and one already tiebroken, as written", () => {
+    const fragments = [
+      `sum(c_a) OVER (ORDER BY c_r) AS r`,
+      `rank() OVER (ORDER BY c_r) AS k`,
+      `sum(c_a) OVER (ORDER BY c_r RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS g`,
+      `sum(c_a) OVER (ORDER BY c_r, "entity_record_id" ${ROWS}) AS t`,
+      `sum(c_a) OVER () AS total`,
+      `c_a * 2 AS doubled`,
+    ];
+    for (const f of fragments) expect(tiebreakTransformWindows(f)).toBe(f);
+  });
+
+  it("finds the frame past strings, quoted names and comments that say rows", () => {
+    const out = tiebreakTransformWindows(
+      `sum(c_a) OVER (PARTITION BY "rows" ORDER BY c_r || 'rows) rows' ` +
+        `/* rows ( */ ${ROWS}) AS "rows é"`
+    );
+    expect(out).toBe(
+      `sum(c_a) OVER (PARTITION BY "rows" ORDER BY c_r || 'rows) rows' ` +
+        `/* rows ( */  , "entity_record_id" ${ROWS}) AS "rows é"`
+    );
+  });
+
+  it("leaves the rank family alone, even over a ROWS frame", () => {
+    for (const f of [
+      `rank() OVER (ORDER BY c_r ${ROWS}) AS k`,
+      `dense_rank() OVER (ORDER BY c_r) AS k`,
+      `percent_rank() OVER (PARTITION BY c_p ORDER BY c_r ${ROWS}) AS k`,
+      `cume_dist() OVER (ORDER BY c_r) AS k`,
+    ]) {
+      expect(tiebreakTransformWindows(f)).toBe(f);
+    }
+  });
+
+  it("tiebreaks row_number before an explicit RANGE or GROUPS frame", () => {
+    expect(
+      tiebreakTransformWindows(
+        `row_number() OVER (ORDER BY c_r RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS n`
+      )
+    ).toBe(
+      `row_number() OVER (ORDER BY c_r  , "entity_record_id" RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS n`
+    );
+    expect(
+      tiebreakTransformWindows(
+        `ntile(4) OVER (ORDER BY c_r GROUPS UNBOUNDED PRECEDING) AS q`
+      )
+    ).toBe(
+      `ntile(4) OVER (ORDER BY c_r  , "entity_record_id" GROUPS UNBOUNDED PRECEDING) AS q`
+    );
+  });
+
+  it("tiebreaks an order-sensitive function under the default frame", () => {
+    expect(
+      tiebreakTransformWindows(`EMA(c_a, 0.2) OVER (ORDER BY c_d) AS e`)
+    ).toBe(`EMA(c_a, 0.2) OVER (ORDER BY c_d , "entity_record_id" ) AS e`);
+    for (const f of [
+      `last_value(c_a) OVER (ORDER BY c_d) AS v`,
+      `first_value(c_a) OVER (PARTITION BY c_p ORDER BY c_d) AS v`,
+      `nth_value(c_a, 2) OVER (ORDER BY c_d) AS v`,
+      `array_agg(c_a) OVER (ORDER BY c_d) AS v`,
+      `NPV(0.1, c_a) OVER (ORDER BY c_d) AS v`,
+    ]) {
+      expect(tiebreakTransformWindows(f)).toContain(
+        `c_d , "entity_record_id" )`
+      );
+    }
+  });
+
+  it("leaves frames that treat ties as a unit, and unordered windows, as written", () => {
+    for (const f of [
+      `EMA(c_a, 0.2) OVER (ORDER BY c_d RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS e`,
+      `last_value(c_a) OVER (ORDER BY c_d GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) AS v`,
+      `sum(c_a) OVER (ORDER BY c_d ${ROWS} EXCLUDE TIES) AS s`,
+      `array_agg(c_a) OVER (PARTITION BY c_p) AS v`,
+      `avg(c_a) OVER (ORDER BY c_d GROUPS UNBOUNDED PRECEDING) AS v`,
+    ]) {
+      expect(tiebreakTransformWindows(f)).toBe(f);
+    }
+  });
+
+  it("rewrites each window in a projection with several", () => {
+    const out = tiebreakTransformWindows(
+      `sum(c_a) OVER (ORDER BY c_d ${ROWS}) AS a, ` +
+        `avg(c_a) OVER (ORDER BY c_d ROWS 2 PRECEDING) AS b`
+    );
+    expect(out.match(/"entity_record_id"/g)).toHaveLength(2);
   });
 });

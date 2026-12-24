@@ -17,6 +17,15 @@
  * reports the execution time without per-node timing overhead, and the hash
  * aggregate's peak memory and spill where the plan has one. A case that
  * passes the statement timeout (default 30 s, the API's) is reported as such.
+ *
+ * #1417: `--transform` times a whole-source transform's compute instead: the
+ * statement `BulkTransformService.computeStaging` runs (an unlogged
+ * `CREATE TABLE AS` carrying each row's key, its row as JSON, its cursor and
+ * the windowed projection, then its primary key), for a running sum, a
+ * running EMA and a per-group median, under the 10-minute compute limit.
+ *
+ *   npm run bench:platform-aggregates -- --transform
+ *     [--rows 1000000] [--grouped 1000000:100000,10000000:100000]
  */
 
 import postgres from "postgres";
@@ -76,6 +85,55 @@ const CASES: Case[] = [
     kind: "days",
   },
 ];
+
+/** #1417: windowed projections, as an agent writes them for a transform. */
+const TRANSFORM_CASES: Array<{ name: string; projection: string }> = [
+  { name: "running sum", projection: "sum(v) OVER (ORDER BY ord, g)" },
+  {
+    name: "running ema",
+    projection: "platform.ema(v, 0.2) OVER (ORDER BY ord, g)",
+  },
+  {
+    name: "median per group",
+    projection: "platform.median(v) OVER (PARTITION BY g)",
+  },
+  {
+    name: "share of group total",
+    projection: "v / NULLIF(sum(v) OVER (PARTITION BY g), 0)",
+  },
+];
+
+/** The compute statement's shape, timed end to end (it can't be EXPLAINed
+ *  as one statement with its primary key). */
+async function measureTransform(
+  sql: Sql,
+  projection: string
+): Promise<Measurement> {
+  const started = Date.now();
+  try {
+    await sql.unsafe("DROP TABLE IF EXISTS bench_transform_staging");
+    await sql.unsafe(`
+      CREATE UNLOGGED TABLE bench_transform_staging AS
+      WITH batch AS (SELECT * FROM bench_platform_aggregates)
+      SELECT (batch.g || ':' || batch.ord) AS "__src_key",
+             row_to_json(batch.*) AS "__source_row",
+             (batch.g || ':' || batch.ord) AS "__cursor",
+             (${projection}) AS value
+        FROM batch`);
+    await sql.unsafe(
+      'ALTER TABLE bench_transform_staging ADD PRIMARY KEY ("__cursor")'
+    );
+    return { ms: Date.now() - started, note: "" };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/statement timeout/i.test(message)) {
+      return { ms: null, note: "timed out" };
+    }
+    return { ms: null, note: `error: ${message.slice(0, 80)}` };
+  } finally {
+    await sql.unsafe("DROP TABLE IF EXISTS bench_transform_staging");
+  }
+}
 
 function arg(flag: string): string | undefined {
   const i = process.argv.indexOf(flag);
@@ -206,12 +264,21 @@ const fmt = (m: Measurement | undefined) =>
       : `${(m.ms / 1000).toFixed(2)} s${m.note ? ` (${m.note})` : ""}`;
 
 async function main() {
-  const rowSizes = (arg("--rows") ?? "1000000,10000000").split(",").map(Number);
-  const grouped = (arg("--grouped") ?? "10000000:100000")
+  const transform = process.argv.includes("--transform");
+  const rowSizes = (
+    arg("--rows") ?? (transform ? "1000000" : "1000000,10000000")
+  )
+    .split(",")
+    .map(Number);
+  const grouped = (
+    arg("--grouped") ??
+    (transform ? "1000000:100000,10000000:100000" : "10000000:100000")
+  )
     .split(",")
     .filter(Boolean)
     .map((s) => s.split(":").map(Number) as [number, number]);
-  const timeoutS = Number(arg("--timeout") ?? "30");
+  // #1417: a transform's compute has the job's 10-minute limit.
+  const timeoutS = Number(arg("--timeout") ?? (transform ? "600" : "30"));
   const only = arg("--only")?.split(",");
   const cases = only
     ? CASES.filter((c) => only.some((o) => c.name.startsWith(o)))
@@ -242,6 +309,19 @@ async function main() {
       console.log(
         `\n## ${rows.toLocaleString()} rows, ${groups.toLocaleString()} group(s)\n`
       );
+      if (transform) {
+        console.log("| projection | compute |");
+        console.log("|---|---|");
+        for (const c of TRANSFORM_CASES) {
+          // A whole-source median over one group is one value per record,
+          // the same everywhere: not a case anyone asks for at 1 group.
+          if (c.projection.includes("PARTITION BY") && groups === 1) continue;
+          console.log(
+            `| ${c.name} | ${fmt(await measureTransform(sql, c.projection))} |`
+          );
+        }
+        continue;
+      }
       console.log("| function | platform | native |");
       console.log("|---|---|---|");
       for (const c of cases) {
@@ -258,6 +338,7 @@ async function main() {
     }
   } finally {
     await sql.unsafe("DROP TABLE IF EXISTS bench_platform_aggregates");
+    await sql.unsafe("DROP TABLE IF EXISTS bench_transform_staging");
     await sql.end();
   }
 }

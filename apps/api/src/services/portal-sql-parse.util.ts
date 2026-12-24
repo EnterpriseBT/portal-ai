@@ -116,9 +116,70 @@ export interface ParsedFunctionCall {
   nonLiteralArgs: ReadonlySet<number>;
   /** #1370: called with `OVER (…)`, as a window function. */
   windowed: boolean;
+  /** #1417: the call's window, when it has one. */
+  window?: ParsedWindow;
   /** #1370: written with aggregate-only syntax: `*`, `DISTINCT`, an ORDER BY
    *  inside the call, `FILTER` or `WITHIN GROUP`. */
   aggregateSyntax: boolean;
+}
+
+/** #1417: what the tiebreak needs to know about one call's window. */
+export interface ParsedWindow {
+  /** UTF-8 byte offset of the window's `(` in the parsed text. */
+  location: number;
+  /** `OVER w` or `OVER (w …)`: a named window, left as written. */
+  named: boolean;
+  /** The frame is a ROWS frame. */
+  rowsFrame: boolean;
+  /** A frame is written (ROWS, RANGE or GROUPS), not the default one. */
+  explicitFrame: boolean;
+  /** The frame treats tied rows as one unit on purpose: a RANGE or GROUPS
+   *  frame with an offset (RANGE allows only one ORDER BY column there), or
+   *  EXCLUDE GROUP / EXCLUDE TIES. */
+  peerFrame: boolean;
+  /** The window has an ORDER BY. */
+  ordered: boolean;
+  /** Its ORDER BY already ends on `entity_record_id`. */
+  endsOnRecordId: boolean;
+}
+
+interface RawWindowDef {
+  name?: string;
+  refname?: string;
+  orderClause?: Array<{
+    SortBy?: {
+      node?: { ColumnRef?: { fields?: Array<{ String?: { sval?: string } }> } };
+    };
+  }>;
+  frameOptions?: number;
+  location?: number;
+}
+
+// Postgres's FRAMEOPTION_* bits (nodes/parsenodes.h).
+const FRAMEOPTION_NONDEFAULT = 0x1;
+const FRAMEOPTION_RANGE = 0x2;
+const FRAMEOPTION_ROWS = 0x4;
+const FRAMEOPTION_GROUPS = 0x8;
+const FRAMEOPTION_OFFSETS = 0x800 | 0x1000 | 0x2000 | 0x4000;
+const FRAMEOPTION_EXCLUDE_PEERS = 0x10000 | 0x20000;
+
+function describeWindow(w: RawWindowDef): ParsedWindow {
+  const order = w.orderClause ?? [];
+  const last = order[order.length - 1]?.SortBy?.node?.ColumnRef?.fields;
+  const frame = w.frameOptions ?? 0;
+  return {
+    location: w.location ?? -1,
+    named: Boolean(w.refname || w.name),
+    rowsFrame: (frame & FRAMEOPTION_ROWS) !== 0,
+    explicitFrame: (frame & FRAMEOPTION_NONDEFAULT) !== 0,
+    peerFrame:
+      ((frame & (FRAMEOPTION_RANGE | FRAMEOPTION_GROUPS)) !== 0 &&
+        (frame & FRAMEOPTION_OFFSETS) !== 0) ||
+      (frame & FRAMEOPTION_EXCLUDE_PEERS) !== 0,
+    ordered: order.length > 0,
+    endsOnRecordId:
+      last?.length === 1 && last[0]?.String?.sval === "entity_record_id",
+  };
 }
 
 export interface ParsedPortalSql {
@@ -195,7 +256,7 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
       const fc = value as {
         funcname?: unknown[];
         args?: unknown[];
-        over?: unknown;
+        over?: RawWindowDef;
         agg_star?: boolean;
         agg_distinct?: boolean;
         agg_order?: unknown[];
@@ -234,6 +295,7 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
           stringLiterals,
           nonLiteralArgs,
           windowed: fc.over != null,
+          ...(fc.over != null ? { window: describeWindow(fc.over) } : {}),
           aggregateSyntax:
             fc.agg_star === true ||
             fc.agg_distinct === true ||
@@ -707,6 +769,18 @@ export function parsePortalSqlExpression(
   fragment: string,
   kind: "target" | "where"
 ): ParsedPortalSql {
+  const parsed = parseFragment(fragment, kind);
+  assertOneRowAtATime(parsed);
+  if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
+  return parsed;
+}
+
+/** The checks every fragment gets: one scalar expression over the synthetic
+ *  source, with allowlisted functions only. */
+function parseFragment(
+  fragment: string,
+  kind: "target" | "where"
+): ParsedPortalSql {
   const wrapped =
     kind === "target"
       ? `SELECT ${fenceSql(fragment)} FROM ${FRAGMENT_SOURCE}`
@@ -715,9 +789,257 @@ export function parsePortalSqlExpression(
   const parsed = parsePortalSql(wrapped);
   assertScalarOver(parsed, FRAGMENT_SOURCE);
   assertFunctionCallsAllowed(parsed);
-  assertOneRowAtATime(parsed);
-  if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
   return parsed;
+}
+
+/** #1417: `details.reason` for an aggregate with no OVER in a transform
+ *  projection. */
+export const AGGREGATE_WITHOUT_OVER = "aggregate_without_over";
+
+export interface ParsedTransformProjection {
+  parsed: ParsedPortalSql;
+  /** True when any call is windowed: the projection is computed once over
+   *  the whole filtered source rather than a page at a time. */
+  wholeSource: boolean;
+}
+
+/**
+ * #1417: a `transform_entity_records` projection. The same scalar and
+ * allowlist checks as `parsePortalSqlExpression(…, "target")`, but a window
+ * function is allowed: it marks the projection whole-source, so the job
+ * computes it over every filtered source row before writing. An aggregate
+ * with no OVER is still refused: a projection has no GROUP BY, so it has no
+ * group to aggregate over.
+ */
+export function parseTransformProjection(
+  fragment: string
+): ParsedTransformProjection {
+  const parsed = parseFragment(fragment, "target");
+  const call = parsed.calls.find(
+    (c) =>
+      !c.windowed &&
+      (c.aggregateSyntax || isAggregate(c.name.split(".").pop()!, c.argCount))
+  );
+  if (call) {
+    const name = call.name.split(".").pop()!;
+    throw new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `${name}() computes over many rows. Add OVER (PARTITION BY …) to compute it per group of records, or OVER () over every source record.`,
+      { reason: AGGREGATE_WITHOUT_OVER, function: name }
+    );
+  }
+  return { parsed, wholeSource: parsed.calls.some((c) => c.windowed) };
+}
+
+/**
+ * #1417: window functions that ignore the frame and number or offset rows,
+ * so tied rows get values in scan order whatever the frame says.
+ */
+const ROW_ORDER_WINDOW_FUNCTIONS = new Set([
+  "row_number",
+  "ntile",
+  "lag",
+  "lead",
+]);
+
+/** #1417: window functions that give tied rows one shared value by design. */
+const PEER_WINDOW_FUNCTIONS = new Set([
+  "rank",
+  "dense_rank",
+  "percent_rank",
+  "cume_dist",
+]);
+
+/**
+ * #1417: aggregates whose result doesn't depend on the order rows arrive in,
+ * so a RANGE or GROUPS frame (the default included) gives tied rows the same,
+ * well-defined value. Any other aggregate or value function (EMA, NPV, IRR,
+ * first_value, last_value, nth_value, array_agg, string_agg) reads the tied
+ * rows in scan order.
+ */
+const ORDER_FREE_AGGREGATES = new Set([
+  "count",
+  "sum",
+  "avg",
+  "min",
+  "max",
+  "median",
+  "stddev",
+  "stddev_samp",
+  "stddev_pop",
+  "variance",
+  "var_samp",
+  "var_pop",
+  "bool_and",
+  "bool_or",
+  "every",
+  "bit_and",
+  "bit_or",
+  "corr",
+  "covar_samp",
+  "covar_pop",
+]);
+
+const FRAME_KEYWORDS = new Set(["rows", "range", "groups"]);
+
+const SELECT_FENCE_PREFIX_BYTES = Buffer.byteLength("SELECT \n", "utf8");
+
+const isWordByte = (b: number): boolean =>
+  (b >= 0x30 && b <= 0x39) ||
+  (b >= 0x41 && b <= 0x5a) ||
+  (b >= 0x61 && b <= 0x7a) ||
+  b === 0x5f ||
+  b === 0x24 ||
+  b >= 0x80;
+
+/**
+ * #1417: from a window's `(` at byte `open`, its matching `)` and the last
+ * bare `ROWS`, `RANGE` or `GROUPS` word at its top level: the frame keyword
+ * when a frame is written (a frame's offsets can't reference a column, and
+ * EXCLUDE says GROUP, not GROUPS). Strings, quoted identifiers, dollar quotes and
+ * comments are skipped, so nothing inside them counts.
+ */
+function scanWindow(
+  buf: Buffer,
+  open: number
+): { close: number; frameAt: number } {
+  let depth = 0;
+  let frameAt = -1;
+  let i = open;
+  while (i < buf.length) {
+    const b = buf[i]!;
+    const next = buf[i + 1];
+    if (b === 0x27) {
+      // '…', with '' escapes; E'…' also takes backslash escapes.
+      const p = buf[i - 1];
+      const escapes =
+        (p === 0x45 || p === 0x65) && !isWordByte(buf[i - 2] ?? 0x20);
+      i++;
+      while (i < buf.length) {
+        if (escapes && buf[i] === 0x5c) i += 2;
+        else if (buf[i] === 0x27 && buf[i + 1] === 0x27) i += 2;
+        else if (buf[i] === 0x27) break;
+        else i++;
+      }
+      i++;
+    } else if (b === 0x22) {
+      i++;
+      while (i < buf.length) {
+        if (buf[i] === 0x22 && buf[i + 1] === 0x22) i += 2;
+        else if (buf[i] === 0x22) break;
+        else i++;
+      }
+      i++;
+    } else if (b === 0x2d && next === 0x2d) {
+      while (i < buf.length && buf[i] !== 0x0a) i++;
+    } else if (b === 0x2f && next === 0x2a) {
+      let nest = 0;
+      while (i < buf.length) {
+        if (buf[i] === 0x2f && buf[i + 1] === 0x2a) {
+          nest++;
+          i += 2;
+        } else if (buf[i] === 0x2a && buf[i + 1] === 0x2f) {
+          i += 2;
+          if (--nest === 0) break;
+        } else i++;
+      }
+    } else if (b === 0x24 && !isWordByte(buf[i - 1] ?? 0x20)) {
+      const tag = /^\$(?:[A-Za-z_\x80-\uffff][\w\x80-\uffff]*)?\$/.exec(
+        buf.subarray(i, i + 64).toString("latin1")
+      );
+      if (!tag) {
+        i++;
+        continue;
+      }
+      const end = buf.indexOf(tag[0], i + tag[0].length, "latin1");
+      i = end < 0 ? buf.length : end + tag[0].length;
+    } else if (isWordByte(b) && !(b >= 0x30 && b <= 0x39)) {
+      const start = i;
+      while (i < buf.length && isWordByte(buf[i]!)) i++;
+      if (
+        depth === 1 &&
+        FRAME_KEYWORDS.has(
+          buf.subarray(start, i).toString("latin1").toLowerCase()
+        )
+      ) {
+        frameAt = start;
+      }
+    } else if (b === 0x28) {
+      depth++;
+      i++;
+    } else if (b === 0x29) {
+      if (--depth === 0) return { close: i, frameAt };
+      i++;
+    } else i++;
+  }
+  throw new Error("tiebreakTransformWindows: unbalanced window");
+}
+
+const needsTiebreak = (c: ParsedFunctionCall): boolean => {
+  const w = c.window;
+  if (!w || w.named || w.endsOnRecordId || w.location < 0) return false;
+  const name = c.name.split(".").pop()!;
+  if (PEER_WINDOW_FUNCTIONS.has(name) || w.peerFrame) return false;
+  if (ROW_ORDER_WINDOW_FUNCTIONS.has(name) || w.rowsFrame) return true;
+  // RANGE or GROUPS, the default frame included: tied rows are peers. An
+  // order-free aggregate gives peers one value; anything else reads them in
+  // scan order. An unordered window is the whole partition, and ordering it
+  // would turn it into a running one, so it's left as written.
+  return w.ordered && !ORDER_FREE_AGGREGATES.has(name);
+};
+
+/**
+ * #1417: a whole-source projection, with `entity_record_id` appended to the
+ * ORDER BY of every window whose value would otherwise depend on the order
+ * Postgres reads rows that tie on it:
+ *
+ * - `row_number`, `ntile`, `lag` and `lead`, whatever the frame;
+ * - any function over a ROWS frame (a running sum ordered by region gave
+ *   each tied record a value in scan order);
+ * - an ordered window over a RANGE or GROUPS frame (the default included)
+ *   whose function isn't an order-free aggregate: EMA, NPV, IRR,
+ *   first_value, last_value, nth_value, array_agg, string_agg. Each tied
+ *   record then gets its own running value, in record-id order.
+ *
+ * Left as written: the rank family (ties share a rank by design), an
+ * order-free aggregate over RANGE or GROUPS (ties share one well-defined
+ * value), a frame that treats ties as a unit on purpose (RANGE or GROUPS
+ * with an offset, EXCLUDE GROUP or TIES), an unordered window (the whole partition)
+ * and a named one. The id goes before a written frame, or before the `)`.
+ * The record id is unique per source row, so the values no longer depend
+ * on the plan. The result is checked by parsing it again.
+ */
+export function tiebreakTransformWindows(fragment: string): string {
+  const { parsed } = parseTransformProjection(fragment);
+  const targets = parsed.calls.filter(needsTiebreak);
+  if (targets.length === 0) return fragment;
+  const wrapped = Buffer.from(`SELECT ${fenceSql(fragment)}`, "utf8");
+  const inserts = targets.map((c) => {
+    const w = c.window!;
+    const { close, frameAt } = scanWindow(wrapped, w.location);
+    if (w.explicitFrame && frameAt < 0) {
+      throw new Error("tiebreakTransformWindows: frame not found");
+    }
+    const at = w.explicitFrame ? frameAt : close;
+    const text = w.ordered
+      ? ` , "entity_record_id" `
+      : ` ORDER BY "entity_record_id" `;
+    return { at: at - SELECT_FENCE_PREFIX_BYTES, text };
+  });
+  let out = Buffer.from(fragment, "utf8");
+  for (const { at, text } of inserts.sort((a, b) => b.at - a.at)) {
+    out = Buffer.concat([
+      out.subarray(0, at),
+      Buffer.from(text, "utf8"),
+      out.subarray(at),
+    ]);
+  }
+  const rewritten = out.toString("utf8");
+  if (parseTransformProjection(rewritten).parsed.calls.some(needsTiebreak)) {
+    throw new Error("tiebreakTransformWindows: a window kept its ties");
+  }
+  return rewritten;
 }
 
 /** #1370: `details.reason` for an aggregate or window function in a
@@ -777,6 +1099,29 @@ export const isColumnComparison =
     return (
       e?.kind === "AEXPR_OP" &&
       e.name?.[0]?.String?.sval === op &&
+      fields?.length === 1 &&
+      fields[0]?.String?.sval === column
+    );
+  };
+
+/**
+ * #1417: the predicate `"<column>" IS NULL`, used to identify a server-built
+ * conjunct in a WHERE (the soft-delete guard).
+ */
+export const isColumnNull =
+  (column: string) =>
+  (n: AstNode): boolean => {
+    const t = n.NullTest as
+      | {
+          nulltesttype?: string;
+          arg?: {
+            ColumnRef?: { fields?: Array<{ String?: { sval?: string } }> };
+          };
+        }
+      | undefined;
+    const fields = t?.arg?.ColumnRef?.fields;
+    return (
+      t?.nulltesttype === "IS_NULL" &&
       fields?.length === 1 &&
       fields[0]?.String?.sval === column
     );

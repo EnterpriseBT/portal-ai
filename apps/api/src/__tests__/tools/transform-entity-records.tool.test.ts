@@ -549,6 +549,60 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     expect(result.message).toMatch(/Importing 2 records/);
   });
 
+  // #1417: a window is computed over the whole filtered source.
+  const windowed = (value: string) => ({
+    ...VALID_INPUT,
+    expression: { ...VALID_INPUT.expression, value },
+  });
+
+  it("#1417: accepts a windowed projection and says it computes first", async () => {
+    const result = (await exec(
+      windowed('SUM("c_acreage") OVER (ORDER BY "c_parcel_id") AS acreage')
+    )) as {
+      jobId?: string;
+      message?: string;
+      blockContent?: { wholeSource?: boolean };
+    };
+    expect(result.jobId).toBe("job-created-1");
+    expect(result.blockContent?.wholeSource).toBe(true);
+    expect(result.message).toBe(
+      "Computing over 100 records, then writing them."
+    );
+  });
+
+  it("#1417: refuses a bare aggregate, naming the OVER it needs", async () => {
+    const result = (await exec(windowed('SUM("c_acreage") AS acreage'))) as {
+      code: string;
+      message?: string;
+      details?: { reason?: string };
+    };
+    expect(result.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(result.details?.reason).toBe("aggregate_without_over");
+    expect(result.message).toMatch(/OVER/);
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+
+  it("#1417: still refuses a window in the sourceFilter", async () => {
+    const result = (await exec({
+      ...VALID_INPUT,
+      sourceFilter: {
+        whereSqlFragment: 'RANK() OVER (ORDER BY "c_acreage") < 10',
+      },
+    })) as { code: string; details?: { reason?: string } };
+    expect(result.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(result.details?.reason).toBe("row_set_function");
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+
+  it("#1417: a one-row projection keeps the paged message, without wholeSource", async () => {
+    const result = (await exec()) as {
+      message?: string;
+      blockContent?: Record<string, unknown>;
+    };
+    expect(result.message).toMatch(/^Importing 100 records/);
+    expect(result.blockContent).not.toHaveProperty("wholeSource");
+  });
+
   it("#669: rejects a sourceFilter.whereSqlFragment that escapes its parentheses, before EXPLAIN and with no job", async () => {
     const result = (await exec({
       ...VALID_INPUT,
@@ -1051,5 +1105,22 @@ describe("TransformEntityRecordsTool — behind the lock gate (#811)", () => {
     expect(mockFindEntityById).not.toHaveBeenCalled();
     expect(mockCountSourceRows).not.toHaveBeenCalled();
     expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+});
+
+describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
+  // The compute breaks ties on the record id except where they're meant to
+  // match; the agent says which when it explains the values.
+  it("says how a window's ties are broken", () => {
+    const text = JSON.stringify(
+      (
+        new TransformEntityRecordsTool().schema as unknown as {
+          toJSONSchema?: () => unknown;
+        }
+      ).toJSONSchema?.() ?? new TransformEntityRecordsTool().schema
+    );
+    expect(text).toContain(
+      "Ties in the window's order break on `entity_record_id`, except RANK-type functions"
+    );
   });
 });

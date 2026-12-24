@@ -71,14 +71,19 @@ describe("BulkTransformService SQL gate (#660)", () => {
     });
   });
 
-  it("explainExpression refuses a window before running EXPLAIN", async () => {
+  // #1417: a window is allowed (the job computes it over the whole source);
+  // an aggregate without OVER is still refused before EXPLAIN runs.
+  it("explainExpression refuses an aggregate without OVER before running EXPLAIN", async () => {
     await expect(
       BulkTransformService.explainExpression(
         SOURCE,
         ORG,
-        "EMA(c_close, 0.1) OVER (ORDER BY c_day) AS ema"
+        "SUM(c_close) AS total"
       )
-    ).rejects.toMatchObject({ details: { reason: "row_set_function" } });
+    ).rejects.toMatchObject({
+      code: "PORTAL_SQL_FORBIDDEN",
+      details: { reason: "aggregate_without_over" },
+    });
   });
 
   it("fetchSourceBatch rejects a WHERE fragment with a sub-select", async () => {
@@ -167,7 +172,7 @@ describe("BulkTransformService sourceFilter on the SQL-kind path (#671)", () => 
     await db.execute(
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
-          `organization_id text NOT NULL, c_id text NOT NULL, c_amount numeric)`
+          `organization_id text NOT NULL, c_id text NOT NULL, c_amount numeric, deleted bigint)`
       )
     );
     await db.execute(
@@ -256,7 +261,7 @@ describe("BulkTransformService keyset paging (#671)", () => {
     await db.execute(
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
-          `organization_id text NOT NULL, c_id text NOT NULL, c_doubled numeric)`
+          `organization_id text NOT NULL, c_id text NOT NULL, c_doubled numeric, deleted bigint)`
       )
     );
     const values = Array.from(
@@ -361,7 +366,7 @@ describe("BulkTransformService resolves platform functions like sql_query (#1370
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
           `organization_id text NOT NULL, c_id text NOT NULL, ` +
-          `c_revenue numeric, c_cost numeric)`
+          `c_revenue numeric, c_cost numeric, deleted bigint)`
       )
     );
     await db.execute(
@@ -495,7 +500,7 @@ describe("BulkTransformService reads the org's periods like sql_query (#1370)", 
     await db.execute(
       sql.raw(
         `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
-          `organization_id text NOT NULL, c_id text NOT NULL, c_closed date)`
+          `organization_id text NOT NULL, c_id text NOT NULL, c_closed date, deleted bigint)`
       )
     );
     await db.execute(

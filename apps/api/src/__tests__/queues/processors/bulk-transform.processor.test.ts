@@ -58,8 +58,34 @@ const mockUpdateInPlace = jest
     droppedKeys: [],
   }));
 
+// #1417: the whole-source path's staging primitives.
+class MockCancelledError extends Error {}
+const mockComputeStaging = jest
+  .fn<
+    (opts: Record<string, unknown>) => Promise<{
+      stagedRows: number;
+      computeMs: number;
+    }>
+  >()
+  .mockResolvedValue({ stagedRows: 0, computeMs: 5 });
+const mockReadStagedPage = jest
+  .fn<
+    (opts: Record<string, unknown>) => Promise<{
+      rows: Array<Record<string, unknown>>;
+      lastEntityRecordId?: string;
+    }>
+  >()
+  .mockResolvedValue({ rows: [] });
+const mockDropStaging = jest
+  .fn<(jobId: string) => Promise<void>>()
+  .mockResolvedValue(undefined);
+
 jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
+  BulkTransformCancelledError: MockCancelledError,
   BulkTransformService: {
+    computeStaging: mockComputeStaging,
+    readStagedPage: mockReadStagedPage,
+    dropStaging: mockDropStaging,
     updateInPlace: mockUpdateInPlace,
     countSourceRows: mockCountSourceRows,
     runBatch: mockRunBatch,
@@ -84,8 +110,34 @@ const mockPublishCustomEvent = jest
   .fn<() => Promise<void>>()
   .mockResolvedValue(undefined);
 
+const mockUpdateProgress = jest
+  .fn<(jobId: string, update: Record<string, unknown>) => Promise<void>>()
+  .mockResolvedValue(undefined);
+
+// #1417: a cancel shows on the job row; the loops check it every page.
+const mockIsJobCancelled = jest
+  .fn<(jobId: string) => Promise<boolean>>()
+  .mockResolvedValue(false);
+
+// #1417: the compute's cancel watchdog; `fired` is what the test says.
+let watchdogFired = false;
+const mockWatchdogStop = jest.fn();
+const mockWatchdogSetPid = jest.fn();
+jest.unstable_mockModule(
+  "../../../queues/processors/compute-cancel-watchdog.util.js",
+  () => ({
+    isJobCancelled: mockIsJobCancelled,
+    startCancelWatchdog: jest.fn(() => ({
+      setPid: mockWatchdogSetPid,
+      fired: () => watchdogFired,
+      stop: mockWatchdogStop,
+    })),
+  })
+);
+
 jest.unstable_mockModule("../../../services/job-events.service.js", () => ({
   JobEventsService: {
+    updateProgress: mockUpdateProgress,
     publishCustomEvent: mockPublishCustomEvent,
   },
   JobUpdateEventSchema: {},
@@ -1060,5 +1112,216 @@ describe("bulkTransformProcessor — writes onto the source entity (#1418)", () 
       { recordId: "er-2", value: { c_doubled: 40, c_noi_copy: 20 } },
     ]);
     expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+  });
+});
+
+describe("bulkTransformProcessor — whole-source path (#1417)", () => {
+  const RUNNING = 'sum("c_amount") OVER (ORDER BY "c_day") AS running';
+  const wholeSourceJob = (metadata: Record<string, unknown> = {}) =>
+    makeJob({
+      targetConnectorEntityIds: ["ce-source"],
+      keyField: undefined,
+      expression: {
+        kind: "sql",
+        value: RUNNING,
+        writes: [
+          {
+            targetConnectorEntityId: "ce-source",
+            column: "c_running",
+            valueFrom: { kind: "sql_alias", alias: "running" },
+          },
+        ],
+      },
+      ...metadata,
+    });
+  const staged = (ids: string[]) =>
+    ids.map((id, i) => ({
+      __src_key: id,
+      __source_row: { entity_record_id: id },
+      __cursor: id,
+      running: i + 1,
+    }));
+
+  beforeEach(() => {
+    watchdogFired = false;
+    mockCountSourceRows.mockReset().mockResolvedValue(3);
+    mockRunBatch.mockReset().mockResolvedValue({ rowsCommitted: 0, rows: [] });
+    mockComputeStaging
+      .mockReset()
+      .mockResolvedValue({ stagedRows: 3, computeMs: 42 });
+    mockReadStagedPage
+      .mockReset()
+      .mockResolvedValueOnce({
+        rows: staged(["r1", "r2"]),
+        lastEntityRecordId: "r2",
+      })
+      .mockResolvedValueOnce({ rows: staged(["r3"]), lastEntityRecordId: "r3" })
+      .mockResolvedValue({ rows: [] });
+    mockDropStaging.mockReset().mockResolvedValue(undefined);
+    mockUpdateProgress.mockReset().mockResolvedValue(undefined);
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockUpdateInPlace.mockClear();
+    mockCommitCharge.mockClear();
+    mockWatchdogStop.mockClear();
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+  });
+
+  it("computes once, then writes the staged rows instead of paging the source", async () => {
+    const result = await bulkTransformProcessor(
+      wholeSourceJob({ batchSize: 2 })
+    );
+    expect(mockRunBatch).not.toHaveBeenCalled();
+    expect(mockComputeStaging).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobId: "job-bt-001",
+        expression: RUNNING,
+        dedupeByKey: false,
+      })
+    );
+    expect(
+      mockReadStagedPage.mock.calls.map(
+        (c) => (c[0] as { afterEntityRecordId?: string }).afterEntityRecordId
+      )
+    ).toEqual([undefined, "r2"]);
+    expect(
+      mockUpdateInPlace.mock.calls.flatMap((c) =>
+        c[0].successes.map((x) => x.recordId)
+      )
+    ).toEqual(["r1", "r2", "r3"]);
+    expect(result).toMatchObject({ recordsProcessed: 3, computeMs: 42 });
+  });
+
+  it("reports computing, then writing progress", async () => {
+    await bulkTransformProcessor(wholeSourceJob({ batchSize: 2 }));
+    expect(mockUpdateProgress.mock.calls.map((c) => c[1])).toEqual([
+      { processed: 0, total: 3, phase: "computing" },
+      { processed: 2, total: 3, phase: "writing" },
+      { processed: 3, total: 3, phase: "writing" },
+    ]);
+  });
+
+  it("dedupes by key when every write targets another entity", async () => {
+    await bulkTransformProcessor(
+      wholeSourceJob({
+        targetConnectorEntityIds: ["ce-target"],
+        keyField: "c_loan",
+        expression: {
+          kind: "sql",
+          value: RUNNING,
+          writes: [
+            {
+              targetConnectorEntityId: "ce-target",
+              column: "c_running",
+              valueFrom: { kind: "sql_alias", alias: "running" },
+            },
+          ],
+        },
+      })
+    );
+    expect(mockComputeStaging).toHaveBeenCalledWith(
+      expect.objectContaining({ keyField: "c_loan", dedupeByKey: true })
+    );
+  });
+
+  it("drops the staging table when the job succeeds", async () => {
+    await bulkTransformProcessor(wholeSourceJob());
+    expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+    expect(mockWatchdogStop).toHaveBeenCalled();
+  });
+
+  it("drops the staging table when a write throws", async () => {
+    mockUpdateInPlace.mockRejectedValueOnce(new Error("boom"));
+    await bulkTransformProcessor(wholeSourceJob()).catch(() => undefined);
+    expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+  });
+
+  it("writes and charges nothing when the compute is cancelled", async () => {
+    mockComputeStaging.mockRejectedValueOnce(new MockCancelledError());
+    const result = await bulkTransformProcessor(wholeSourceJob());
+    expect(result).toMatchObject({ recordsProcessed: 0, recordsSucceeded: 0 });
+    expect(mockReadStagedPage).not.toHaveBeenCalled();
+    expect(mockUpdateInPlace).not.toHaveBeenCalled();
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+    expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+  });
+
+  it("charges a completed whole-source job once", async () => {
+    await bulkTransformProcessor(wholeSourceJob());
+    expect(mockCommitCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails without retry when the compute times out", async () => {
+    mockComputeStaging.mockRejectedValueOnce(
+      new UnrecoverableError("ran longer than its 10-minute limit")
+    );
+    await expect(
+      bulkTransformProcessor(wholeSourceJob())
+    ).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+    expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+  });
+
+  it("keeps a one-row projection on the paged path, with no phase", async () => {
+    mockCountSourceRows.mockResolvedValue(0);
+    await bulkTransformProcessor(makeJob());
+    expect(mockComputeStaging).not.toHaveBeenCalled();
+    expect(mockUpdateProgress).not.toHaveBeenCalled();
+  });
+
+  it("stops writing at the next page once the row is cancelled", async () => {
+    // A cancel can't remove a running BullMQ job, so the queue still says
+    // active; only the row shows it.
+    // Before the compute, then before page 1; the cancel shows before page 2.
+    mockIsJobCancelled
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    const result = await bulkTransformProcessor(
+      wholeSourceJob({ batchSize: 2 })
+    );
+    expect(mockReadStagedPage).toHaveBeenCalledTimes(1);
+    expect(result.recordsProcessed).toBe(2);
+    expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+  });
+
+  it("charges nothing when a cancel stops the writing phase", async () => {
+    mockIsJobCancelled
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    await bulkTransformProcessor(wholeSourceJob({ batchSize: 2 }));
+    expect(mockUpdateInPlace).toHaveBeenCalledTimes(1);
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("skips the compute and charges nothing when cancelled before it starts", async () => {
+    // A cancel that lands while the source is being counted.
+    mockIsJobCancelled.mockResolvedValue(true);
+    const result = await bulkTransformProcessor(wholeSourceJob());
+    expect(mockComputeStaging).not.toHaveBeenCalled();
+    expect(mockUpdateProgress).not.toHaveBeenCalled();
+    expect(mockReadStagedPage).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ recordsProcessed: 0, recordsSucceeded: 0 });
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+});
+
+describe("bulkTransformProcessor — a cancel on the row (#1417)", () => {
+  beforeEach(() => {
+    mockCountSourceRows.mockReset().mockResolvedValue(3_000);
+    mockRunBatch.mockReset().mockResolvedValue({
+      rowsCommitted: 1_000,
+      rows: Array.from({ length: 1_000 }, (_, i) => ({ id: `r-${i}` })),
+    });
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+  });
+
+  it("stops the paged SQL loop though the queue still says active", async () => {
+    mockIsJobCancelled.mockResolvedValueOnce(false).mockResolvedValue(true);
+    const result = await bulkTransformProcessor(makeJob({}, "active"));
+    expect(mockRunBatch).toHaveBeenCalledTimes(1);
+    expect(result.recordsProcessed).toBe(1_000);
+    expect(mockIsJobCancelled).toHaveBeenCalledWith("job-bt-001");
   });
 });

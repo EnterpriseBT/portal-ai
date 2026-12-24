@@ -62,6 +62,25 @@ export const db = drizzle(instrumentSqlForRequests(connection), { schema });
 export const reserveConnection = () => connection.reserve();
 
 /**
+ * #1417: a one-connection client of its own, outside the pool, for a long
+ * statement an operator, a failover or an idle timeout may terminate: a
+ * whole-source transform's compute. postgres.js keeps a terminated session's
+ * error on the connection object and hands it to the next query that
+ * reconnects it, so a pooled connection would fail an unrelated request
+ * later. Ending this client discards the connection however it ended. It
+ * also keeps the statement from holding one of the pool's connections for
+ * up to its time limit. The caller must `end()` it.
+ */
+export const openDedicatedConnection = () =>
+  postgres(environment.DATABASE_URL, {
+    max: 1,
+    idle_timeout: 0,
+    connect_timeout: 10,
+    password: () => passwordResolver.resolve(),
+    onnotice: () => undefined,
+  });
+
+/**
  * Verify database connectivity by executing a trivial query.
  * Call this at application startup to fail fast if the DB is unreachable.
  */

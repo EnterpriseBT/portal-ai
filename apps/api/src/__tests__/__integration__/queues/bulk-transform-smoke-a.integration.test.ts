@@ -41,6 +41,8 @@ import {
 import { connectionOpts, uniqueQueueName } from "./queue.util.js";
 
 jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
+  // #1417: the processor imports it for the whole-source path.
+  BulkTransformCancelledError: class extends Error {},
   BulkTransformService: {
     countSourceRows: async () => 3,
     // Three batches × 1 row each so the loop emits 3 SSE events.

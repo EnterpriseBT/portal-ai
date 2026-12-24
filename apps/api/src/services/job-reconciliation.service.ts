@@ -3,6 +3,7 @@ import { getJobsQueue } from "../queues/jobs.queue.js";
 import { createLogger } from "../utils/logger.util.js";
 import { DbService } from "./db.service.js";
 import { JobEventsService } from "./job-events.service.js";
+import { BulkTransformService } from "./bulk-transform.service.js";
 
 const logger = createLogger({ module: "job-reconciliation" });
 
@@ -49,7 +50,10 @@ export interface StrandedSweepSummary {
  * sweeping at once, a zombie completion, and a user cancel all converge on
  * one terminal status. (A zombie that finishes AFTER the reap overwrites
  * `failed` with `completed` + its result via the unconditional worker
- * transition — which is more truthful, and the locks were already free.)
+ * transition — which is more truthful, and the locks were already free.
+ * `bulk_action` and `bulk_transform` are the exception: their terminal write
+ * is guarded so a user's cancel survives (#1304, #1417), so a reaped one
+ * stays `failed`.)
  */
 export class JobReconciliationService {
   /** Defensive per-pass cap; strandings are bounded by worker concurrency. */
@@ -103,6 +107,11 @@ export class JobReconciliationService {
           { jobId: job.id, type: job.type, organizationId: job.organizationId },
           "Reaped a stranded job — its queue entry no longer exists"
         );
+        // #1417: a whole-source transform's staging table has no reader once
+        // its job is failed. Best-effort: dropStaging never throws.
+        if (job.type === "bulk_transform") {
+          await BulkTransformService.dropStaging(job.id);
+        }
       } else {
         summary.skipped += 1;
       }

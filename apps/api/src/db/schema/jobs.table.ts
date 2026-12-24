@@ -54,6 +54,8 @@ export const jobs = pgTable(
     progressDetail: jsonb("progress_detail").$type<{
       processed: number;
       total: number | null;
+      /** #1417: a whole-source transform's phase. */
+      phase?: "computing" | "writing";
     }>(),
     metadata: jsonb("metadata")
       .notNull()
