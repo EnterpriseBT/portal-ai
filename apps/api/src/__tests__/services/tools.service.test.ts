@@ -38,6 +38,8 @@ jest.unstable_mockModule("../../db/client.js", () => ({
   // Pulled in transitively via the rbac_management tools' services
   // (SyncLockService's advisory locks reserve a dedicated connection). #629.
   reserveConnection: jest.fn(),
+  // BulkTransformService's compute (#1417), via transform_entity_records.
+  openDedicatedConnection: jest.fn(),
   connectDatabase: jest.fn(),
   closeDatabase: jest.fn(),
 }));

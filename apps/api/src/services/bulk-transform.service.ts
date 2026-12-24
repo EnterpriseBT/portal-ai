@@ -18,7 +18,7 @@ import { UnrecoverableError } from "bullmq";
 
 import { BULK_TRANSFORM_COMPUTE_TIMEOUT_MS } from "@portalai/core/constants";
 
-import { db, reserveConnection } from "../db/client.js";
+import { db, openDedicatedConnection } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
 import {
   readValueExpr,
@@ -337,8 +337,8 @@ export interface ComputeStagingOptions {
   dedupeByKey: boolean;
   whereSqlFragment?: string;
   /** Called with the compute's backend pid before the statement starts, and
-   *  with null before the connection goes back to the pool, so a cancel
-   *  can never reach whatever runs on it next. */
+   *  with null before the connection closes, so a cancel can never reach a
+   *  backend the compute no longer runs on. */
   onBackendPid?: (pid: number | null) => void;
   /** True when the job's cancel watchdog cancelled the statement. */
   wasCancelled?: () => boolean;
@@ -359,9 +359,8 @@ const isQueryCanceled = (err: unknown): boolean =>
  * #1417: whether an error means the connection itself is gone: the server
  * ended the session (SQLSTATE class 57P, such as `pg_terminate_backend`'s
  * 57P01, or a connection exception, class 08), or the client saw the socket
- * close. Such a connection takes no more writes: postgres.js would queue one
- * on a null socket and throw an uncaught TypeError, and releasing it would
- * hand the dead connection to the pool's next query.
+ * close. Such a connection gets no ROLLBACK: its transaction ended with the
+ * session, and the client would only reconnect to send it.
  */
 const isConnectionLost = (err: unknown): boolean => {
   const code = (err as { code?: string } | null)?.code ?? "";
@@ -556,7 +555,7 @@ export class BulkTransformService {
    * #1417: a whole-source transform's compute phase. Evaluates the projection
    * once over every filtered source row, in one statement (one snapshot), into
    * the job's unlogged staging table, so a window sees the whole source rather
-   * than a page. Runs on a reserved connection, under the platform scope and
+   * than a page. Runs on a dedicated connection, under the platform scope and
    * a statement timeout, with the same gate as `runBatch`: the inner SELECT is
    * checked standalone, and only server-built text wraps it. A retry
    * recomputes into a fresh table; a failure leaves none.
@@ -601,8 +600,9 @@ export class BulkTransformService {
 
     const staging = stagingRelation(opts.jobId);
     const timeoutMs = opts.timeoutMs ?? BULK_TRANSFORM_COMPUTE_TIMEOUT_MS;
-    const conn = await reserveConnection();
-    let connectionLost = false;
+    // Its own connection, not a pooled one: a terminated session leaves
+    // state on its connection that would fail the pool's next query.
+    const conn = openDedicatedConnection();
     try {
       const [{ pid }] = await conn.unsafe<Array<{ pid: number }>>(
         "SELECT pg_backend_pid() AS pid"
@@ -633,9 +633,7 @@ export class BulkTransformService {
         await conn.unsafe("COMMIT");
         return { stagedRows: n, computeMs: Date.now() - startedAt };
       } catch (err) {
-        connectionLost = isConnectionLost(err);
-        // A lost connection's transaction ended with its session.
-        if (!connectionLost) {
+        if (!isConnectionLost(err)) {
           await conn.unsafe("ROLLBACK").catch(() => undefined);
         }
         if (isQueryCanceled(err)) {
@@ -648,14 +646,9 @@ export class BulkTransformService {
         }
         throw err;
       }
-    } catch (err) {
-      connectionLost ||= isConnectionLost(err);
-      throw err;
     } finally {
       opts.onBackendPid?.(null);
-      // The pool drops a closed connection itself; handing it back would
-      // reopen it as idle.
-      if (!connectionLost) conn.release();
+      await conn.end({ timeout: 5 }).catch(() => undefined);
     }
   }
 

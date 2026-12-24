@@ -475,11 +475,16 @@ describe("whole-source transform staging (#1417)", () => {
       } finally {
         await lock.release();
       }
-      // More queries than the pool has connections, so a dead one handed back
-      // would be picked up.
-      for (let i = 0; i < 12; i++) {
-        await expect(db.execute(sql`SELECT 1 AS one`)).resolves.toBeDefined();
-      }
+      // More concurrent queries than the pool has connections, so every pool
+      // connection is used: one left holding the terminated session's error
+      // would fail its next query.
+      await expect(
+        Promise.all(
+          Array.from({ length: 30 }, () =>
+            db.execute(sql`SELECT pg_sleep(0.2), 1 AS one`)
+          )
+        )
+      ).resolves.toHaveLength(30);
       await new Promise((r) => setImmediate(r));
       process.off("uncaughtException", onUncaught);
       expect(uncaught).toEqual([]);
