@@ -76,6 +76,16 @@ jest.unstable_mockModule(
     },
   })
 );
+// #1436: the connectors behind the station's attached views.
+const mockStationViewsFindReach = jest
+  .fn<() => Promise<unknown[]>>()
+  .mockResolvedValue([]);
+jest.unstable_mockModule(
+  "../../db/repositories/station-views.repository.js",
+  () => ({
+    stationViewsRepo: { findReachByStationId: mockStationViewsFindReach },
+  })
+);
 jest.unstable_mockModule(
   "../../db/repositories/connector-instances.repository.js",
   () => ({
@@ -1060,6 +1070,54 @@ describe("PortalService", () => {
       expect(ctx.entityCapabilities).toEqual({
         "ent-1": { read: true, write: true, push: false },
       });
+    });
+
+    it("lists the connector behind a view attached without it, once (#1436)", async () => {
+      const { buildStationContext } =
+        await import("../../services/portal.service.js");
+
+      mockLoadStation.mockResolvedValueOnce(STATION_DATA);
+      mockStationInstancesFindByStationId.mockResolvedValueOnce([
+        { connectorInstanceId: "ci-7" },
+      ]);
+      mockStationViewsFindReach.mockResolvedValueOnce([
+        { connectorEntityId: "ent-a", connectorInstanceId: "ci-7" },
+        { connectorEntityId: "ent-l", connectorInstanceId: "ci-ledger" },
+      ]);
+      // Looked up in order: the attached connector, then the view's.
+      mockConnectorInstancesFindById
+        .mockResolvedValueOnce({
+          id: "ci-7",
+          name: "NASA NeoWs",
+          connectorDefinitionId: "cd-rest",
+        })
+        .mockResolvedValueOnce({
+          id: "ci-ledger",
+          name: "ledger",
+          connectorDefinitionId: "cd-rest",
+        });
+      mockConnectorDefinitionsFindById.mockResolvedValue({
+        id: "cd-rest",
+        display: "REST API",
+        slug: "rest-api",
+      });
+      mockFindByStationId_toolpacks.mockResolvedValueOnce(
+        makeToolpackRows(["data_query", "entity_management"])
+      );
+
+      const ctx = await buildStationContext({
+        station: { id: STATION_ID, name: "Sales Station" },
+        organizationId: ORG_ID,
+        userId: USER_ID,
+      });
+
+      expect(ctx.connectorInstances?.map((c) => [c.id, c.name])).toEqual([
+        ["ci-7", "NASA NeoWs"],
+        ["ci-ledger", "ledger"],
+      ]);
+      expect(mockConnectorInstancesFindById).toHaveBeenCalledTimes(2);
+      mockConnectorInstancesFindById.mockReset();
+      mockConnectorDefinitionsFindById.mockReset();
     });
 
     it("omits connectorInstances + entityCapabilities when entity_management is not enabled", async () => {

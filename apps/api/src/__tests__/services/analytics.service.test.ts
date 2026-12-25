@@ -13,6 +13,7 @@ import {
 
 const mockFindByStationId = jest.fn<() => Promise<unknown[]>>();
 const mockFindByConnectorInstanceId = jest.fn<() => Promise<unknown[]>>();
+const mockFindReachByStationId = jest.fn<() => Promise<unknown[]>>();
 const mockFindFieldMappingsByEntityIds =
   jest.fn<() => Promise<Map<string, unknown[]>>>();
 const mockFindByConnectorEntityId_records = jest.fn<() => Promise<unknown[]>>();
@@ -38,6 +39,9 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
     repository: {
       stationInstances: {
         findByStationId: mockFindByStationId,
+      },
+      stationViews: {
+        findReachByStationId: mockFindReachByStationId,
       },
       connectorEntities: {
         findByConnectorInstanceId: mockFindByConnectorInstanceId,
@@ -270,6 +274,8 @@ function setupLoadStationMocks(): void {
 describe("AnalyticsService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // No curated views attached unless a test says so.
+    mockFindReachByStationId.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -315,6 +321,107 @@ describe("AnalyticsService", () => {
 
       expect(result.entities).toHaveLength(0);
       expect(result.entityGroups).toHaveLength(0);
+    });
+
+    describe("entities behind attached views (#1436)", () => {
+      const LEDGER = {
+        id: "ent-ledger",
+        key: "ledger",
+        label: "Ledger",
+        connectorInstanceId: "ci-ledger",
+        organizationId: ORG_ID,
+      };
+      const LEDGER_MAPPINGS = new Map<string, unknown[]>([
+        [
+          "ent-ledger",
+          [
+            {
+              id: "fm-amount",
+              connectorEntityId: "ent-ledger",
+              columnDefinitionId: "cd-amount",
+              normalizedKey: "amount",
+              columnDefinition: {
+                key: "amount",
+                label: "Amount",
+                type: "number",
+              },
+            },
+          ],
+        ],
+      ]);
+
+      it("loads a view's entity with its columns when its connector isn't attached", async () => {
+        mockFindByStationId.mockResolvedValue([]);
+        mockFindReachByStationId.mockResolvedValue([
+          { connectorEntityId: "ent-ledger", connectorInstanceId: "ci-ledger" },
+        ]);
+        mockFindMany_entities.mockResolvedValue([LEDGER]);
+        mockFindFieldMappingsByEntityIds.mockResolvedValue(LEDGER_MAPPINGS);
+        mockFindByConnectorEntityId_members.mockResolvedValue([]);
+
+        const result = await AnalyticsService.loadStation(STATION_ID, ORG_ID);
+
+        expect(result.entities).toHaveLength(1);
+        expect(result.entities[0]).toMatchObject({
+          id: "ent-ledger",
+          key: "ledger",
+          connectorInstanceId: "ci-ledger",
+        });
+        expect(result.entities[0].columns.map((c) => c.key)).toEqual([
+          "amount",
+        ]);
+        // Read in the station's org only.
+        expect(mockFindMany_entities).toHaveBeenCalledWith(expect.anything(), {
+          organizationId: ORG_ID,
+        });
+      });
+
+      it("lists an entity reached through both its connector and a view once", async () => {
+        setupLoadStationMocks();
+        mockFindReachByStationId.mockResolvedValue([
+          { connectorEntityId: "ent-1", connectorInstanceId: "ci-1" },
+        ]);
+
+        const result = await AnalyticsService.loadStation(STATION_ID, ORG_ID);
+
+        expect(result.entities.map((e) => e.id)).toEqual([
+          "ent-1",
+          "ent-2",
+          "ent-3",
+        ]);
+        expect(mockFindMany_entities).not.toHaveBeenCalled();
+      });
+
+      it("adds a view-only entity to the attached connectors' entities", async () => {
+        setupLoadStationMocks();
+        mockFindReachByStationId.mockResolvedValue([
+          { connectorEntityId: "ent-ledger", connectorInstanceId: "ci-ledger" },
+        ]);
+        mockFindMany_entities.mockResolvedValue([LEDGER]);
+
+        const result = await AnalyticsService.loadStation(STATION_ID, ORG_ID);
+
+        expect(result.entities.map((e) => e.key)).toEqual([
+          "customers",
+          "orders",
+          "products",
+          "ledger",
+        ]);
+      });
+
+      it("loads nothing for a view whose entity the org query doesn't return", async () => {
+        mockFindByStationId.mockResolvedValue([]);
+        mockFindReachByStationId.mockResolvedValue([
+          { connectorEntityId: "ent-other-org", connectorInstanceId: "ci-x" },
+        ]);
+        mockFindMany_entities.mockResolvedValue([]);
+        mockFindFieldMappingsByEntityIds.mockResolvedValue(new Map());
+        mockFindByConnectorEntityId_members.mockResolvedValue([]);
+
+        const result = await AnalyticsService.loadStation(STATION_ID, ORG_ID);
+
+        expect(result.entities).toHaveLength(0);
+      });
     });
 
     it("should return empty when station has no entities", async () => {
