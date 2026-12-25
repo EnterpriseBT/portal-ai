@@ -673,6 +673,18 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             parsed.sourceFilter?.whereSqlFragment
           );
 
+          // #1428: nothing to transform starts no job: no lock, no progress
+          // block, and (the charge is the job's) no charge. Every validation
+          // above has run, so an invalid call is still refused for its reason.
+          if (expectedRecords === 0) {
+            return {
+              expectedRecords: 0,
+              message: parsed.sourceFilter
+                ? "No records in the source match the filter, so there's nothing to transform. No job was started."
+                : "The source has no records, so there's nothing to transform. No job was started.",
+            };
+          }
+
           // Phase 4 ETA: when toolMetadata.estimatedMsPerCall is set,
           // override the generic 5ms/record estimate with the actual
           // tool-declared cost.
