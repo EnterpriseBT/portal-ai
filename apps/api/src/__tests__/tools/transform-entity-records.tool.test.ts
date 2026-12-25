@@ -555,6 +555,71 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     expression: { ...VALID_INPUT.expression, value },
   });
 
+  // #1428: nothing to transform starts no job.
+  type ZeroResult = {
+    expectedRecords?: number;
+    message?: string;
+    jobId?: string;
+    blockKind?: string;
+    code?: string;
+  };
+
+  it("#1428: a filter that selects no records starts no job and says so", async () => {
+    mockCountSourceRows.mockResolvedValueOnce(0);
+    const result = (await exec({
+      ...VALID_INPUT,
+      sourceFilter: { whereSqlFragment: "c_acreage > 1e9" },
+    })) as ZeroResult;
+
+    expect(result.expectedRecords).toBe(0);
+    expect(result.message).toBe(
+      "No records in the source match the filter, so there's nothing to transform. No job was started."
+    );
+    expect(result.jobId).toBeUndefined();
+    expect(result.blockKind).toBeUndefined();
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+
+  it("#1428: a source with no records starts no job", async () => {
+    mockCountSourceRows.mockResolvedValueOnce(0);
+    const result = (await exec(VALID_INPUT)) as ZeroResult;
+
+    expect(result.expectedRecords).toBe(0);
+    expect(result.message).toBe(
+      "The source has no records, so there's nothing to transform. No job was started."
+    );
+    expect(result.jobId).toBeUndefined();
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+
+  it("#1428: a windowed projection over no records starts no job either", async () => {
+    mockCountSourceRows.mockResolvedValueOnce(0);
+    const result = (await exec({
+      ...VALID_INPUT,
+      expression: {
+        ...VALID_INPUT.expression,
+        value: 'SUM("c_acreage") OVER (ORDER BY "c_parcel_id") AS acreage',
+      },
+      sourceFilter: { whereSqlFragment: "c_acreage > 1e9" },
+    })) as ZeroResult;
+
+    expect(result.expectedRecords).toBe(0);
+    expect(result.message).not.toMatch(/Computing over/);
+    expect(result.blockKind).toBeUndefined();
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+
+  it("#1428: an invalid expression on an empty source is refused for the expression", async () => {
+    mockCountSourceRows.mockResolvedValueOnce(0);
+    mockExplain.mockRejectedValueOnce(
+      new Error('column "nope" does not exist')
+    );
+    const result = (await exec(VALID_INPUT)) as ZeroResult;
+
+    expect(result.code).toBe(ApiCode.BULK_JOB_EXPRESSION_INVALID);
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+  });
+
   it("#1417: accepts a windowed projection and says it computes first", async () => {
     const result = (await exec(
       windowed('SUM("c_acreage") OVER (ORDER BY "c_parcel_id") AS acreage')
