@@ -15,14 +15,18 @@ import {
 /**
  * #1423: 0172 marks the job reports stored before notifyJobTerminal wrote
  * `jobReport`, so the history replay gives them to the model as the
- * platform's notes. Only reports are marked: not a cancelled turn, not a
- * reply without a model that called tools. A second run changes nothing.
+ * platform's notes. A row is marked only when the job it reports is found
+ * (same portal and creator, the template's status, ended within 10 s before
+ * it): a model reply saved before 0151 has no model either, and one that
+ * copied a report must stay the model's own words. A second run changes
+ * nothing.
  */
 describe("0172 mark-job-report-messages (#1423)", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: ReturnType<typeof drizzle>;
   let orgId: string;
   let portalId: string;
+  let userId: string;
 
   const migration = readFileSync(
     join(process.cwd(), "drizzle/0172_mark-job-report-messages.sql"),
@@ -30,7 +34,12 @@ describe("0172 mark-job-report-messages (#1423)", () => {
   );
   const runMigration = () => connection.unsafe(migration);
 
-  async function message(blocks: unknown[], model: unknown = null) {
+  const T = 1_800_000_000_000;
+
+  async function message(
+    blocks: unknown[],
+    { model = null, created = T }: { model?: unknown; created?: number } = {}
+  ) {
     const id = generateId();
     await db.insert(schema.portalMessages).values({
       id,
@@ -39,10 +48,34 @@ describe("0172 mark-job-report-messages (#1423)", () => {
       role: "assistant",
       blocks,
       model,
-      created: Date.now(),
-      createdBy: "SYSTEM_TEST",
+      created,
+      createdBy: userId,
       updated: null,
       updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+    } as never);
+    return id;
+  }
+
+  /** A portal job that ended at `endedAt`: a cancel sets only `updated`. */
+  async function job(status: string, endedAt: number) {
+    const id = generateId();
+    await db.insert(schema.jobs).values({
+      id,
+      organizationId: orgId,
+      type: "bulk_transform",
+      status,
+      progress: 100,
+      metadata: { portalId },
+      attempts: 1,
+      maxAttempts: 3,
+      lockScopes: [],
+      completedAt: status === "cancelled" ? null : endedAt,
+      created: endedAt - 5_000,
+      createdBy: userId,
+      updated: endedAt,
+      updatedBy: userId,
       deleted: null,
       deletedBy: null,
     } as never);
@@ -62,7 +95,6 @@ describe("0172 mark-job-report-messages (#1423)", () => {
     connection = postgres(process.env.DATABASE_URL, { max: 1 });
     db = drizzle(connection, { schema });
     await teardownOrg(db);
-    let userId: string;
     ({ organizationId: orgId, userId } = await seedUserAndOrg(
       db,
       "auth0|mark-job-report-messages"
@@ -100,41 +132,46 @@ describe("0172 mark-job-report-messages (#1423)", () => {
     await connection.end();
   });
 
-  it("marks each kind of report with its status, and its job id when a failures table names it", async () => {
+  it("marks each kind of report with its job, found by portal, creator, status and time", async () => {
+    const doneJob = await job("completed", T - 400);
     const done = await message([
       { type: "text", content: "Done — 1500 records written in 1s." },
     ]);
-    const partial = await message([
-      { type: "text", content: "Done — 3 of 5 records written in 2s." },
-      {
-        type: "bulk-failures-table",
-        content: { jobId: "job-7", failures: [] },
-      },
-    ]);
-    const cancelled = await message([
-      {
-        type: "text",
-        content:
-          "Cancelled at 47 records. Already-committed batches are preserved.",
-      },
-    ]);
-    const failed = await message([
-      { type: "text", content: "Failed: syntax error at AS." },
-    ]);
+    const cancelJob = await job("cancelled", T + 59_900);
+    const cancelled = await message(
+      [
+        {
+          type: "text",
+          content:
+            "Cancelled at 47 records. Already-committed batches are preserved.",
+        },
+      ],
+      { created: T + 60_000 }
+    );
+    const failJob = await job("failed", T + 119_000);
+    const failed = await message(
+      [
+        { type: "text", content: "Failed: syntax error at AS." },
+        {
+          type: "bulk-failures-table",
+          content: { jobId: "ignored", failures: [] },
+        },
+      ],
+      { created: T + 120_000 }
+    );
 
     await runMigration();
 
     expect((await firstBlock(done)).jobReport).toEqual({
-      status: "completed",
-    });
-    expect((await firstBlock(partial)).jobReport).toEqual({
-      jobId: "job-7",
+      jobId: doneJob,
       status: "completed",
     });
     expect((await firstBlock(cancelled)).jobReport).toEqual({
+      jobId: cancelJob,
       status: "cancelled",
     });
     expect((await firstBlock(failed)).jobReport).toEqual({
+      jobId: failJob,
       status: "failed",
     });
     // The text the transcript renders is unchanged.
@@ -143,7 +180,26 @@ describe("0172 mark-job-report-messages (#1423)", () => {
     );
   });
 
+  it("leaves a model's copied report unmarked when no job ended just before it", async () => {
+    await job("completed", T - 30_000);
+    const copied = await message([
+      { type: "text", content: "Done — 1500 records written in 1s." },
+    ]);
+    // A job that ended in time, but with another status than the text's.
+    await job("failed", T + 999_500);
+    const wrongStatus = await message(
+      [{ type: "text", content: "Done — 3 records written in 1s." }],
+      { created: T + 1_000_000 }
+    );
+
+    await runMigration();
+
+    expect((await firstBlock(copied)).jobReport).toBeUndefined();
+    expect((await firstBlock(wrongStatus)).jobReport).toBeUndefined();
+  });
+
   it("leaves a cancelled turn, a model's reply and a tool-calling reply unmarked", async () => {
+    await job("completed", T - 100);
     const cancelledTurn = await message([
       { type: "text", content: "Done — partial answer" },
       {
@@ -153,7 +209,7 @@ describe("0172 mark-job-report-messages (#1423)", () => {
     ]);
     const modelReply = await message(
       [{ type: "text", content: "Done — 3 records written in 1s." }],
-      { provider: "anthropic", modelId: "m" }
+      { model: { provider: "anthropic", modelId: "m" } }
     );
     const toolReply = await message([
       { type: "text", content: "Done — checking." },
@@ -180,6 +236,7 @@ describe("0172 mark-job-report-messages (#1423)", () => {
   });
 
   it("a second run keeps an existing marker", async () => {
+    await job("completed", T - 100);
     const id = await message([
       {
         type: "text",

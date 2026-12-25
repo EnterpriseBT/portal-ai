@@ -23,7 +23,7 @@
 ## Decision 2 — how a report is recognised
 
 - **New reports carry a marker.** `notifyJobTerminal`'s text block gains `jobReport: { jobId, status }`. Replay reads only the marker. `model: null` alone isn't enough: a cancelled turn and replies from before attribution have it too.
-- **Existing reports are backfilled once.** A data migration adds the marker to assistant rows with `model IS NULL`, no `turn-cancelled`, `tool-call` or `tool-result` block, and a first text block matching the report templates (`Done — `, `Cancelled at `, `Failed: `). The job id is taken from a `bulk-failures-table` block when there is one, else left out of the note. No runtime text matching.
+- **Existing reports are backfilled once, by their job.** The text alone can't tell a report from a model reply that copied one (replies saved before 0151 have no model either, and the copies are this bug), so a data migration marks a row only when the job it reports is found: an assistant row with no model, no `turn-cancelled`, `tool-call` or `tool-result` block, and a first text block in a report template (`Done — `, `Cancelled at `, `Failed: `), written by the creator of a job in the same portal that reached the template's status (`completed_at`, or `updated` for a cancel) within the 10 seconds before it. The marker takes that job's id. A row with no such job stays as it was. No runtime text matching.
 
 ## Plan — 1 slice
 
@@ -35,13 +35,13 @@
 **Tests**
 - `portal.service.test.ts` (`getPortal`): a history of user → assistant turn → job report → user replays the report as a user note with the prefix and job id, never as an assistant message; a cancelled turn and an unmarked `model: null` reply still replay as assistant text.
 - `portal.service.notify-job-terminal.test.ts`: the stored text block carries `jobReport: { jobId, status }` for completed, cancelled and failed.
-- The migration against a seeded row of each kind (a report, a cancelled turn, a pre-#1179 reply with tool calls): only the report is marked.
+- The migration against seeded rows and jobs: a report of each kind is marked with its job; a copied report with no job ending just before it, one whose job has another status, a cancelled turn, a model reply and a tool-calling reply are not; a second run keeps a marker.
 - `npm run test:unit -- --testPathPattern 'portal.service'`, `npm run test:integration -- --testPathPattern '<migration test>'`.
 
 ## Smoke (manual, against your dev stack)
 
 1. Run `npm run db:migrate`. In the e2e portal used for the #1427/#1428 walks, `portal_messages` rows holding "Done — …" reports now carry `jobReport` on their text block; the assistant turns and the cancelled turns don't.
-2. In that portal, run a transform (*"Set run4 to amount * 3 on every ledger record, using a transform"*), wait for its report, then ask *"How many ledger records have region north?"*. The reply doesn't open with "Done — N records written"; nor does any of the next two replies.
+2. In a **new** portal (the e2e portal's history holds the model's own copied "Done — …" lines, which stay its words), run a transform (*"Set run4 to amount * 3 on every ledger record, using a transform"*), wait for its report, then ask *"How many ledger records have region north?"*. The reply doesn't open with "Done — N records written"; nor does any of the next two replies.
 3. Ask *"Did the last job finish?"*: the assistant answers from the report (1,500 written).
 4. The transcript still shows each report as before.
 
