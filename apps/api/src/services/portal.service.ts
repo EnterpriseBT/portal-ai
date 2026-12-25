@@ -187,6 +187,23 @@ export function trackToolRuns<T extends Record<string, unknown>>(
   return { tools: wrapped as T, runs };
 }
 
+/**
+ * #1423: what the model reads for a job's report. The report is stored as an
+ * assistant message (`notifyJobTerminal`), but replayed as the assistant's
+ * own words the model copies it ("Done — N records written") into later
+ * turns, so it is replayed as a user note attributed to the platform.
+ */
+export function jobReportHistoryText(
+  jobReport: { jobId?: unknown },
+  text: string
+): string {
+  const job =
+    typeof jobReport.jobId === "string" && jobReport.jobId
+      ? ` — job ${jobReport.jobId}`
+      : "";
+  return `[Job report from the platform, not written by you${job}] ${text}`;
+}
+
 /** #1244: what the model reads in place of a cancelled answer's notice. */
 export const TURN_CANCELLED_HISTORY_TEXT =
   "(The user cancelled this answer before it finished.)";
@@ -1275,6 +1292,9 @@ export class PortalService {
     const authorId = job?.createdBy ?? portal.createdBy;
 
     const blocks: Record<string, unknown>[] = [];
+    // #1423: the history replay reads this to give the model the report as
+    // the platform's note, never as its own earlier reply.
+    const jobReport = { jobId, status: terminal.status };
 
     if (terminal.status === "completed") {
       const seconds = Math.max(1, Math.round(terminal.durationMs / 1000));
@@ -1285,6 +1305,7 @@ export class PortalService {
         Math.max(0, terminal.recordsProcessed - terminal.recordsFailed);
       blocks.push({
         type: "text",
+        jobReport,
         content:
           written < terminal.recordsProcessed
             ? `Done — ${written} of ${terminal.recordsProcessed} records written in ${seconds}s.`
@@ -1293,11 +1314,13 @@ export class PortalService {
     } else if (terminal.status === "cancelled") {
       blocks.push({
         type: "text",
+        jobReport,
         content: `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
       });
     } else {
       blocks.push({
         type: "text",
+        jobReport,
         content: `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
       });
     }
@@ -1999,6 +2022,24 @@ function reconstructModelMessages(
       coreMessages.push({
         role: "user",
         content: String(textBlock?.content ?? ""),
+      });
+      continue;
+    }
+
+    // #1423: a job's report is the platform's, not the model's.
+    const reportBlock = blocks.find(
+      (b) =>
+        b.type === "text" &&
+        typeof b.jobReport === "object" &&
+        b.jobReport !== null
+    );
+    if (reportBlock) {
+      coreMessages.push({
+        role: "user",
+        content: jobReportHistoryText(
+          reportBlock.jobReport as { jobId?: unknown },
+          String(reportBlock.content ?? "")
+        ),
       });
       continue;
     }
