@@ -226,6 +226,25 @@ describe("PortalService.notifyJobTerminal", () => {
     expect(persisted.blocks[0].content).toMatch(/Failed: syntax error/);
   });
 
+  // #1423: the report's text block names itself, so the history replay
+  // gives it to the model as the platform's note, not the assistant's words.
+  it.each(["completed", "cancelled", "failed"] as const)(
+    "marks a %s report's text block as a job report (#1423)",
+    async (status) => {
+      await PortalService.notifyJobTerminal("portal-1", "job-1", {
+        status,
+        recordsProcessed: 5,
+        recordsFailed: 0,
+        durationMs: 1_000,
+      });
+      const persisted = mockPortalMessagesCreate.mock.calls[0][0] as {
+        blocks: Array<{ type: string; jobReport?: unknown }>;
+      };
+      expect(persisted.blocks[0].type).toBe("text");
+      expect(persisted.blocks[0].jobReport).toEqual({ jobId: "job-1", status });
+    }
+  );
+
   // #805: the blocks column is jsonb, which can't store U+0000.
   it("persists a job-terminal message whose text holds U+0000, stripped", async () => {
     await PortalService.notifyJobTerminal("portal-1", "job-1", {

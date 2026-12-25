@@ -1344,6 +1344,113 @@ describe("PortalService", () => {
       expect(mockFindByPortal).toHaveBeenCalledWith(PORTAL_ID);
     });
 
+    // #1423: a job's report is the platform's, so the model reads it as a
+    // note attributed to the platform, never as its own earlier reply.
+    describe("job reports in the replayed history (#1423)", () => {
+      const user = (id: string, text: string) => ({
+        id,
+        role: "user",
+        blocks: [{ type: "text", content: text }],
+      });
+      const startTurn = {
+        id: "a1",
+        role: "assistant",
+        model: { provider: "anthropic", modelId: "m" },
+        blocks: [
+          {
+            type: "tool-call",
+            toolCallId: "tc-1",
+            toolName: "transform_entity_records",
+            input: {},
+          },
+          {
+            type: "tool-result",
+            toolCallId: "tc-1",
+            toolName: "transform_entity_records",
+            content: { jobId: "job-1", message: "Importing 1500 records." },
+          },
+          { type: "text", content: "The job is running." },
+        ],
+      };
+      const report = (jobReport: Record<string, unknown>) => ({
+        id: "r1",
+        role: "assistant",
+        model: null,
+        blocks: [
+          {
+            type: "text",
+            content: "Done — 1500 records written in 1s.",
+            jobReport,
+          },
+          {
+            type: "bulk-failures-table",
+            content: { jobId: "job-1", failures: [] },
+          },
+        ],
+      });
+
+      const replay = async (rows: unknown[]) => {
+        mockFindById_portal.mockResolvedValue(PORTAL);
+        mockFindByPortal.mockResolvedValue(rows);
+        return (await PortalService.getPortal(PORTAL_ID)).coreMessages;
+      };
+
+      it("replays a report as a user note naming the platform and the job", async () => {
+        const messages = await replay([
+          user("u1", "Set run4 on every record"),
+          startTurn,
+          report({ jobId: "job-1", status: "completed" }),
+          user("u2", "How many records are north?"),
+        ]);
+
+        expect(messages.map((m) => m.role)).toEqual([
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "user",
+          "user",
+        ]);
+        expect(messages[4]).toEqual({
+          role: "user",
+          content:
+            "[Job report from the platform, not written by you — job job-1] Done — 1500 records written in 1s.",
+        });
+        const assistantText = JSON.stringify(
+          messages.filter((m) => m.role === "assistant")
+        );
+        expect(assistantText).not.toContain("Done —");
+      });
+
+      it("leaves the job id out of the note when the marker has none", async () => {
+        const messages = await replay([
+          user("u1", "Q"),
+          report({ status: "completed" }),
+        ]);
+        expect(messages[1]).toEqual({
+          role: "user",
+          content:
+            "[Job report from the platform, not written by you] Done — 1500 records written in 1s.",
+        });
+      });
+
+      it("an unmarked reply without a model still replays as the assistant's", async () => {
+        const messages = await replay([
+          user("u1", "Q"),
+          {
+            id: "a0",
+            role: "assistant",
+            model: null,
+            blocks: [{ type: "text", content: "Done — an old reply." }],
+          },
+        ]);
+        expect(messages[1]).toEqual({
+          role: "assistant",
+          content: [{ type: "text", text: "Done — an old reply." }],
+        });
+      });
+    });
+
     // #1226: the settled history is what the next turn resends unchanged,
     // the model messages built before the full-results window.
     describe("settledMessageCount (#1226)", () => {
