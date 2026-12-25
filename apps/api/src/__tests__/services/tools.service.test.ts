@@ -48,6 +48,7 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
     repository: {
       stations: { findById: mockFindById_station },
       stationInstances: { findByStationId: mockFindByStationId_instances },
+      stationViews: { findReachByStationId: async () => [] },
       connectorEntities: {
         findByConnectorInstanceId: mockFindByConnectorInstanceId,
         findFieldMappingsByEntityIds: mockFindFieldMappingsByEntityIds,

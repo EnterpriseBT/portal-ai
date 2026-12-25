@@ -10,8 +10,10 @@
 
 import * as ss from "simple-statistics";
 import { kmeans } from "ml-kmeans";
+import { inArray } from "drizzle-orm";
 
 import { DbService } from "./db.service.js";
+import { connectorEntities } from "../db/schema/index.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
   PortalSqlService,
@@ -221,8 +223,10 @@ export class AnalyticsService {
   /**
    * Load all data for a station into in-memory AlaSQL tables.
    *
-   * Resolves stationId → station_instances → connectorInstanceIds,
-   * loads entities with field mappings + column definitions, and
+   * Loads the entities under the station's attached connector instances
+   * and the entities behind its attached curated views (#1436: a view may be
+   * attached without its connector), with field mappings + column
+   * definitions, and
    * discovers entity groups. Returns metadata only — records live on
    * the phase-2 wide tables and are pulled per-call by `sqlQuery` /
    * the math tool wrappers / `resolveIdentity`.
@@ -235,26 +239,48 @@ export class AnalyticsService {
 
     const repo = DbService.repository;
 
-    // 1. Resolve station instances → connector instance IDs
-    const stationInstances =
-      await repo.stationInstances.findByStationId(stationId);
+    // 1. The station's attachments: its connector instances, and the
+    // entities behind its curated views. A view may be attached without its
+    // connector (#674), and the SQL session and the write scope (#827) both
+    // reach its entity, so the station's data includes it too (#1436).
+    const [stationInstances, viewReach] = await Promise.all([
+      repo.stationInstances.findByStationId(stationId),
+      repo.stationViews.findReachByStationId(stationId),
+    ]);
     const connectorInstanceIds = stationInstances.map(
       (si) => si.connectorInstanceId
     );
 
-    if (connectorInstanceIds.length === 0) {
-      logger.warn({ stationId }, "Station has no connector instances");
+    if (connectorInstanceIds.length === 0 && viewReach.length === 0) {
+      logger.warn({ stationId }, "Station has no attachments");
       return { entities: [], entityGroups: [] };
     }
 
-    // 2. For each instance: load connector entities
-    const allEntities = (
+    // 2. The entities under each attached instance, then those behind a view
+    // whose connector isn't attached, read in the station's org.
+    const instanceEntities = (
       await Promise.all(
         connectorInstanceIds.map((ciId) =>
           repo.connectorEntities.findByConnectorInstanceId(ciId)
         )
       )
     ).flat();
+    const loadedIds = new Set(instanceEntities.map((e) => e.id));
+    const viewOnlyIds = [
+      ...new Set(
+        viewReach
+          .map((r) => r.connectorEntityId)
+          .filter((id) => !loadedIds.has(id))
+      ),
+    ];
+    const viewOnlyEntities =
+      viewOnlyIds.length > 0
+        ? await repo.connectorEntities.findMany(
+            inArray(connectorEntities.id, viewOnlyIds),
+            { organizationId }
+          )
+        : [];
+    const allEntities = [...instanceEntities, ...viewOnlyEntities];
 
     // 3. For each entity: load field mappings → column definitions
     const entityIds = allEntities.map((e) => e.id);

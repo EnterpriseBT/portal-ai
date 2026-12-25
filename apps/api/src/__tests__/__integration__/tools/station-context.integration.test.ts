@@ -1,10 +1,12 @@
 /**
  * Integration tests for `station_context`'s #1050 sections against the test
  * database: `organization` names the org and its plan, and `status` reports a
- * station's records as they land.
+ * station's records as they land. #1436: an entity reached only through an
+ * attached view is described like one under an attached connector.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
@@ -23,6 +25,11 @@ import {
 type Out = {
   organization: { name: string; plan: { slug: string; displayName: string } };
   status: { situation: string; hasRecords: boolean };
+  entities?: Array<{
+    key: string;
+    connectorInstanceId: string;
+    columns: unknown[];
+  }>;
 };
 
 async function run(
@@ -83,5 +90,31 @@ describe("station_context (integration, #1050)", () => {
 
     const after = await run(stationId, organizationId, owner.id);
     expect(after.status.hasRecords).toBe(true);
+  }, 90000);
+  it("describes an entity reached only through an attached view (#1436)", async () => {
+    const owner = createUser(`auth0|${generateId()}`);
+    await db.insert(schema.users).values(owner as never);
+    const { organizationId, stationId } =
+      await ApplicationService.createDemoOrganization({
+        ownerEmail: owner.email,
+        name: `View only ${generateId()}`,
+        tier: "standard",
+      });
+    await DemoSeedService.seed({ orgId: organizationId, stationId, rows: 0 });
+
+    // Detach every connector, keeping the station's curated views.
+    await db
+      .update(schema.stationInstances)
+      .set({ deleted: Date.now(), deletedBy: owner.id } as never)
+      .where(eq(schema.stationInstances.stationId, stationId));
+
+    const out = await run(stationId, organizationId, owner.id);
+
+    expect(out.entities?.length).toBeGreaterThan(0);
+    for (const entity of out.entities ?? []) {
+      expect(entity.columns.length).toBeGreaterThan(0);
+      expect(entity.connectorInstanceId).not.toBe("");
+    }
+    expect(out.status.hasRecords).toBe(true);
   }, 90000);
 });
