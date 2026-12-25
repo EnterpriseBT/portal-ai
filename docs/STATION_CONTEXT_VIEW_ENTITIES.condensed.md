@@ -18,7 +18,7 @@
 ## Decision — where the entities are added
 
 - **A. In `station_context` only.** Fixes the columns but leaves `hasRecords`, the prompt and the tool build reading a different entity set from the SQL session and the write scope.
-- **B. In `loadStation` (chosen).** It loads the union of the attached instances' entities and the entities behind the attached views (`findReachByStationId`), deduplicated, org-scoped and live, with their field mappings as before. Every caller then sees the entities the SQL session and the write scope already do. Nothing new is exposed: `station_context` still lists only the caller's granted views, and an entity name isn't sensitive. A station with neither attachment still returns nothing.
+- **B. In `loadStation` (chosen).** It loads the union of the attached instances' entities and the entities behind the attached views (`findReachByStationId`), deduplicated, org-scoped and live, with their field mappings as before. Every caller then sees the entities the SQL session and the write scope already do. Nothing new is exposed: `station_context` still lists only the caller's granted views, and an entity name isn't sensitive. A station with neither attachment still returns nothing. `loadConnectorInstanceContexts` (`apps/api/src/services/portal.service.ts`) lists the connectors behind the attached views too, so such an entity names its connector in `station_context` and in the prompt (from code review).
 
 ## Plan — 1 slice
 

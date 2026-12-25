@@ -73,6 +73,7 @@ import {
 } from "../utils/resolve-capabilities.util.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { stationInstancesRepo } from "../db/repositories/station-instances.repository.js";
+import { stationViewsRepo } from "../db/repositories/station-views.repository.js";
 import { connectorInstancesRepo } from "../db/repositories/connector-instances.repository.js";
 import { connectorDefinitionsRepo } from "../db/repositories/connector-definitions.repository.js";
 import type {
@@ -2340,13 +2341,23 @@ export async function buildStationContext(args: {
 export async function loadConnectorInstanceContexts(
   stationId: string
 ): Promise<ConnectorInstanceContext[]> {
-  const links = await stationInstancesRepo.findByStationId(stationId);
-  if (links.length === 0) return [];
+  // #1436: the connectors behind the station's attached views too, so an
+  // entity reached only through a view names its connector (loadStation
+  // loads that entity the same way).
+  const [links, viewReach] = await Promise.all([
+    stationInstancesRepo.findByStationId(stationId),
+    stationViewsRepo.findReachByStationId(stationId),
+  ]);
+  const instanceIds = [
+    ...new Set([
+      ...links.map((l) => l.connectorInstanceId),
+      ...viewReach.map((r) => r.connectorInstanceId),
+    ]),
+  ];
+  if (instanceIds.length === 0) return [];
 
   const instances = await Promise.all(
-    [...new Set(links.map((l) => l.connectorInstanceId))].map((id) =>
-      connectorInstancesRepo.findById(id)
-    )
+    instanceIds.map((id) => connectorInstancesRepo.findById(id))
   );
   const liveInstances = instances.filter(
     (i): i is NonNullable<typeof i> => i !== null && i !== undefined

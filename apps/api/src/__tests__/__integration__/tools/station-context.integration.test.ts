@@ -28,8 +28,10 @@ type Out = {
   entities?: Array<{
     key: string;
     connectorInstanceId: string;
+    connectorInstanceName: string | null;
     columns: unknown[];
   }>;
+  connectorInstances?: Array<{ id: string; name: string }>;
 };
 
 async function run(
@@ -114,6 +116,10 @@ describe("station_context (integration, #1050)", () => {
     for (const entity of out.entities ?? []) {
       expect(entity.columns.length).toBeGreaterThan(0);
       expect(entity.connectorInstanceId).not.toBe("");
+      expect(entity.connectorInstanceName).toEqual(expect.any(String));
+      expect(out.connectorInstances?.map((c) => c.id)).toContain(
+        entity.connectorInstanceId
+      );
     }
     expect(out.status.hasRecords).toBe(true);
   }, 90000);
