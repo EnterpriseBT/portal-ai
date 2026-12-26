@@ -673,8 +673,9 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
       return false;
     }
 
-    await streamActions.send(portalId);
-    return true;
+    // #1421 code review: a stream that didn't open ran no turn, which the
+    // feed now says, and the retry is offered again.
+    return streamActions.send(portalId);
   };
 
   const handleSubmit = async (rawMessage: string) => {

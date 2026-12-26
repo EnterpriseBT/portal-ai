@@ -144,10 +144,16 @@ jest.unstable_mockModule("../api/sdk", () => ({
 // short-circuit them. The stub was a no-op object; #279 upgraded it to the
 // capturable `MockEventSource` so a test can drive tool-step events through the
 // container.
+// #1421 code review: a test can make the answer's stream fail to open.
+let mockStreamOpenFails = false;
 jest.unstable_mockModule("../api/sse.api", () => ({
   sse: {
-    create: () => async (path: string) =>
-      new MockEventSource(`https://api.test.com${path}`),
+    create: () => async (path: string) => {
+      if (mockStreamOpenFails && path.includes("/stream")) {
+        throw new Error("connect failed");
+      }
+      return new MockEventSource(`https://api.test.com${path}`);
+    },
   },
 }));
 
@@ -1508,6 +1514,31 @@ describe("PortalSession: Retry failed only", () => {
     expect(retry).not.toHaveAttribute("aria-disabled");
     // The composer was never cleared for it, so nothing is put back there.
     expect(screen.getByPlaceholderText(CHAT_INPUT_PLACEHOLDER)).toHaveValue("");
+  });
+
+  it("says the answer couldn't start and offers the retry again when the stream fails to open", async () => {
+    mockGetPortal.mockReturnValue(withWrite(true));
+    mockSendMessage.mockResolvedValue(undefined);
+    mockStreamOpenFails = true;
+    try {
+      const { PortalSession } =
+        await import("../components/PortalSession.component");
+      render(<PortalSession portalId="portal-1" />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry failed only" })
+      );
+
+      expect(
+        await screen.findByText("Couldn't start the answer. Please try again.")
+      ).toBeInTheDocument();
+      const retry = await screen.findByRole("button", {
+        name: "Retry failed only",
+      });
+      expect(retry).not.toHaveAttribute("aria-disabled");
+    } finally {
+      mockStreamOpenFails = false;
+    }
   });
 
   it("follows the composer's lock, naming its reason", async () => {
