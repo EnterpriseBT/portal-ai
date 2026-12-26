@@ -87,12 +87,11 @@ jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
     // batch.
     upsertSuccesses: jest
       .fn<
-        (args: {
-          successes: Array<{ sourceKey: string }>;
-        }) => Promise<{ rowsUpserted: number; droppedKeys: string[] }>
+        (args: { successes: Array<{ sourceKey: string }> }) => Promise<{
+          droppedKeys: string[];
+        }>
       >()
-      .mockImplementation(async (args) => ({
-        rowsUpserted: args.successes.length,
+      .mockImplementation(async (_args) => ({
         droppedKeys: [],
       })),
   },

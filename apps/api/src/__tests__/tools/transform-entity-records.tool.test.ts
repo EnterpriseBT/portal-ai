@@ -1189,3 +1189,23 @@ describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
     );
   });
 });
+
+describe("TransformEntityRecordsTool — a keyed write adds records (#1422)", () => {
+  it("says a key no record holds adds a record, and why row-position imports match nothing", () => {
+    const { description } = new TransformEntityRecordsTool();
+    expect(description).toContain(
+      "it fills the record whose `source_id` equals the key, and adds a record for each key no record holds"
+    );
+    expect(description).toContain("`source_id`s like `row-2`");
+  });
+
+  it("matches its mirror in the built-in toolpacks", async () => {
+    const { BUILTIN_TOOLPACKS } = await import("@portalai/core/registries");
+    const mirror = BUILTIN_TOOLPACKS.flatMap((p) => p.tools).find(
+      (t) => t.name === "transform_entity_records"
+    );
+    expect(mirror?.description).toBe(
+      new TransformEntityRecordsTool().description
+    );
+  });
+});

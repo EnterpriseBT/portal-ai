@@ -147,6 +147,8 @@ async function runBulkTransformTerminalHook(
         sourceKey: f.sourceKey,
         error: f.error as Record<string, unknown>,
       })),
+      // #1422: each target's filled and added counts, for the report.
+      writesByTarget: result?.writesByTarget,
       errorMessage,
     });
   } catch (err) {

@@ -1036,3 +1036,49 @@ describe("repeated source ids on a connector sync result (#1308)", () => {
     ).toBe(false);
   });
 });
+
+describe("writesByTarget on bulk transform results (#1422)", () => {
+  const base = { recordsProcessed: 3, recordsFailed: 0, durationMs: 5 };
+  const entry = {
+    targetConnectorEntityId: "e-target",
+    targetLabel: "loan_summary",
+    matchedBy: "key" as const,
+    recordsFilled: 2,
+    recordsAdded: 1,
+  };
+
+  it("accepts per-target filled and added counts", () => {
+    const parsed = BulkTransformResultSchema.safeParse({
+      ...base,
+      writesByTarget: [
+        entry,
+        {
+          ...entry,
+          targetConnectorEntityId: "e-src",
+          matchedBy: "record",
+          recordsAdded: 0,
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts a result stored before the field existed", () => {
+    expect(BulkTransformResultSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("rejects a negative count and an unknown matchedBy", () => {
+    expect(
+      BulkTransformResultSchema.safeParse({
+        ...base,
+        writesByTarget: [{ ...entry, recordsAdded: -1 }],
+      }).success
+    ).toBe(false);
+    expect(
+      BulkTransformResultSchema.safeParse({
+        ...base,
+        writesByTarget: [{ ...entry, matchedBy: "value" }],
+      }).success
+    ).toBe(false);
+  });
+});

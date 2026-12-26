@@ -2,12 +2,16 @@ import React, { useEffect, useReducer, useRef } from "react";
 import {
   Box,
   LinearProgress,
+  List,
+  ListItem,
   Typography,
   Button,
   Stack,
   Chip,
 } from "@mui/material";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
+
+import type { BulkTransformTargetWrites } from "@portalai/core/models";
 
 import { sdk } from "../api/sdk";
 import { sse } from "../api/sse.api";
@@ -47,6 +51,9 @@ interface State {
   /** #1417: while `computing`, nothing is written yet and there is no
    *  count to show; the bar is indeterminate. */
   phase: BulkJobPhase;
+  /** #1422: per target, how many records the job filled and added, from
+   *  its terminal result. */
+  writesByTarget: BulkTransformTargetWrites[];
 }
 
 export type BulkJobProgressState = State;
@@ -70,6 +77,7 @@ type Action =
       totalRecords?: number;
       droppedRecords?: number;
       droppedKeys?: string[];
+      writesByTarget?: BulkTransformTargetWrites[];
     }
   | { kind: "cancel-requested" }
   /** #1417: the job's reported phase, from an `update` event or the
@@ -116,11 +124,50 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
         failureCount: action.recordsFailed ?? state.failureCount,
         droppedCount: action.droppedRecords ?? state.droppedCount,
         droppedKeys: action.droppedKeys ?? state.droppedKeys,
+        writesByTarget: action.writesByTarget ?? state.writesByTarget,
       };
     case "cancel-requested":
       // Optimistic: show "Cancelling…" until the terminal event lands.
       return state;
   }
+}
+
+/** A job event's payload: the recovery `snapshot`, or an `update`. */
+export interface BulkJobEventPayload {
+  status: string;
+  result?: {
+    recordsProcessed?: number;
+    recordsFailed?: number;
+    droppedRecords?: number;
+    droppedKeys?: string[];
+    writesByTarget?: BulkTransformTargetWrites[];
+  } | null;
+}
+
+/**
+ * The terminal action a job event carries, or null while the job runs. The
+ * snapshot of a finished job and the live terminal `update` (#1422) both
+ * carry the job's result, so the counts land without a reload.
+ */
+export function terminalActionFromJobEvent(
+  payload: BulkJobEventPayload
+): Action | null {
+  if (
+    payload.status !== "completed" &&
+    payload.status !== "failed" &&
+    payload.status !== "cancelled"
+  ) {
+    return null;
+  }
+  return {
+    kind: "terminal",
+    status: payload.status,
+    recordsProcessed: payload.result?.recordsProcessed,
+    recordsFailed: payload.result?.recordsFailed,
+    droppedRecords: payload.result?.droppedRecords,
+    droppedKeys: payload.result?.droppedKeys,
+    writesByTarget: payload.result?.writesByTarget,
+  };
 }
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
@@ -254,6 +301,20 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
         </Box>
       )}
 
+      {/* #1422: a cancelled or failed job keeps the batches it wrote. */}
+      {state.status !== "running" &&
+        state.writesByTarget.some((w) => w.matchedBy === "key") && (
+          <List dense disablePadding aria-label="Records written per entity">
+            {state.writesByTarget.map((w) => (
+              <ListItem key={w.targetConnectorEntityId} disablePadding>
+                <Typography variant="caption">
+                  {`${w.targetLabel}: ${w.recordsFilled.toLocaleString()} filled, ${w.recordsAdded.toLocaleString()} added`}
+                </Typography>
+              </ListItem>
+            ))}
+          </List>
+        )}
+
       {state.status === "running" && (
         <Box sx={{ mt: 1.5 }}>
           <Button
@@ -288,6 +349,7 @@ const INITIAL: State = {
   batchDurationMsAvg: null,
   batchCount: 0,
   phase: null,
+  writesByTarget: [],
 };
 
 export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
@@ -333,7 +395,7 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
         try {
           const payload = JSON.parse((event as MessageEvent).data) as {
             progressDetail?: { phase?: string; total?: number | null } | null;
-          };
+          } & BulkJobEventPayload;
           const phase = payload.progressDetail?.phase;
           if (phase === "computing" || phase === "writing") {
             dispatch({
@@ -341,6 +403,12 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
               phase,
               totalRecords: payload.progressDetail?.total ?? undefined,
             });
+          }
+          // #1422: the live terminal update carries the job's result.
+          const terminal = terminalActionFromJobEvent(payload);
+          if (terminal) {
+            dispatch(terminal);
+            es.close();
           }
         } catch {
           // ignore malformed events
@@ -369,18 +437,11 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
       es.addEventListener("snapshot", (event) => {
         try {
           const payload = JSON.parse((event as MessageEvent).data) as {
-            status: JobStatus;
             progressDetail?: {
               phase?: string;
               total?: number | null;
             } | null;
-            result?: {
-              recordsProcessed?: number;
-              recordsFailed?: number;
-              droppedRecords?: number;
-              droppedKeys?: string[];
-            } | null;
-          };
+          } & BulkJobEventPayload;
           const phase = payload.progressDetail?.phase;
           if (phase === "computing" || phase === "writing") {
             dispatch({
@@ -389,19 +450,9 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
               totalRecords: payload.progressDetail?.total ?? undefined,
             });
           }
-          if (
-            payload.status === "completed" ||
-            payload.status === "failed" ||
-            payload.status === "cancelled"
-          ) {
-            dispatch({
-              kind: "terminal",
-              status: payload.status,
-              recordsProcessed: payload.result?.recordsProcessed,
-              recordsFailed: payload.result?.recordsFailed,
-              droppedRecords: payload.result?.droppedRecords,
-              droppedKeys: payload.result?.droppedKeys,
-            });
+          const terminal = terminalActionFromJobEvent(payload);
+          if (terminal) {
+            dispatch(terminal);
             es.close();
           }
         } catch {

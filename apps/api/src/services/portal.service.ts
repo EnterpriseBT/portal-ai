@@ -35,6 +35,7 @@ import {
   type AiModelAttribution,
 } from "@portalai/core/registries";
 import { isValidIanaTimeZone } from "@portalai/core/utils";
+import type { BulkTransformTargetWrites } from "@portalai/core/models";
 import { eq, and } from "drizzle-orm";
 
 import { AiService } from "./ai.service.js";
@@ -97,6 +98,33 @@ import {
 } from "./stored-result.util.js";
 
 const logger = createLogger({ module: "portal-service" });
+
+/**
+ * #1422: a bulk transform's job report names each target's filled and added
+ * counts when any target was matched by key, so neither the user nor the
+ * model replaying the report reads an added record as a match. A cancelled or
+ * failed job keeps the batches it wrote, so its report names them too. A job
+ * that wrote only its source entity keeps the plain report. A label is
+ * user-authored, and the report is replayed as the platform's note (#1423),
+ * so it's quoted as data.
+ */
+function targetWritesReport(
+  writesByTarget: BulkTransformTargetWrites[] | undefined
+): string[] {
+  if (!writesByTarget?.some((w) => w.matchedBy === "key")) return [];
+  const counts = writesByTarget
+    .map(
+      (w) =>
+        `${JSON.stringify(w.targetLabel)}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
+    )
+    .join("; ");
+  return writesByTarget.some((w) => w.recordsAdded > 0)
+    ? [
+        `${counts}.`,
+        "Added records are new records on that entity; they matched no existing record.",
+      ]
+    : [`${counts}.`];
+}
 
 /**
  * #805: an assistant message's blocks without U+0000, which the jsonb
@@ -1274,6 +1302,8 @@ export class PortalService {
         sourceKey: string;
         error: Record<string, unknown>;
       }>;
+      /** #1422: each target's filled and added counts. */
+      writesByTarget?: BulkTransformTargetWrites[];
       errorMessage?: string;
     }
   ): Promise<void> {
@@ -1304,25 +1334,34 @@ export class PortalService {
       const written =
         terminal.recordsSucceeded ??
         Math.max(0, terminal.recordsProcessed - terminal.recordsFailed);
+      const done =
+        written < terminal.recordsProcessed
+          ? `Done — ${written} of ${terminal.recordsProcessed} records written in ${seconds}s.`
+          : `Done — ${terminal.recordsProcessed} records written in ${seconds}s.`;
       blocks.push({
         type: "text",
         jobReport,
-        content:
-          written < terminal.recordsProcessed
-            ? `Done — ${written} of ${terminal.recordsProcessed} records written in ${seconds}s.`
-            : `Done — ${terminal.recordsProcessed} records written in ${seconds}s.`,
+        content: [done, ...targetWritesReport(terminal.writesByTarget)].join(
+          " "
+        ),
       });
     } else if (terminal.status === "cancelled") {
       blocks.push({
         type: "text",
         jobReport,
-        content: `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
+        content: [
+          `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
+          ...targetWritesReport(terminal.writesByTarget),
+        ].join(" "),
       });
     } else {
       blocks.push({
         type: "text",
         jobReport,
-        content: `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
+        content: [
+          `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
+          ...targetWritesReport(terminal.writesByTarget),
+        ].join(" "),
       });
     }
 
