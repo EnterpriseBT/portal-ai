@@ -4,13 +4,28 @@ This spec pins the contract that lets a bulk transform report, per target, how m
 
 ## Key decisions (flag for review)
 
-1. **Counts come from the writing statement.** `upsertSuccesses` counts `(xmax = 0)` on its `RETURNING`, so concurrent jobs can't skew each other's counts (discovery D1).
+1. **Counts come from the records, read when the job ends** (amended after code review; see "Amendment" below). This replaces the per-batch `xmax = 0` count from discovery D1.
 2. **The result is per target**, as `writesByTarget[]`, and optional so stored results still parse (D2).
 3. **Each entry carries `targetLabel` and `matchedBy`. Both are new since discovery.**
    - **`targetLabel`:** the processor reads the labels once, after the last batch, scoped to the job's org. The report and the progress block both read the label from the stored result, so neither needs its own lookup, and the block has no other way to name a target. The label is read when the job ends, the same moment the discovery's read at notify time would have run.
    - **`matchedBy`:** `"record"` for the source entity, which is filled by record id, and `"key"` for another entity, which is matched by `source_id`. Both surfaces show the per-target lines only when some entry is `"key"`. That gives them one shared rule, and the fill-only mode in #1441 adds `"value"` without reshaping anything.
 4. **No refusal or pre-flight when keys would add records** (discovery OQ2). The report and the tool description carry the warning.
 5. **The progress block also reads the result from a terminal `update` event**, not only from the recovery snapshot. Today the live terminal arrives as an `update` carrying `result`, and the block ignores its status. This is new since discovery.
+
+## Amendment (code review, 2026-12-26)
+
+Code review found three gaps in the contract above. These rules supersede the sections they name.
+
+- **Counting (supersedes the `upsertSuccesses` counts and the processor's per-batch sums).** Per-batch `xmax` counts read a key repeated across batches as added, then filled. They also read a retried attempt's earlier inserts as filled, and bulk transforms get 3 attempts.
+  - `upsertSuccesses` returns `{ droppedKeys }` only. `rowsUpserted` stays removed.
+  - New `BulkTransformService.targetWriteCounts(organizationId, jobId, ids): Promise<Map<id, { filled, added }>>` is one query over `entity_records` in the org, live rows only:
+    - **added:** created at or after the job row's `created`;
+    - **filled:** created before it and updated at or after it.
+  - It is exact because the job locks its targets while it runs (`JOB_LOCK_SCOPES`), so no other writer touches them.
+  - `fanOutBatch` records only which targets it wrote and their `matchedBy`. `WritesAccumulator.toResult` calls `targetWriteCounts` and `targetLabels` once.
+  - If the counts can't be read, `writesByTarget` is left out. If the labels can't be read, each target is named by its id.
+- **Cancelled and failed jobs (supersedes "No extra text when … cancelled or failed").** A cancelled or failed job keeps the batches it wrote. Its report appends the same clauses and added sentence after its own first sentence, and the progress block lists the targets on any terminal status.
+- **Labels are quoted (supersedes the clause format).** The clause is `` `${JSON.stringify(targetLabel)}: N filled, M added` ``, because a label is user-authored and the report is replayed as the platform's note (#1423). The block shows the label unquoted.
 
 ## Scope
 
@@ -202,7 +217,7 @@ Run per package: `npm run test:unit -- --testPathPattern <file>`, or `npm run te
 
 ## Risks & rollback
 
-- **`xmax` semantics.** This is a Postgres internal, stable for years. The integration test fails loudly if it ever changes. Counts are reporting only, so a wrong count misreports and never mis-writes.
+- **Counts rely on the target lock.** If a future write path skipped the job lock, its records would be counted. The lock coverage guards (`route-authorization.map.ts`, `TOOL_AUTHORIZATION.lock`) hold every write path to it. Counts are reporting only, so a wrong count misreports and never mis-writes.
 - **Label query fails.** It runs after the writes, so failing the job would misreport a completed write. `toResult` catches the error, logs it, and falls back to ids (fail-open, reporting only).
 - **Report text drift.** The tests pin the exact strings. The model replays the report as a platform note (#1423), so the added sentence is what keeps the agent from claiming matches.
 - **Rollback:** revert the PR. The stored `writesByTarget` is optional and ignored by older code.
