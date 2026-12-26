@@ -438,6 +438,22 @@ describe("per-target filled and added counts (#1422)", () => {
     });
   });
 
+  // Adversarial walk: a 120-character name with no spaces ran past the card.
+  it("marks each target's line as long text, so an unbroken name wraps", () => {
+    render(
+      <BulkJobProgressBlockUI
+        state={completed([{ ...summary, targetLabel: "L".repeat(120) }])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(
+      screen
+        .getByText(/^L{120}: 2 filled, 1 added$/)
+        .closest("[data-long-text]")
+    ).not.toBeNull();
+  });
+
   it("has no axe violations with the per-target list", async () => {
     const { container } = render(
       <BulkJobProgressBlockUI

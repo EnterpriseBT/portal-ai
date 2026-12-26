@@ -318,7 +318,8 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
           <List dense disablePadding aria-label="Records written per entity">
             {state.writesByTarget.map((w) => (
               <ListItem key={w.targetConnectorEntityId} disablePadding>
-                <Typography variant="caption">
+                {/* A name can be 120 characters with no spaces. */}
+                <Typography variant="caption" data-long-text>
                   {`${w.targetLabel}: ${w.recordsFilled.toLocaleString()} filled, ${w.recordsAdded.toLocaleString()} added`}
                 </Typography>
               </ListItem>
