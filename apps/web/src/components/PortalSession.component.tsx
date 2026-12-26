@@ -48,6 +48,10 @@ import { clearPortalConversation } from "../utils/portal-reset.util";
 import { useToast } from "../utils/toast.context";
 import { useElapsed } from "../utils/use-elapsed.util";
 import {
+  PortalSessionSendContext,
+  type PortalSessionSend,
+} from "../utils/portal-session-send.context";
+import {
   PortalMessage,
   renderWebBlock,
   shouldRenderViaWeb,
@@ -623,11 +627,18 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
     }
   };
 
-  const handleSubmit = async (rawMessage: string) => {
+  // #1421: the one way a message is sent, typed or not. Resolves false when
+  // nothing was sent or the server refused it. `fromComposer` clears the
+  // composer and, on a refusal, puts the text back; a message sent from the
+  // transcript (Retry failed only) never touched the composer.
+  const sendTurn = async (
+    rawMessage: string,
+    { fromComposer }: { fromComposer: boolean }
+  ): Promise<boolean> => {
     const message = rawMessage.trim();
-    if (!message || streamState.isStreaming) return;
+    if (!message || streamState.isStreaming) return false;
 
-    chatRef.current?.clear();
+    if (fromComposer) chatRef.current?.clear();
 
     // Add optimistic user message to local state.
     const optimisticId = `optimistic-${Date.now()}`;
@@ -649,7 +660,7 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
       // back (#1137 code review): the composer was cleared on submit, so a
       // refusal (the turn limit, a message over the limit) would lose it.
       streamActions.removeLocalMessage(optimisticId);
-      chatRef.current?.setDraft(message);
+      if (fromComposer) chatRef.current?.setDraft(message);
       // #498: the turn-ceiling denial gets its own friendly surface.
       const serverError = toServerError(err as ApiError);
       if (serverError?.code === "AGENT_TURN_LIMITED") {
@@ -659,10 +670,15 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
         // so a silent rollback lost it with no explanation.
         toast.error(serverErrorMessage(err, "Couldn't send your message."));
       }
-      return;
+      return false;
     }
 
     await streamActions.send(portalId);
+    return true;
+  };
+
+  const handleSubmit = async (rawMessage: string) => {
+    await sendTurn(rawMessage, { fromComposer: true });
   };
 
   // A running import job locks the composer (#85); so does a station the
@@ -733,30 +749,50 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
   // plain number and stay pure.
   const activeToolElapsedSeconds = useElapsed(activeStep?.startedAt ?? null);
 
+  // #1421: what the transcript sends with (Retry failed only). The ref keeps
+  // `send` stable across renders while always running the current sendTurn.
+  const sendTurnRef = useRef(sendTurn);
+  useEffect(() => {
+    sendTurnRef.current = sendTurn;
+  });
+  const sendFromTranscript = useCallback(
+    (message: string) => sendTurnRef.current(message, { fromComposer: false }),
+    []
+  );
+  const lockReason = chatLock.locked ? chatLock.reason : null;
+  const sessionSend = useMemo<PortalSessionSend>(
+    () => ({ send: sendFromTranscript, lockReason, isStreaming }),
+    [sendFromTranscript, lockReason, isStreaming]
+  );
+
   return (
-    <PortalSessionUI
-      portalId={portalId}
-      messages={allMessages}
-      localMessageIds={localMessageIds}
-      pinnedBlocks={pinnedBlocks}
-      onPinChange={handlePinChange}
-      streamingBlocks={streamState.streamingBlocks}
-      streamError={streamState.streamError}
-      turnLimitNotice={turnLimitNotice}
-      chatRef={chatRef}
-      onSubmit={handleSubmit}
-      onReset={handleReset}
-      onCancel={handleCancel}
-      onExit={() => router.history.back()}
-      isStreaming={streamState.isStreaming}
-      isCancelling={streamState.isCancelling}
-      streamStartedAt={streamStartedAt}
-      chatLocked={chatLock.locked}
-      chatLockReason={chatLock.reason}
-      activeToolLabel={activeStep ? toolPhaseLabel(activeStep.toolName) : null}
-      activeToolElapsedSeconds={activeToolElapsedSeconds}
-      helpAvailable={helpAvailable}
-      canWrite={canWrite}
-    />
+    <PortalSessionSendContext.Provider value={sessionSend}>
+      <PortalSessionUI
+        portalId={portalId}
+        messages={allMessages}
+        localMessageIds={localMessageIds}
+        pinnedBlocks={pinnedBlocks}
+        onPinChange={handlePinChange}
+        streamingBlocks={streamState.streamingBlocks}
+        streamError={streamState.streamError}
+        turnLimitNotice={turnLimitNotice}
+        chatRef={chatRef}
+        onSubmit={handleSubmit}
+        onReset={handleReset}
+        onCancel={handleCancel}
+        onExit={() => router.history.back()}
+        isStreaming={streamState.isStreaming}
+        isCancelling={streamState.isCancelling}
+        streamStartedAt={streamStartedAt}
+        chatLocked={chatLock.locked}
+        chatLockReason={chatLock.reason}
+        activeToolLabel={
+          activeStep ? toolPhaseLabel(activeStep.toolName) : null
+        }
+        activeToolElapsedSeconds={activeToolElapsedSeconds}
+        helpAvailable={helpAvailable}
+        canWrite={canWrite}
+      />
+    </PortalSessionSendContext.Provider>
   );
 };

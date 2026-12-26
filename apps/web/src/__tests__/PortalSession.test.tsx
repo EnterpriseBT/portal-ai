@@ -1414,3 +1414,115 @@ describe("PortalSession (container) via PortalSessionUI", () => {
     await waitFor(() => expect(input).toHaveValue("A very long table"));
   });
 });
+
+// #1421: Retry failed only sends through the session's own send, so its turn
+// runs like a typed message's. It used to post the message and stop.
+describe("PortalSession: Retry failed only", () => {
+  const failuresMessage = makeMessage({
+    id: "msg-failures",
+    blocks: [
+      {
+        type: "bulk-failures-table",
+        content: {
+          jobId: "job-9",
+          sourceKeyColumn: "loan",
+          failures: [{ sourceKey: "L7", error: { message: "Bad value" } }],
+        },
+      },
+    ],
+  });
+
+  const withWrite = (write: boolean) => {
+    const result = makeQueryResult([failuresMessage]);
+    result.data!.portal.capabilities = { read: true, write, delete: write };
+    return result;
+  };
+
+  beforeEach(() => {
+    mockStationError.mockReturnValue(null);
+    mockStationData.mockReturnValue(undefined);
+    mockGetPortal.mockReset();
+    mockSendMessage.mockReset();
+    mockUsageData.mockReturnValue(undefined);
+    MockEventSource.reset();
+    sessionStorage.clear();
+  });
+
+  it("sends the retry, runs its turn, and stops offering it", async () => {
+    mockGetPortal.mockReturnValue(withWrite(true));
+    mockSendMessage.mockResolvedValue(undefined);
+
+    const { PortalSession } =
+      await import("../components/PortalSession.component");
+    render(<PortalSession portalId="portal-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry failed only" }));
+
+    await waitFor(() =>
+      expect(mockSendMessage).toHaveBeenCalledWith({
+        message: expect.stringContaining(
+          "Retry the failed records from job job-9"
+        ),
+      })
+    );
+    // The turn's stream opens, which the old path never did.
+    await waitFor(() =>
+      expect(MockEventSource.findByUrl("/stream")).toBeDefined()
+    );
+    // The retry shows at once as the user's message, and the button is gone.
+    expect(
+      screen.getByText(/Retry the failed records from job job-9/)
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Retry failed only" })
+      ).not.toBeInTheDocument()
+    );
+  });
+
+  it("reports a turn-limit refusal like a typed message and offers the retry again", async () => {
+    mockGetPortal.mockReturnValue(withWrite(true));
+    mockUsageData.mockReturnValue({ tier: { tier: "standard" } });
+    mockSendMessage.mockRejectedValue(
+      Object.assign(
+        new Error(
+          "You've reached your plan's agent-turn limit for today. It resets at midnight UTC."
+        ),
+        { code: "AGENT_TURN_LIMITED" }
+      )
+    );
+
+    const { PortalSession } =
+      await import("../components/PortalSession.component");
+    render(<PortalSession portalId="portal-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry failed only" }));
+
+    expect(
+      await screen.findByText(/agent-turn limit for today/i)
+    ).toBeInTheDocument();
+    expect(MockEventSource.findByUrl("/stream")).toBeUndefined();
+    const retry = await screen.findByRole("button", {
+      name: "Retry failed only",
+    });
+    expect(retry).not.toHaveAttribute("aria-disabled");
+    // The composer was never cleared for it, so nothing is put back there.
+    expect(screen.getByPlaceholderText(CHAT_INPUT_PLACEHOLDER)).toHaveValue("");
+  });
+
+  it("follows the composer's lock, naming its reason", async () => {
+    mockGetPortal.mockReturnValue(withWrite(false));
+
+    const { PortalSession } =
+      await import("../components/PortalSession.component");
+    render(<PortalSession portalId="portal-1" />);
+
+    const retry = screen.getByRole("button", { name: "Retry failed only" });
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(retry).toHaveAccessibleDescription(
+      "You can read this portal, but not send messages in it."
+    );
+    fireEvent.click(retry);
+    expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+});
