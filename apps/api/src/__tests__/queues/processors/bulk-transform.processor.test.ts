@@ -262,6 +262,49 @@ describe("bulkTransformProcessor — SQL path (Phase 2 slice 0)", () => {
     expect(counters).toEqual([1_000, 2_000, 3_000]);
   });
 
+  // #1444: the block subscribes after the turn ends; a stream opened mid-run
+  // reads the count from the job row, so every batch stores it.
+  it("stores each batch's count on the job before its batch event", async () => {
+    mockCountSourceRows.mockResolvedValue(3_000);
+    const smallRows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r-${i}`, c_acreage: i }));
+    mockRunBatch
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) })
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) })
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) });
+    mockUpdateProgress.mockClear();
+
+    await bulkTransformProcessor(makeJob());
+
+    expect(mockUpdateProgress.mock.calls.map((c) => c.slice(0, 2))).toEqual([
+      ["job-bt-001", { processed: 1_000, total: 3_000 }],
+      ["job-bt-001", { processed: 2_000, total: 3_000 }],
+      ["job-bt-001", { processed: 3_000, total: 3_000 }],
+    ]);
+    expect(mockUpdateProgress.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPublishCustomEvent.mock.invocationCallOrder[0]!
+    );
+  });
+
+  // #1444: the count is advisory; a failed write of it never fails a job
+  // whose batches committed.
+  it("finishes the job when storing a batch's count fails", async () => {
+    mockCountSourceRows.mockResolvedValue(2_000);
+    const smallRows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r-${i}`, c_acreage: i }));
+    mockRunBatch
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) })
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) });
+    mockUpdateProgress
+      .mockClear()
+      .mockRejectedValueOnce(new Error("connection reset"));
+
+    const result = await bulkTransformProcessor(makeJob());
+
+    expect(result.recordsProcessed).toBe(2_000);
+    expect(mockPublishCustomEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("#671: threads sourceFilter into the SQL-kind count and every batch read", async () => {
     mockCountSourceRows.mockResolvedValue(2);
     mockRunBatch.mockResolvedValueOnce({
@@ -573,6 +616,25 @@ describe("bulkTransformProcessor — tool path multi-write (Phase 4 / #99 slice 
         timeoutMs: 5_000,
         idempotent: true,
       },
+    });
+  });
+
+  it("#1444: stores each tool-kind batch's count on the job", async () => {
+    mockCountSourceRows.mockResolvedValue(2);
+    mockUpdateProgress.mockClear();
+    await bulkTransformProcessor(
+      makeToolJob([
+        {
+          targetConnectorEntityId: TARGET_A,
+          column: "c_km",
+          valueFrom: { kind: "tool_path", path: "km" },
+        },
+      ])
+    );
+
+    expect(mockUpdateProgress).toHaveBeenCalledWith("job-bt-multi", {
+      processed: 2,
+      total: 2,
     });
   });
 
