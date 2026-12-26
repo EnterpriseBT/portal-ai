@@ -135,6 +135,8 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
 /** A job event's payload: the recovery `snapshot`, or an `update`. */
 export interface BulkJobEventPayload {
   status: string;
+  /** #1422: a cancelled transform's result is still to come. */
+  resultPending?: boolean;
   result?: {
     recordsProcessed?: number;
     recordsFailed?: number;
@@ -142,6 +144,15 @@ export interface BulkJobEventPayload {
     droppedKeys?: string[];
     writesByTarget?: BulkTransformTargetWrites[];
   } | null;
+}
+
+/**
+ * Whether a job event ends the block's stream: a terminal one, unless it's a
+ * cancel whose result is still to come (#1422). A cancel marks the job
+ * cancelled at once; the job's counts follow when it stops.
+ */
+export function jobEventEndsStream(payload: BulkJobEventPayload): boolean {
+  return terminalActionFromJobEvent(payload) !== null && !payload.resultPending;
 }
 
 /**
@@ -406,10 +417,8 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
           }
           // #1422: the live terminal update carries the job's result.
           const terminal = terminalActionFromJobEvent(payload);
-          if (terminal) {
-            dispatch(terminal);
-            es.close();
-          }
+          if (terminal) dispatch(terminal);
+          if (jobEventEndsStream(payload)) es.close();
         } catch {
           // ignore malformed events
         }
@@ -451,10 +460,8 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
             });
           }
           const terminal = terminalActionFromJobEvent(payload);
-          if (terminal) {
-            dispatch(terminal);
-            es.close();
-          }
+          if (terminal) dispatch(terminal);
+          if (jobEventEndsStream(payload)) es.close();
         } catch {
           // ignore malformed snapshots
         }

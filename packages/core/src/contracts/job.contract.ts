@@ -110,6 +110,10 @@ export const JobSnapshotEventSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable(),
   startedAt: z.number().nullable(),
   completedAt: z.number().nullable(),
+  /** #1422: a bulk transform cancelled while it ran writes its result when it
+   *  stops, after the cancel. Set while the stream waits for that result: a
+   *  client keeps listening until an event arrives without it. */
+  resultPending: z.boolean().optional(),
 });
 
 export type JobSnapshotEvent = z.infer<typeof JobSnapshotEventSchema>;
@@ -124,6 +128,10 @@ export const JobUpdateEventSchema = z.object({
   error: z.string().nullable().optional(),
   result: z.record(z.string(), z.unknown()).nullable().optional(),
   timestamp: z.number(),
+  /** #1422: a bulk transform cancelled while it ran writes its result when it
+   *  stops, after the cancel. Set while the stream waits for that result: a
+   *  client keeps listening until an event arrives without it. */
+  resultPending: z.boolean().optional(),
 });
 
 export type JobUpdateEvent = z.infer<typeof JobUpdateEventSchema>;

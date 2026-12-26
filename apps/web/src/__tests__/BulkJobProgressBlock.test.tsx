@@ -6,6 +6,7 @@ const {
   BulkJobProgressBlockUI,
   bulkJobProgressReducer,
   terminalActionFromJobEvent,
+  jobEventEndsStream,
 } = await import("../components/BulkJobProgressBlock.component");
 
 type TargetWrites = {
@@ -389,6 +390,52 @@ describe("per-target filled and added counts (#1422)", () => {
     expect(
       terminalActionFromJobEvent({ status: "active", result: null })
     ).toBeNull();
+  });
+
+  // A cancel lands first with no result; the job's counts follow when it
+  // stops, so the block keeps listening while the stream says so.
+  it("keeps listening after a cancel whose result is pending", () => {
+    expect(
+      jobEventEndsStream({
+        status: "cancelled",
+        result: null,
+        resultPending: true,
+      })
+    ).toBe(false);
+    expect(
+      jobEventEndsStream({
+        status: "cancelled",
+        result: { recordsProcessed: 8, writesByTarget: [summary] },
+      })
+    ).toBe(true);
+    expect(jobEventEndsStream({ status: "cancelled", result: null })).toBe(
+      true
+    );
+    expect(jobEventEndsStream({ status: "completed" })).toBe(true);
+    expect(jobEventEndsStream({ status: "active" })).toBe(false);
+  });
+
+  it("shows the counts a cancel's follow-up update carries", () => {
+    const cancelledEarly = bulkJobProgressReducer(
+      makeState(),
+      terminalActionFromJobEvent({
+        status: "cancelled",
+        result: null,
+        resultPending: true,
+      })!
+    );
+    const settled = bulkJobProgressReducer(
+      cancelledEarly,
+      terminalActionFromJobEvent({
+        status: "cancelled",
+        result: { recordsProcessed: 8, writesByTarget: [summary] },
+      })!
+    );
+    expect(settled).toMatchObject({
+      status: "cancelled",
+      recordsProcessed: 8,
+      writesByTarget: [summary],
+    });
   });
 
   it("has no axe violations with the per-target list", async () => {

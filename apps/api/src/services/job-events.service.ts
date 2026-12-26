@@ -160,7 +160,8 @@ export class JobEventsService {
    * reaper failed it records its real outcome, since a job that wrote its
    * data has not failed. When the cancel is kept, a `result` in the patch is
    * still stored on the cancelled row, so its counts and failures (records
-   * written before the job saw the cancel) aren't lost.
+   * written before the job saw the cancel) aren't lost, and (#1422) published
+   * as a `cancelled` update carrying it, for a stream still waiting on it.
    */
   static async transitionUnlessCancelled(
     jobId: string,
@@ -171,13 +172,36 @@ export class JobEventsService {
       "cancelled",
     ]);
     if (!wrote && patch.result !== undefined) {
-      await DbService.repository.jobs.updateWhere(
+      const now = SystemUtilities.utc.now().getTime();
+      const stored = await DbService.repository.jobs.updateWhere(
         and(eq(jobs.id, jobId), eq(jobs.status, "cancelled"))!,
-        {
-          result: patch.result,
-          updated: SystemUtilities.utc.now().getTime(),
-        } as never
+        { result: patch.result, updated: now } as never
       );
+      // #1422: the cancel's own event carried no result, so an open stream
+      // learns what the job wrote only from this one. Best-effort: the row
+      // holds the result either way.
+      const row = stored[0] as { progress?: number } | undefined;
+      if (row) {
+        const event: JobUpdateEvent = {
+          jobId,
+          status: "cancelled",
+          progress: row.progress ?? 0,
+          error: null,
+          result: patch.result ?? null,
+          timestamp: now,
+        };
+        try {
+          await getRedisClient().publish(
+            `${JOB_CHANNEL_PREFIX}${jobId}`,
+            JSON.stringify(event)
+          );
+        } catch (err) {
+          logger.warn(
+            { jobId, err },
+            "Cancelled job's result stored but the event publish failed — the row is authoritative"
+          );
+        }
+      }
     }
     return wrote;
   }

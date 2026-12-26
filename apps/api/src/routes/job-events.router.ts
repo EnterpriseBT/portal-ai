@@ -28,6 +28,24 @@ const logger = createLogger({ module: "job-events" });
 export const jobEventsRouter = Router();
 
 /**
+ * #1422: how long a stream holds for a cancelled transform's result. A cancel
+ * marks the job `cancelled` at once, with no result; the job writes what it
+ * did when it stops (at its next batch). Mutable for tests only.
+ */
+export const jobStreamTiming = { cancelledResultWaitMs: 60_000 };
+
+/** A cancelled transform that ran and hasn't stored its result yet. */
+function awaitsCancelledResult(row: {
+  status: string;
+  result: unknown;
+  startedAt: number | null;
+}): boolean {
+  return (
+    row.status === "cancelled" && row.result == null && row.startedAt != null
+  );
+}
+
+/**
  * @openapi
  * /api/sse/jobs/{id}/events:
  *   get:
@@ -38,7 +56,10 @@ export const jobEventsRouter = Router();
  *       Opens a Server-Sent Events stream. On connect, sends a "snapshot"
  *       event with the current job state. Subsequent "update" events are
  *       pushed as the job progresses. The stream closes when the job
- *       reaches a terminal state. Auth via ?token=<jwt> query parameter.
+ *       reaches a terminal state, except for a bulk transform cancelled
+ *       while it ran: its event carries `resultPending: true` and the
+ *       stream holds until a `cancelled` update brings the job's result
+ *       (bounded; #1422). Auth via ?token=<jwt> query parameter.
  *     parameters:
  *       - in: path
  *         name: id
@@ -108,11 +129,52 @@ jobEventsRouter.get(
       let unsubscribe: () => void = () => {};
       // One teardown for every exit: the client leaving (the response is
       // already closed) and a terminal state (end the stream).
+      // #1422: a transform cancelled mid-run stores its result after the
+      // cancel. Only a caller who may see the result waits for it.
+      const holdsForResult = seePayload && job.type === "bulk_transform";
+      let holdTimer: ReturnType<typeof setTimeout> | null = null;
       const teardown = (endStream: boolean) => {
         if (cleaned) return;
         cleaned = true;
+        if (holdTimer) clearTimeout(holdTimer);
         unsubscribe();
         if (endStream) sse.end();
+      };
+      // Bounded: a job that died after the cancel never writes, and the
+      // client closes on the final update, which carries no resultPending.
+      const hold = (progress: number) => {
+        if (holdTimer) return;
+        holdTimer = setTimeout(() => {
+          if (cleaned) return;
+          sse.send("update", {
+            jobId,
+            status: "cancelled",
+            progress,
+            error: null,
+            result: null,
+            timestamp: Date.now(),
+          } satisfies JobUpdateEvent);
+          teardown(true);
+        }, jobStreamTiming.cancelledResultWaitMs);
+      };
+      // A cancel's event carries no result. Re-read the row: the result may
+      // already be stored, or the job never ran and none will come.
+      const holdOrClose = async (event: JobUpdateEvent) => {
+        const row = await JobsService.findById(jobId).catch(() => null);
+        if (cleaned) return;
+        if (row && row.status === "cancelled" && row.result != null) {
+          sse.send("update", {
+            ...event,
+            result: row.result as Record<string, unknown>,
+          });
+          teardown(true);
+        } else if (row && awaitsCancelledResult(row)) {
+          sse.send("update", { ...event, resultPending: true });
+          hold(event.progress);
+        } else {
+          sse.send("update", event);
+          teardown(true);
+        }
       };
       req.on("close", () => teardown(false));
 
@@ -123,6 +185,16 @@ jobEventsRouter.get(
           | string
           | undefined;
         const sseEventName = customType ? `job:${customType}` : "update";
+        if (
+          holdsForResult &&
+          !customType &&
+          event.status === "cancelled" &&
+          event.result == null
+        ) {
+          // Already holding: a repeated cancel adds nothing.
+          if (!holdTimer) void holdOrClose(event);
+          return;
+        }
         if (seePayload) {
           sse.send(sseEventName, event);
         } else if (!customType) {
@@ -167,13 +239,19 @@ jobEventsRouter.get(
         startedAt: current.startedAt,
         completedAt: current.completedAt,
       };
+      const awaiting = holdsForResult && awaitsCancelledResult(current);
+      if (awaiting) snapshot.resultPending = true;
       sse.send("snapshot", snapshot);
       snapshotSent = true;
+      if (awaiting) hold(current.progress);
 
       // 3. Flush what arrived while the snapshot was read, then close if the
-      //    job had already finished.
+      //    job had already finished (unless it holds for a cancelled
+      //    transform's result, #1422).
       for (const event of held) deliver(event);
-      if (JobModel.isTerminalStatus(current.status)) teardown(true);
+      if (JobModel.isTerminalStatus(current.status) && !awaiting) {
+        teardown(true);
+      }
     } catch (error) {
       logger.error({ error }, "Failed to open SSE stream");
       return next(
