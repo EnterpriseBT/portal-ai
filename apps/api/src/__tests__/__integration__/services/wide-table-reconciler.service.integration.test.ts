@@ -567,6 +567,9 @@ describe("WideTableReconcilerService integration tests", () => {
     // Postgres normalises CREATE UNIQUE INDEX into the indexdef string.
     expect(rows[0]!.indexdef).toMatch(/UNIQUE INDEX/);
     expect(rows[0]!.indexdef).toMatch(/\(source_id\)/);
+    // #1442: one live row per key, as entity_records' index; a deleted
+    // record's row doesn't block a new record under its key.
+    expect(rows[0]!.indexdef).toMatch(/WHERE \(deleted IS NULL\)$/);
   });
 
   // ── Case C — slice-0 migration backfills existing tables ─────────

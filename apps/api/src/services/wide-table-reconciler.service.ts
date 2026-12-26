@@ -278,11 +278,15 @@ export class WideTableReconcilerService {
           )} ON ${tableName} ("organization_id")`
         )
       );
+      // One live row per key, as entity_records' own index (#1442): a
+      // deleted record keeps its wide row (#450), and a new record under its
+      // key must not collide with it. Existing tables got this through
+      // migration 0173; IF NOT EXISTS checks the name only.
       await (tx as typeof db).execute(
         sql.raw(
           `CREATE UNIQUE INDEX IF NOT EXISTS ${quoteIdent(
             `er__${connectorEntityId}__source_id_unique`
-          )} ON ${tableName} ("source_id")`
+          )} ON ${tableName} ("source_id") WHERE "deleted" IS NULL`
         )
       );
     });

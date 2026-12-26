@@ -13,6 +13,7 @@ import postgres from "postgres";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { BulkTransformService } from "../../../services/bulk-transform.service.js";
+import { RecordBatchWriteService } from "../../../services/record-batch-write.service.js";
 import { wideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import {
@@ -270,19 +271,22 @@ describe("bulk transform writes report filled and added (#1422)", () => {
 
   it("counts a key whose only record is deleted as added", async () => {
     const t = await seed();
-    await db
-      .update(entityRecords)
-      .set({ deleted: Date.now(), deletedBy: "SYSTEM_TEST" } as never)
+    // #1442: delete as the product does. The wide row stays, marked deleted
+    // (#450); a hard delete here hid the 23505 the real path raised.
+    const [row3] = await db
+      .select({ id: entityRecords.id })
+      .from(entityRecords)
       .where(
         and(
           eq(entityRecords.connectorEntityId, t.entityId),
           eq(entityRecords.sourceId, "row-3")
         )
       );
-    // A record delete also removes its wide row, as the delete path does.
-    await db.execute(
-      sql.raw(`DELETE FROM "${t.table}" WHERE "source_id" = 'row-3'`)
-    );
+    await RecordBatchWriteService.deleteMany(db as unknown as DbClient, {
+      connectorEntityId: t.entityId,
+      recordIds: [row3!.id],
+      userId: t.userId,
+    });
     await t.upsert([{ sourceKey: "row-3", value: { [t.noi]: 3 } }]);
     expect(await t.counts()).toEqual(
       new Map([[t.entityId, { filled: 0, added: 1 }]])
