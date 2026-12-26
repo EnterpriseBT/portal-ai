@@ -66,11 +66,15 @@ jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
             r.entity_record_id > opts.afterEntityRecordId
         )
         .slice(0, opts.batchSize),
-    // Processor expects `{ rowsUpserted, droppedKeys }` since the
+    // Processor expects `{ recordsAdded, recordsFilled, droppedKeys }` since the
     // upsert-result refactor that added targetColumn-aware drops.
     upsertSuccesses: async (opts: {
       successes: Array<{ sourceKey: string }>;
-    }) => ({ rowsUpserted: opts.successes.length, droppedKeys: [] }),
+    }) => ({
+      recordsAdded: opts.successes.length,
+      recordsFilled: 0,
+      droppedKeys: [],
+    }),
     explainExpression: async () => undefined,
     runBatch: async () => ({ rowsCommitted: 0, rows: [] }),
   },

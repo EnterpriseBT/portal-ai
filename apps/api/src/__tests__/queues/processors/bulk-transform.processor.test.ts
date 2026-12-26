@@ -22,7 +22,7 @@ const mockFetchSourceBatch = jest
   >()
   .mockResolvedValue([]);
 // Slice 4 (#99) replaced the legacy upsert-result-as-number shape with
-// `{ rowsUpserted, droppedKeys }`. Default mock returns a clean batch.
+// `{ recordsAdded, recordsFilled, droppedKeys }`. Default mock returns a clean batch.
 interface UpsertSuccessesArgs {
   targetConnectorEntityId: string;
   organizationId: string;
@@ -32,11 +32,13 @@ interface UpsertSuccessesArgs {
 }
 const mockUpsertSuccesses = jest
   .fn<
-    (
-      args: UpsertSuccessesArgs
-    ) => Promise<{ rowsUpserted: number; droppedKeys: string[] }>
+    (args: UpsertSuccessesArgs) => Promise<{
+      recordsAdded: number;
+      recordsFilled: number;
+      droppedKeys: string[];
+    }>
   >()
-  .mockResolvedValue({ rowsUpserted: 0, droppedKeys: [] });
+  .mockResolvedValue({ recordsAdded: 0, recordsFilled: 0, droppedKeys: [] });
 
 // #1418: the in-place writer a write to the source entity goes through.
 interface UpdateInPlaceArgs {
@@ -539,7 +541,8 @@ describe("bulkTransformProcessor — tool path multi-write (Phase 4 / #99 slice 
       // Mirror "successes.length rows committed" — the simplest
       // contract that matches the live SQL.
       .mockImplementation(async (opts) => ({
-        rowsUpserted: opts.successes.length,
+        recordsAdded: opts.successes.length,
+        recordsFilled: 0,
         droppedKeys: [],
       }));
     // ToolService.lookupBulkDispatchable returns an executor that
@@ -697,7 +700,11 @@ describe("bulkTransformProcessor — tool path multi-write (Phase 4 / #99 slice 
       if (opts.targetConnectorEntityId === TARGET_B) {
         throw new Error("target B exploded");
       }
-      return { rowsUpserted: opts.successes.length, droppedKeys: [] };
+      return {
+        recordsAdded: opts.successes.length,
+        recordsFilled: 0,
+        droppedKeys: [],
+      };
     });
 
     const job = makeToolJob([
@@ -910,9 +917,11 @@ describe("bulkTransformProcessor reports recordsSucceeded (#410)", () => {
     // mocks per describe. Without this an SQL-path job here inherits that
     // suite's fan-out behavior and reports failures it never had.
     mockFetchSourceBatch.mockReset().mockResolvedValue([]);
-    mockUpsertSuccesses
-      .mockReset()
-      .mockResolvedValue({ rowsUpserted: 0, droppedKeys: [] });
+    mockUpsertSuccesses.mockReset().mockResolvedValue({
+      recordsAdded: 0,
+      recordsFilled: 0,
+      droppedKeys: [],
+    });
   });
 
   it("reports committed rows as successes", async () => {
@@ -992,7 +1001,8 @@ describe("bulkTransformProcessor — writes onto the source entity (#1418)", () 
       .mockResolvedValue({ rowsCommitted: 0, rows: [] });
     mockUpdateInPlace.mockClear();
     mockUpsertSuccesses.mockReset().mockImplementation(async (o) => ({
-      rowsUpserted: o.successes.length,
+      recordsAdded: o.successes.length,
+      recordsFilled: 0,
       droppedKeys: [],
     }));
     mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
@@ -1393,7 +1403,8 @@ describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
     mockUpsertSuccesses
       .mockRejectedValueOnce(new Error("22P02 bad value"))
       .mockImplementation(async (opts) => ({
-        rowsUpserted: opts.successes.length,
+        recordsAdded: opts.successes.length,
+        recordsFilled: 0,
         droppedKeys: [],
       }));
 
@@ -1448,7 +1459,11 @@ describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
       if (opts.targetConnectorEntityId === "ce-target-2") {
         throw new Error("22P02 bad value");
       }
-      return { rowsUpserted: opts.successes.length, droppedKeys: [] };
+      return {
+        recordsAdded: opts.successes.length,
+        recordsFilled: 0,
+        droppedKeys: [],
+      };
     });
     const job = makeJob({
       targetConnectorEntityIds: ["ce-target", "ce-target-2"],
@@ -1534,7 +1549,8 @@ describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
     mockUpsertSuccesses
       .mockRejectedValueOnce(new Error("22P02 bad value"))
       .mockImplementation(async (opts) => ({
-        rowsUpserted: opts.successes.length,
+        recordsAdded: opts.successes.length,
+        recordsFilled: 0,
         droppedKeys: [],
       }));
 

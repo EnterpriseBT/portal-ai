@@ -13,13 +13,14 @@
  * flow without standing up a real database.
  */
 
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { UnrecoverableError } from "bullmq";
 
 import { BULK_TRANSFORM_COMPUTE_TIMEOUT_MS } from "@portalai/core/constants";
 
 import { db, openDedicatedConnection } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
+import { connectorEntities } from "../db/schema/index.js";
 import {
   readValueExpr,
   wideTableStatementCache,
@@ -192,8 +193,11 @@ export interface UpsertSuccessesOptions {
 }
 
 export interface UpsertSuccessesResult {
-  /** Number of rows actually upserted into the target wide table. */
-  rowsUpserted: number;
+  /** #1422: target records this statement inserted, because no live record
+   *  held the key. Counted per key after dedupe. */
+  recordsAdded: number;
+  /** #1422: existing target records this statement updated. */
+  recordsFilled: number;
   /** Tool-output keys that didn't exist on the target's wide table and
    *  were dropped (#85 Phase 4 — defense-in-depth until #98 lands the
    *  proper pre-flight). Empty array on a clean batch. */
@@ -739,7 +743,7 @@ export class BulkTransformService {
     opts: UpsertSuccessesOptions
   ): Promise<UpsertSuccessesResult> {
     if (opts.successes.length === 0) {
-      return { rowsUpserted: 0, droppedKeys: [] };
+      return { recordsAdded: 0, recordsFilled: 0, droppedKeys: [] };
     }
     const targetTable = quoteIdent(
       wideTableRepo.tableName(opts.targetConnectorEntityId)
@@ -789,7 +793,7 @@ export class BulkTransformService {
     // nothing to write. The job still reports success at the dispatch
     // layer; the droppedKeys field surfaces the discrepancy.
     if (cols.length === 0) {
-      return { rowsUpserted: 0, droppedKeys };
+      return { recordsAdded: 0, recordsFilled: 0, droppedKeys };
     }
 
     // Wide-table `entity_record_id` is a FK to `entity_records.id`,
@@ -877,16 +881,55 @@ export class BulkTransformService {
       `    "synced_at" = EXCLUDED."synced_at", ` +
       `    "updated" = EXCLUDED."created", ` +
       `    "updated_by" = EXCLUDED."created_by" ` +
-      `  RETURNING "id", "source_id"` +
+      // #1422: `xmax` is 0 only on a row version this statement inserted;
+      // an updated row carries this transaction's id. Keys are deduped
+      // above, so no key both inserts and updates.
+      `  RETURNING "id", "source_id", ("xmax" = 0) AS "inserted"` +
+      `), ` +
+      // A data-modifying CTE runs whether or not the outer query reads it.
+      `wide_rows AS (` +
+      `  INSERT INTO ${targetTable} (${wideColList}) ` +
+      `  SELECT ${wideValueList} ` +
+      `  FROM upserted_records ur ` +
+      `  JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ` +
+      `  ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause} ` +
+      `  RETURNING "entity_record_id"` +
       `) ` +
-      `INSERT INTO ${targetTable} (${wideColList}) ` +
-      `SELECT ${wideValueList} ` +
-      `FROM upserted_records ur ` +
-      `JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ` +
-      `ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause}`;
+      `SELECT count(*) FILTER (WHERE "inserted")::int AS "added", ` +
+      `count(*) FILTER (WHERE NOT "inserted")::int AS "filled" ` +
+      `FROM upserted_records`;
 
-    await db.execute(sql.raw(sqlText));
-    return { rowsUpserted: successes.length, droppedKeys };
+    const [counts] = (await db.execute(sql.raw(sqlText))) as unknown as Array<{
+      added: number;
+      filled: number;
+    }>;
+    return {
+      recordsAdded: Number(counts?.added ?? 0),
+      recordsFilled: Number(counts?.filled ?? 0),
+      droppedKeys,
+    };
+  }
+
+  /**
+   * #1422: the labels of a job's target entities, read in its organization.
+   * A deleted entity still names what was written to it; an id with no row
+   * in the organization is left out, and the caller falls back to the id.
+   */
+  static async targetLabels(
+    organizationId: string,
+    ids: string[]
+  ): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await db
+      .select({ id: connectorEntities.id, label: connectorEntities.label })
+      .from(connectorEntities)
+      .where(
+        and(
+          inArray(connectorEntities.id, ids),
+          eq(connectorEntities.organizationId, organizationId)
+        )
+      );
+    return new Map(rows.map((r) => [r.id, r.label]));
   }
 
   /**
