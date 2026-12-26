@@ -5,6 +5,7 @@ const { render, screen, fireEvent, expectNoAxeViolations } =
 const {
   BulkJobProgressBlockUI,
   bulkJobProgressReducer,
+  progressActionFromJobEvent,
   terminalActionFromJobEvent,
   jobEventEndsStream,
 } = await import("../components/BulkJobProgressBlock.component");
@@ -282,6 +283,83 @@ describe("BulkJobProgressBlockUI", () => {
       });
       expect(next.phase).toBeNull();
     });
+  });
+});
+
+// #1444: the block subscribes after the turn ends, so batches written before
+// then reach it only as the count stored on the job.
+describe("a count stored on the job (#1444)", () => {
+  it("reads progressDetail.processed and total from a snapshot or update", () => {
+    expect(
+      progressActionFromJobEvent({
+        status: "active",
+        progressDetail: { processed: 400, total: 1500 },
+      })
+    ).toEqual({ kind: "progress", recordsProcessed: 400, totalRecords: 1500 });
+  });
+
+  it("reads nothing from an event without a processed count", () => {
+    expect(progressActionFromJobEvent({ status: "active" })).toBeNull();
+    expect(
+      progressActionFromJobEvent({
+        status: "active",
+        progressDetail: { phase: "computing", total: 10 },
+      })
+    ).toBeNull();
+  });
+
+  it("seeds the count from the stored progress", () => {
+    const next = bulkJobProgressReducer(makeState({ totalRecords: 1500 }), {
+      kind: "progress",
+      recordsProcessed: 400,
+      totalRecords: 1500,
+    });
+    expect(next.recordsProcessed).toBe(400);
+    expect(next.totalRecords).toBe(1500);
+  });
+
+  it("never lowers a count it already shows", () => {
+    const state = makeState({ recordsProcessed: 450, totalRecords: 1500 });
+    expect(
+      bulkJobProgressReducer(state, {
+        kind: "progress",
+        recordsProcessed: 400,
+      }).recordsProcessed
+    ).toBe(450);
+    expect(
+      bulkJobProgressReducer(state, {
+        kind: "batch",
+        recordsProcessed: 400,
+        totalRecords: 1500,
+        batchDurationMs: 10,
+      }).recordsProcessed
+    ).toBe(450);
+  });
+
+  it("keeps advancing on the batches after it", () => {
+    const seeded = bulkJobProgressReducer(makeState(), {
+      kind: "progress",
+      recordsProcessed: 400,
+      totalRecords: 1500,
+    });
+    const next = bulkJobProgressReducer(seeded, {
+      kind: "batch",
+      recordsProcessed: 450,
+      totalRecords: 1500,
+      batchDurationMs: 10,
+    });
+    expect(next.recordsProcessed).toBe(450);
+  });
+
+  it("shows the seeded count in the block", () => {
+    render(
+      <BulkJobProgressBlockUI
+        state={makeState({ recordsProcessed: 400, totalRecords: 1500 })}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(screen.getByText("400 / 1,500 records")).toBeInTheDocument();
   });
 });
 

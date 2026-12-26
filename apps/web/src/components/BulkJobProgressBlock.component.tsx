@@ -82,7 +82,10 @@ type Action =
   | { kind: "cancel-requested" }
   /** #1417: the job's reported phase, from an `update` event or the
    *  snapshot's `progressDetail`. */
-  | { kind: "phase"; phase: "computing" | "writing"; totalRecords?: number };
+  | { kind: "phase"; phase: "computing" | "writing"; totalRecords?: number }
+  /** #1444: the count stored on the job, from the snapshot or an `update`.
+   *  Batches written before the block subscribed reach it only this way. */
+  | { kind: "progress"; recordsProcessed: number; totalRecords?: number };
 
 export type BulkJobProgressAction = Action;
 
@@ -97,11 +100,25 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
         phase: action.phase,
         totalRecords: action.totalRecords ?? state.totalRecords,
       };
+    case "progress":
+      // A stored count can trail the batch events (it's read on connect),
+      // so it never lowers what the block shows.
+      return {
+        ...state,
+        recordsProcessed: Math.max(
+          state.recordsProcessed,
+          action.recordsProcessed
+        ),
+        totalRecords: action.totalRecords ?? state.totalRecords,
+      };
     case "batch":
       return {
         ...state,
         phase: state.phase === null ? null : "writing",
-        recordsProcessed: action.recordsProcessed,
+        recordsProcessed: Math.max(
+          state.recordsProcessed,
+          action.recordsProcessed
+        ),
         totalRecords: action.totalRecords,
         failureCount: action.failureCount ?? state.failureCount,
         batchDurationMsAvg:
@@ -135,6 +152,12 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
 /** A job event's payload: the recovery `snapshot`, or an `update`. */
 export interface BulkJobEventPayload {
   status: string;
+  /** The progress stored on the job (#1417 phase, #1444 count). */
+  progressDetail?: {
+    processed?: number;
+    total?: number | null;
+    phase?: string;
+  } | null;
   /** #1422: a cancelled transform's result is still to come. */
   resultPending?: boolean;
   result?: {
@@ -160,6 +183,23 @@ export function jobEventEndsStream(payload: BulkJobEventPayload): boolean {
  * snapshot of a finished job and the live terminal `update` (#1422) both
  * carry the job's result, so the counts land without a reload.
  */
+/**
+ * The count stored on the job, from a snapshot or an `update` event (#1444),
+ * or null when the event carries none.
+ */
+export function progressActionFromJobEvent(
+  payload: BulkJobEventPayload
+): BulkJobProgressAction | null {
+  const processed = payload.progressDetail?.processed;
+  if (typeof processed !== "number") return null;
+  const total = payload.progressDetail?.total;
+  return {
+    kind: "progress",
+    recordsProcessed: processed,
+    ...(typeof total === "number" ? { totalRecords: total } : {}),
+  };
+}
+
 export function terminalActionFromJobEvent(
   payload: BulkJobEventPayload
 ): Action | null {
@@ -405,9 +445,9 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
       // `update` events: computing first, then writing.
       es.addEventListener("update", (event) => {
         try {
-          const payload = JSON.parse((event as MessageEvent).data) as {
-            progressDetail?: { phase?: string; total?: number | null } | null;
-          } & BulkJobEventPayload;
+          const payload = JSON.parse(
+            (event as MessageEvent).data
+          ) as BulkJobEventPayload;
           const phase = payload.progressDetail?.phase;
           if (phase === "computing" || phase === "writing") {
             dispatch({
@@ -417,6 +457,8 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
             });
           }
           // #1422: the live terminal update carries the job's result.
+          const progress = progressActionFromJobEvent(payload);
+          if (progress) dispatch(progress);
           const terminal = terminalActionFromJobEvent(payload);
           if (terminal) dispatch(terminal);
           if (jobEventEndsStream(payload)) es.close();
@@ -446,12 +488,9 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
       // "Completed — 0 / N records".
       es.addEventListener("snapshot", (event) => {
         try {
-          const payload = JSON.parse((event as MessageEvent).data) as {
-            progressDetail?: {
-              phase?: string;
-              total?: number | null;
-            } | null;
-          } & BulkJobEventPayload;
+          const payload = JSON.parse(
+            (event as MessageEvent).data
+          ) as BulkJobEventPayload;
           const phase = payload.progressDetail?.phase;
           if (phase === "computing" || phase === "writing") {
             dispatch({
@@ -460,6 +499,8 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
               totalRecords: payload.progressDetail?.total ?? undefined,
             });
           }
+          const progress = progressActionFromJobEvent(payload);
+          if (progress) dispatch(progress);
           const terminal = terminalActionFromJobEvent(payload);
           if (terminal) dispatch(terminal);
           if (jobEventEndsStream(payload)) es.close();
