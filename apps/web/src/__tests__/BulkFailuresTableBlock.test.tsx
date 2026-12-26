@@ -58,4 +58,64 @@ describe("BulkFailuresTableBlockUI", () => {
     );
     await expectNoAxeViolations(container);
   });
+
+  // #1421: the retry renders from its gate.
+  it("renders Retry failed only from its gate", () => {
+    const onRetry = jest.fn();
+    const { rerender } = render(
+      <BulkFailuresTableBlockUI content={content} onRetryFailedOnly={onRetry} />
+    );
+    const retry = screen.getByRole("button", { name: "Retry failed only" });
+    expect(retry).not.toHaveAttribute("aria-disabled");
+
+    rerender(
+      <BulkFailuresTableBlockUI
+        content={content}
+        onRetryFailedOnly={onRetry}
+        retryGate={{ kind: "disable", reason: "Retrying…" }}
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: "Retry failed only" })
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Retry failed only" })
+    ).toHaveAccessibleDescription("Retrying…");
+
+    rerender(
+      <BulkFailuresTableBlockUI
+        content={content}
+        onRetryFailedOnly={onRetry}
+        retryGate={{ kind: "hide" }}
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry failed only" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends every failed key on Retry", async () => {
+    const onRetry = jest.fn();
+    render(
+      <BulkFailuresTableBlockUI content={content} onRetryFailedOnly={onRetry} />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry failed only" })
+    );
+    expect(onRetry).toHaveBeenCalledWith(["row-7"]);
+  });
+
+  it("has no axe violations with the retry disabled", async () => {
+    const { container } = render(
+      <BulkFailuresTableBlockUI
+        content={content}
+        onRetryFailedOnly={jest.fn()}
+        retryGate={{
+          kind: "disable",
+          reason: "Wait for the current answer to finish.",
+        }}
+      />
+    );
+    await expectNoAxeViolations(container);
+  });
 });

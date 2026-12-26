@@ -61,7 +61,9 @@ export interface PortalStreamTurn {
 }
 
 export interface PortalStreamActions {
-  send: (portalId: string) => Promise<void>;
+  /** Opens the turn's stream. Resolves false when it couldn't be opened,
+   *  having said so through `streamError` (#1421 code review). */
+  send: (portalId: string) => Promise<boolean>;
   /**
    * #1244: ask the server to stop the turn, keeping the stream open so the
    * partial answer it saves arrives in order. Resolves once the turn has
@@ -290,7 +292,10 @@ export const usePortalStream = (
           `/api/sse/portals/${encodeURIComponent(portalId)}/stream`
         );
       } catch {
-        return;
+        // #1421 code review: the message is stored but no answer will come,
+        // so say so instead of leaving the feed silent.
+        setStreamError("Couldn't start the answer. Please try again.");
+        return false;
       }
 
       streamingBlocksRef.current = [];
@@ -454,6 +459,7 @@ export const usePortalStream = (
         settle();
         setStreamError("Connection to the server was lost. Please try again.");
       };
+      return true;
     },
     [createSSEConnection, clearLocalMessages, endTurn, settle]
   );
