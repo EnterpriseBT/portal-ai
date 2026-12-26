@@ -571,6 +571,22 @@ export const BulkTransformResultSchema = z.object({
   /** Aggregate count of records that experienced at least one dropped
    *  write across any target. */
   droppedRecords: z.number().int().nonnegative().optional(),
+  /** #1422: per target, how its records were matched and how many were
+   *  filled or added. Absent when no target was written. */
+  writesByTarget: z
+    .array(
+      z.object({
+        targetConnectorEntityId: z.string(),
+        /** The entity's label when the job ended. */
+        targetLabel: z.string(),
+        /** "record": the source entity, filled by record id. "key": another
+         *  entity, matched by `source_id` against `keyField`. */
+        matchedBy: z.enum(["record", "key"]),
+        recordsFilled: z.number().int().nonnegative(),
+        recordsAdded: z.number().int().nonnegative(),
+      })
+    )
+    .optional(),
   /** #1418: source records whose write was skipped because the record was
    *  deleted after the page read. Absent when none. */
   recordsSkipped: z.number().int().positive().optional(),
@@ -588,6 +604,10 @@ export const BulkTransformResultSchema = z.object({
    *  the true total. (Declared by `BatchOutcomeFieldsSchema` above.) */
 });
 export type BulkTransformResult = z.infer<typeof BulkTransformResultSchema>;
+/** #1422: one target's filled and added counts. */
+export type BulkTransformTargetWrites = NonNullable<
+  BulkTransformResult["writesByTarget"]
+>[number];
 
 /**
  * Bulk-column geocode job (#315) — geocode every address in one entity column,

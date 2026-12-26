@@ -139,8 +139,8 @@ const InputSchema = z.object({
     .optional()
     .describe(
       "Only for writes to another entity: the source wide-column matched " +
-        "against that entity's `source_id` (a record with no match is " +
-        "inserted), e.g. `c_parcel_id`. Leave it out when every write " +
+        "against that entity's `source_id` (a key no record holds adds a " +
+        "record), e.g. `c_parcel_id`. Leave it out when every write " +
         "targets the source entity: those fill the source records themselves."
     ),
   batchSize: z
@@ -186,10 +186,13 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
   name = "Transform Entity Records";
   description =
     "Run a per-record transform across a source entity and upsert the results into one or more target entities. " +
-    "A write to the source entity fills its own records (no `keyField`); a write to another entity needs `keyField`. " +
+    "A write to the source entity fills its own records (no `keyField`). " +
+    "A write to another entity needs `keyField`: it fills the record whose `source_id` equals the key, and adds a record for each key no record holds. " +
+    "A file import keyed by row position has `source_id`s like `row-2`, which no value from your data matches, so check a few of the target's `source_id`s before writing to it by key. " +
     "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
     "It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. " +
-    "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`) " +
+    "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; " +
+    "a window such as `SUM(x) OVER (ORDER BY d)` is computed over every source record the filter selects, and an aggregate needs `OVER`) " +
     "and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in " +
     '`valueFrom: { kind: "sql_alias", alias }`. ' +
     "**Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is " +

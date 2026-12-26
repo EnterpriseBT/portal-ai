@@ -64,12 +64,9 @@ interface UpsertSuccessesArgs {
 // Test-controlled hooks the mocked BulkTransformService dispatches
 // into. Reset in beforeEach; overridden per test for 5.3.
 const upsertCalls: UpsertSuccessesArgs[] = [];
-let upsertImpl: (
-  opts: UpsertSuccessesArgs
-) => Promise<{ rowsUpserted: number; droppedKeys: string[] }> = async (
-  opts
-) => ({
-  rowsUpserted: opts.successes.length,
+let upsertImpl: (opts: UpsertSuccessesArgs) => Promise<{
+  droppedKeys: string[];
+}> = async (_opts) => ({
   droppedKeys: [],
 });
 
@@ -180,8 +177,7 @@ describe("Multi-write smoke — bulk_transform fan-out (#99 slice 5)", () => {
 
     // Reset per-test test hooks.
     upsertCalls.length = 0;
-    upsertImpl = async (opts) => ({
-      rowsUpserted: opts.successes.length,
+    upsertImpl = async (_opts) => ({
       droppedKeys: [],
     });
   });
@@ -432,7 +428,9 @@ describe("Multi-write smoke — bulk_transform fan-out (#99 slice 5)", () => {
       if (opts.targetConnectorEntityId === TARGET_B) {
         throw new Error("target B exploded");
       }
-      return { rowsUpserted: opts.successes.length, droppedKeys: [] };
+      return {
+        droppedKeys: [],
+      };
     };
 
     const { result } = await runJobToTerminal([

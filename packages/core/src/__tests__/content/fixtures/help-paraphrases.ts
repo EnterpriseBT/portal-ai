@@ -19,6 +19,17 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect:
       "troubleshooting:a-transform-added-new-records-instead-of-filling-a-column-on-my-records",
   },
+  // #1422: a keyed write to another entity added records it didn't match.
+  {
+    query: "transform added records to another entity instead of matching",
+    expect:
+      "troubleshooting:a-transform-to-another-entity-added-records-instead-of-filling-the-ones-it-has",
+  },
+  {
+    query: "key matched no records",
+    expect:
+      "troubleshooting:a-transform-to-another-entity-added-records-instead-of-filling-the-ones-it-has",
+  },
   // #1370: the SQL function library, by what a function is for.
   { query: "debt service coverage", expect: "function:dscr" },
   { query: "cap rate", expect: "function:cap-rate" },

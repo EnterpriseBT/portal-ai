@@ -987,6 +987,22 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "filled column on new rows",
     ],
   },
+  // #1422: a write to another entity matches its records by id and adds a
+  // record for each key none holds.
+  {
+    symptom:
+      "A transform to another entity added records instead of filling the ones it has",
+    cause:
+      "A transform that writes to another entity finds each record by its id, and a key that matches no record's id adds a new record. A file import that uses position-based ids gives its records ids like row-2, which no value in your data matches, so every key adds a record. The transform's report says, for each entity, how many records it filled and how many it added.",
+    fix: "Delete the added records: they have only the transform's columns set, so filter the records list to them and delete them in one bulk action. To fill records by a column's value, re-import the entity with that column as its Identity field, then run the transform again. Deleting records needs permission to edit the entity.",
+    related: [{ surface: "glossary", title: "Bulk Action" }],
+    aliases: [
+      "transform added records to another entity",
+      "key matched no records",
+      "records added instead of matched",
+      "position-based ids",
+    ],
+  },
   // #1370: Postgres's run-time refusals of a query's own values.
   {
     symptom:

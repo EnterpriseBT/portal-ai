@@ -78,6 +78,18 @@ jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
   JOBS_QUEUE_NAME: "jobs",
 }));
 
+// #1422: the bulk transform terminal hook imports this when it runs.
+const mockNotifyJobTerminal = jest.fn<
+  (
+    portalId: string,
+    jobId: string,
+    terminal: Record<string, unknown>
+  ) => Promise<void>
+>(async () => {});
+jest.unstable_mockModule("../../services/portal.service.js", () => ({
+  PortalService: { notifyJobTerminal: mockNotifyJobTerminal },
+}));
+
 const { createJobsWorker } = await import("../../queues/jobs.worker.js");
 const { UnrecoverableError } = await import("bullmq");
 
@@ -327,5 +339,42 @@ describe("jobs worker keeps a bulk transform's cancel (#1417)", () => {
       expect.objectContaining({ error: expect.any(String) })
     );
     expect(terminalCall()).toBeUndefined();
+  });
+});
+
+describe("jobs worker reports a bulk transform's per-target counts (#1422)", () => {
+  beforeEach(() => {
+    captured = undefined;
+    mockNotifyJobTerminal.mockClear();
+  });
+
+  it("passes writesByTarget to the portal's job report", async () => {
+    const writesByTarget = [
+      {
+        targetConnectorEntityId: "ce-summary",
+        targetLabel: "loan_summary",
+        matchedBy: "key",
+        recordsFilled: 2,
+        recordsAdded: 1,
+      },
+    ];
+    createJobsWorker({
+      bulk_transform: async () => ({
+        recordsProcessed: 3,
+        recordsFailed: 0,
+        recordsSucceeded: 3,
+        durationMs: 1,
+        writesByTarget,
+      }),
+    } as never);
+    await captured!({
+      data: { jobId: "job-1", type: "bulk_transform", portalId: "portal-1" },
+    } as unknown as BullJob);
+
+    expect(mockNotifyJobTerminal).toHaveBeenCalledWith(
+      "portal-1",
+      "job-1",
+      expect.objectContaining({ status: "completed", writesByTarget })
+    );
   });
 });

@@ -473,3 +473,184 @@ describe("Jobs SSE — a job that finishes while the stream opens (#886)", () =>
     expect(all[all.length - 1].data.status).toBe("completed");
   });
 });
+
+/**
+ * #1422: a cancel marks a transform `cancelled` at once, with no result, and
+ * the job writes what it did when it stops. The stream holds for that result
+ * (`resultPending`) instead of closing on the cancel, so the open page gets
+ * the counts.
+ */
+describe("Jobs SSE — a transform cancelled while it ran (#1422)", () => {
+  let connection!: ReturnType<typeof postgres>;
+  let db!: DbClient;
+  const result = {
+    recordsProcessed: 8,
+    recordsSucceeded: 8,
+    recordsFailed: 0,
+    durationMs: 10,
+    writesByTarget: [],
+  };
+
+  beforeEach(async () => {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL not set");
+    }
+    connection = postgres(process.env.DATABASE_URL, { max: 1 });
+    db = drizzle(connection, { schema });
+    await teardownOrg(db as ReturnType<typeof drizzle>);
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    const { jobStreamTiming } =
+      await import("../../../routes/job-events.router.js");
+    jobStreamTiming.cancelledResultWaitMs = 60_000;
+    await connection.end();
+  });
+
+  const events = (body: string) =>
+    body
+      .split("\n\n")
+      .filter((chunk) => chunk.includes("data: "))
+      .map((chunk) => {
+        const name = chunk
+          .split("\n")
+          .find((l) => l.startsWith("event: "))
+          ?.slice("event: ".length);
+        const data = chunk
+          .split("\n")
+          .find((l) => l.startsWith("data: "))!
+          .slice("data: ".length);
+        return { name, data: JSON.parse(data) as Record<string, unknown> };
+      });
+
+  async function insert(overrides: Partial<Record<string, unknown>>) {
+    const { organizationId } = await seedUserAndOrg(
+      db as ReturnType<typeof drizzle>,
+      AUTH0_ID
+    );
+    const row = createJob(organizationId, {
+      type: "bulk_transform",
+      ...overrides,
+    });
+    await (db as ReturnType<typeof drizzle>)
+      .insert(jobs)
+      .values([row] as never);
+    return row;
+  }
+
+  const open = (id: string) =>
+    request(app)
+      .get(`/api/sse/jobs/${id}/events?token=test-token`)
+      .timeout(8000);
+
+  /** Store the result as the stopping job does, once the stream is open. */
+  async function writeResultSoon(id: string, afterMs = 300) {
+    const { JobEventsService } =
+      await import("../../../services/job-events.service.js");
+    await new Promise((r) => setTimeout(r, afterMs));
+    await JobEventsService.transitionUnlessCancelled(id, "completed", {
+      progress: 100,
+      result,
+    });
+  }
+
+  it("holds a cancelled snapshot open until the job's result arrives", async () => {
+    const row = await insert({ status: "cancelled", startedAt: now });
+
+    const [res] = await Promise.all([open(row.id), writeResultSoon(row.id)]);
+
+    const all = events(res.text);
+    expect(all[0].name).toBe("snapshot");
+    expect(all[0].data).toMatchObject({
+      status: "cancelled",
+      result: null,
+      resultPending: true,
+    });
+    const last = all[all.length - 1];
+    expect(last.name).toBe("update");
+    expect(last.data).toMatchObject({ status: "cancelled", result });
+    expect(last.data).not.toHaveProperty("resultPending");
+  });
+
+  it("holds a live cancel open until the job's result arrives", async () => {
+    const { JobsService } = await import("../../../services/jobs.service.js");
+    const { JobEventsService } =
+      await import("../../../services/job-events.service.js");
+    const row = await insert({ status: "active", startedAt: now });
+
+    // Cancel while the snapshot is read, as the cancel route does.
+    const original = JobsService.findById.bind(JobsService);
+    let reads = 0;
+    jest
+      .spyOn(JobsService, "findById")
+      .mockImplementation(async (...args: Parameters<typeof original>) => {
+        reads += 1;
+        const read = await original(...args);
+        if (reads === 2) await JobEventsService.transition(row.id, "cancelled");
+        return read;
+      });
+
+    const [res] = await Promise.all([open(row.id), writeResultSoon(row.id)]);
+
+    const all = events(res.text);
+    expect(all[0].data).toMatchObject({ status: "active" });
+    const pending = all.find((e) => e.data.resultPending === true);
+    expect(pending?.data).toMatchObject({ status: "cancelled", result: null });
+    const last = all[all.length - 1];
+    expect(last.data).toMatchObject({ status: "cancelled", result });
+    expect(last.data).not.toHaveProperty("resultPending");
+  });
+
+  it("closes at once on a cancelled transform that never started", async () => {
+    const row = await insert({ status: "cancelled", startedAt: null });
+
+    const res = await open(row.id);
+
+    const all = events(res.text);
+    expect(all).toHaveLength(1);
+    expect(all[0].data).toMatchObject({ status: "cancelled", result: null });
+    expect(all[0].data).not.toHaveProperty("resultPending");
+  });
+
+  it("closes at once when the cancelled transform's result is stored", async () => {
+    const row = await insert({ status: "cancelled", startedAt: now, result });
+
+    const res = await open(row.id);
+
+    const all = events(res.text);
+    expect(all).toHaveLength(1);
+    expect(all[0].data).toMatchObject({ status: "cancelled", result });
+    expect(all[0].data).not.toHaveProperty("resultPending");
+  });
+
+  it("doesn't hold other job types", async () => {
+    const row = await insert({
+      type: "system_check",
+      status: "cancelled",
+      startedAt: now,
+    });
+
+    const res = await open(row.id);
+
+    const all = events(res.text);
+    expect(all).toHaveLength(1);
+    expect(all[0].data).not.toHaveProperty("resultPending");
+  });
+
+  it("ends the hold after its wait with a final cancelled update", async () => {
+    const { jobStreamTiming } =
+      await import("../../../routes/job-events.router.js");
+    jobStreamTiming.cancelledResultWaitMs = 200;
+    const row = await insert({ status: "cancelled", startedAt: now });
+
+    const res = await open(row.id);
+
+    const all = events(res.text);
+    expect(all[0].data).toMatchObject({ resultPending: true });
+    const last = all[all.length - 1];
+    expect(last.name).toBe("update");
+    expect(last.data).toMatchObject({ status: "cancelled", result: null });
+    expect(last.data).not.toHaveProperty("resultPending");
+  });
+});

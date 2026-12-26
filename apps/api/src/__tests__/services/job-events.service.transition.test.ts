@@ -231,7 +231,9 @@ describe("JobEventsService.transitionUnlessCancelled (#1417)", () => {
   });
 
   it("keeps a cancel, but stores the result on the cancelled row", async () => {
-    mockUpdateWhere.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    mockUpdateWhere
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "job-1", progress: 15 }]);
     await expect(
       JobEventsService.transitionUnlessCancelled("job-1", "completed", {
         result,
@@ -242,7 +244,48 @@ describe("JobEventsService.transitionUnlessCancelled (#1417)", () => {
       result,
       updated: NOW,
     });
+  });
+
+  // #1422: the cancel's own event carried no result, so an open stream
+  // learns the counts only from this one.
+  it("publishes the stored result as a cancelled update", async () => {
+    mockUpdateWhere
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "job-1", progress: 15 }]);
+    await JobEventsService.transitionUnlessCancelled("job-1", "completed", {
+      result,
+    });
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockPublish.mock.calls[0][0]).toBe("job:events:job-1");
+    expect(eventFor()).toEqual({
+      jobId: "job-1",
+      status: "cancelled",
+      progress: 15,
+      error: null,
+      result,
+      timestamp: NOW,
+    });
+  });
+
+  it("publishes nothing when the row wasn't cancelled after all", async () => {
+    // The guard refused, but the row is no longer cancelled (nothing stored).
+    mockUpdateWhere.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await JobEventsService.transitionUnlessCancelled("job-1", "completed", {
+      result,
+    });
     expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("still returns false when that publish throws: the row holds the result", async () => {
+    mockUpdateWhere
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "job-1", progress: 15 }]);
+    mockPublish.mockRejectedValueOnce(new Error("redis down"));
+    await expect(
+      JobEventsService.transitionUnlessCancelled("job-1", "completed", {
+        result,
+      })
+    ).resolves.toBe(false);
   });
 
   it("writes nothing more when there's no result to keep", async () => {

@@ -5,7 +5,8 @@
  *   1. `GET /api/portals/:id/running-jobs` — initial state on mount.
  *   2. `/api/sse/portals/:id/events` — Pub/Sub events flip the lock
  *      in real time. On `bulk_job_terminal`, the query is invalidated
- *      so the input unlocks without polling. On `access-revoked` (#845)
+ *      so the input unlocks without polling, and the portal refetches so
+ *      the job's report message shows (#1422). On `access-revoked` (#845)
  *      the stream is closed for good.
  *
  * Returns `{ locked, reason }`. When `locked` is true, the chat input
@@ -59,6 +60,13 @@ export function usePortalChatLock(portalId: string): PortalChatLockState {
           ) {
             queryClient.invalidateQueries({
               queryKey: queryKeys.portals.runningJobs(portalId),
+            });
+          }
+          // #1422: the job posts its report as a message when it ends, often
+          // after the turn that started it, so refresh the portal for it.
+          if (payload.type === "bulk_job_terminal") {
+            queryClient.invalidateQueries({
+              queryKey: [...queryKeys.portals.root, "get", portalId],
             });
           }
         } catch {

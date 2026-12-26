@@ -487,6 +487,10 @@
           "resize": "none",
           "outline": "none",
           "background": "transparent"
+        },
+        "[data-long-text]": {
+          "overflowWrap": "anywhere",
+          "minWidth": 0
         }
       }
     },

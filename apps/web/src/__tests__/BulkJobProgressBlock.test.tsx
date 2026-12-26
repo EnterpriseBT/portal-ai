@@ -2,8 +2,20 @@ import { jest } from "@jest/globals";
 
 const { render, screen, fireEvent, expectNoAxeViolations } =
   await import("./test-utils");
-const { BulkJobProgressBlockUI, bulkJobProgressReducer } =
-  await import("../components/BulkJobProgressBlock.component");
+const {
+  BulkJobProgressBlockUI,
+  bulkJobProgressReducer,
+  terminalActionFromJobEvent,
+  jobEventEndsStream,
+} = await import("../components/BulkJobProgressBlock.component");
+
+type TargetWrites = {
+  targetConnectorEntityId: string;
+  targetLabel: string;
+  matchedBy: "record" | "key";
+  recordsFilled: number;
+  recordsAdded: number;
+};
 
 type State = {
   status: "running" | "completed" | "failed" | "cancelled";
@@ -15,6 +27,7 @@ type State = {
   batchDurationMsAvg: number | null;
   batchCount: number;
   phase: "computing" | "writing" | null;
+  writesByTarget: TargetWrites[];
 };
 
 function makeState(overrides: Partial<State> = {}): State {
@@ -28,6 +41,7 @@ function makeState(overrides: Partial<State> = {}): State {
     batchDurationMsAvg: null,
     batchCount: 0,
     phase: null,
+    writesByTarget: [],
     ...overrides,
   };
 }
@@ -268,5 +282,186 @@ describe("BulkJobProgressBlockUI", () => {
       });
       expect(next.phase).toBeNull();
     });
+  });
+});
+
+describe("per-target filled and added counts (#1422)", () => {
+  const summary: TargetWrites = {
+    targetConnectorEntityId: "ce-summary",
+    targetLabel: "loan_summary",
+    matchedBy: "key",
+    recordsFilled: 2,
+    recordsAdded: 1,
+  };
+  const source: TargetWrites = {
+    targetConnectorEntityId: "ce-loans",
+    targetLabel: "loans",
+    matchedBy: "record",
+    recordsFilled: 3,
+    recordsAdded: 0,
+  };
+  const completed = (writesByTarget: TargetWrites[]) =>
+    makeState({
+      status: "completed",
+      recordsProcessed: 3,
+      totalRecords: 3,
+      writesByTarget,
+    });
+
+  it("keeps the counts from a terminal action, and the previous ones when it has none", () => {
+    const next = bulkJobProgressReducer(makeState(), {
+      kind: "terminal",
+      status: "completed",
+      writesByTarget: [summary],
+    });
+    expect(next.writesByTarget).toEqual([summary]);
+    expect(
+      bulkJobProgressReducer(next, { kind: "terminal", status: "completed" })
+        .writesByTarget
+    ).toEqual([summary]);
+  });
+
+  it("lists each target's counts once a job that matched by key completes", () => {
+    render(
+      <BulkJobProgressBlockUI
+        state={completed([summary, source])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    const items = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual([
+      "loan_summary: 2 filled, 1 added",
+      "loans: 3 filled, 0 added",
+    ]);
+  });
+
+  it("lists nothing for a job that wrote only its source, or one still running", () => {
+    const { rerender } = render(
+      <BulkJobProgressBlockUI
+        state={completed([source])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(screen.queryByRole("list")).toBeNull();
+    rerender(
+      <BulkJobProgressBlockUI
+        state={makeState({ writesByTarget: [summary] })}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("lists the counts on a cancelled job, which keeps the batches it wrote", () => {
+    render(
+      <BulkJobProgressBlockUI
+        state={{ ...completed([summary]), status: "cancelled" }}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "loan_summary: 2 filled, 1 added"
+    );
+  });
+
+  it("turns a terminal job event into a terminal action carrying the counts", () => {
+    expect(
+      terminalActionFromJobEvent({
+        status: "completed",
+        result: {
+          recordsProcessed: 3,
+          recordsFailed: 0,
+          writesByTarget: [summary],
+        },
+      })
+    ).toEqual({
+      kind: "terminal",
+      status: "completed",
+      recordsProcessed: 3,
+      recordsFailed: 0,
+      droppedRecords: undefined,
+      droppedKeys: undefined,
+      writesByTarget: [summary],
+    });
+    expect(
+      terminalActionFromJobEvent({ status: "active", result: null })
+    ).toBeNull();
+  });
+
+  // A cancel lands first with no result; the job's counts follow when it
+  // stops, so the block keeps listening while the stream says so.
+  it("keeps listening after a cancel whose result is pending", () => {
+    expect(
+      jobEventEndsStream({
+        status: "cancelled",
+        result: null,
+        resultPending: true,
+      })
+    ).toBe(false);
+    expect(
+      jobEventEndsStream({
+        status: "cancelled",
+        result: { recordsProcessed: 8, writesByTarget: [summary] },
+      })
+    ).toBe(true);
+    expect(jobEventEndsStream({ status: "cancelled", result: null })).toBe(
+      true
+    );
+    expect(jobEventEndsStream({ status: "completed" })).toBe(true);
+    expect(jobEventEndsStream({ status: "active" })).toBe(false);
+  });
+
+  it("shows the counts a cancel's follow-up update carries", () => {
+    const cancelledEarly = bulkJobProgressReducer(
+      makeState(),
+      terminalActionFromJobEvent({
+        status: "cancelled",
+        result: null,
+        resultPending: true,
+      })!
+    );
+    const settled = bulkJobProgressReducer(
+      cancelledEarly,
+      terminalActionFromJobEvent({
+        status: "cancelled",
+        result: { recordsProcessed: 8, writesByTarget: [summary] },
+      })!
+    );
+    expect(settled).toMatchObject({
+      status: "cancelled",
+      recordsProcessed: 8,
+      writesByTarget: [summary],
+    });
+  });
+
+  // Adversarial walk: a 120-character name with no spaces ran past the card.
+  it("marks each target's line as long text, so an unbroken name wraps", () => {
+    render(
+      <BulkJobProgressBlockUI
+        state={completed([{ ...summary, targetLabel: "L".repeat(120) }])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(
+      screen
+        .getByText(/^L{120}: 2 filled, 1 added$/)
+        .closest("[data-long-text]")
+    ).not.toBeNull();
+  });
+
+  it("has no axe violations with the per-target list", async () => {
+    const { container } = render(
+      <BulkJobProgressBlockUI
+        state={completed([summary])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    await expectNoAxeViolations(container);
   });
 });

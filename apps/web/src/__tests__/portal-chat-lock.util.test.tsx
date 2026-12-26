@@ -27,7 +27,10 @@ jest.unstable_mockModule("../api/sse.api", () => ({
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: { portals: { runningJobs: () => ({ data: { jobs: [] } }) } },
   queryKeys: {
-    portals: { runningJobs: (id: string) => ["portals", "runningJobs", id] },
+    portals: {
+      root: ["portals"],
+      runningJobs: (id: string) => ["portals", "runningJobs", id],
+    },
   },
 }));
 
@@ -36,11 +39,13 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { usePortalChatLock } = await import("../utils/portal-chat-lock.util");
 
+let client: InstanceType<typeof QueryClient>;
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <QueryClientProvider client={new QueryClient()}>
-    {children}
-  </QueryClientProvider>
+  <QueryClientProvider client={client}>{children}</QueryClientProvider>
 );
+beforeEach(() => {
+  client = new QueryClient();
+});
 
 describe("usePortalChatLock", () => {
   it("closes the stream on access-revoked", async () => {
@@ -50,5 +55,34 @@ describe("usePortalChatLock", () => {
     );
     source.listeners.get("access-revoked")!();
     expect(source.close).toHaveBeenCalled();
+  });
+
+  // #1422: a transform's report is a message the job posts when it ends,
+  // often after the turn that started it, so the portal refreshes for it.
+  it("refreshes the portal's messages when a transform ends", async () => {
+    const spy = jest.spyOn(client, "invalidateQueries");
+    renderHook(() => usePortalChatLock("p-1"), { wrapper });
+    await waitFor(() => expect(source?.onmessage).not.toBeNull());
+    source.onmessage!({
+      data: JSON.stringify({ type: "bulk_job_terminal", jobId: "j-1" }),
+    });
+    expect(spy).toHaveBeenCalledWith({
+      queryKey: ["portals", "get", "p-1"],
+    });
+    expect(spy).toHaveBeenCalledWith({
+      queryKey: ["portals", "runningJobs", "p-1"],
+    });
+  });
+
+  it("doesn't refresh the messages when a transform starts", async () => {
+    const spy = jest.spyOn(client, "invalidateQueries");
+    renderHook(() => usePortalChatLock("p-1"), { wrapper });
+    await waitFor(() => expect(source?.onmessage).not.toBeNull());
+    source.onmessage!({
+      data: JSON.stringify({ type: "bulk_job_started", jobId: "j-1" }),
+    });
+    expect(spy).not.toHaveBeenCalledWith({
+      queryKey: ["portals", "get", "p-1"],
+    });
   });
 });
