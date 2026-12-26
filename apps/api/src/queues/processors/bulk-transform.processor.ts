@@ -354,6 +354,12 @@ async function runToolDispatchLoop(
     const includeRows =
       serializedRows.length <= BATCH_ROW_PAYLOAD_LIMIT && sseRows.length > 0;
 
+    // #1444: the batch event isn't stored, and the block subscribes after
+    // the turn ends, so a stream opened mid-run reads the count from here.
+    await JobEventsService.updateProgress(opts.jobId, {
+      processed: recordsProcessed,
+      total: totalRecords,
+    });
     await JobEventsService.publishCustomEvent(opts.jobId, "batch", {
       recordsProcessed,
       totalRecords,
@@ -547,6 +553,12 @@ async function runSqlBatchLoop(
     const includeRows =
       serializedRows.length <= BATCH_ROW_PAYLOAD_LIMIT && sseRows.length > 0;
 
+    // #1444: the batch event isn't stored, and the block subscribes after
+    // the turn ends, so a stream opened mid-run reads the count from here.
+    await JobEventsService.updateProgress(opts.jobId, {
+      processed: recordsProcessed,
+      total: totalRecords,
+    });
     await JobEventsService.publishCustomEvent(opts.jobId, "batch", {
       recordsProcessed,
       totalRecords,
