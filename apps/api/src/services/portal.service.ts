@@ -108,6 +108,24 @@ const logger = createLogger({ module: "portal-service" });
  * user-authored, and the report is replayed as the platform's note (#1423),
  * so it's quoted as data.
  */
+/**
+ * #1422: a label in the report, which the model reads as the platform's note
+ * and the chat renders as markdown. JSON quoting keeps its text a name for the
+ * model; the code span keeps markdown from dropping the escapes or making a
+ * link of it, so the chat shows what the model reads. The fence is longer than
+ * any backtick run in the label (CommonMark), and a JSON string never starts
+ * or ends with a backtick, so it needs no padding.
+ */
+function quotedLabel(label: string): string {
+  const quoted = JSON.stringify(label);
+  const longestRun = Math.max(
+    0,
+    ...(quoted.match(/`+/g) ?? []).map((run) => run.length)
+  );
+  const fence = "`".repeat(longestRun + 1);
+  return `${fence}${quoted}${fence}`;
+}
+
 function targetWritesReport(
   writesByTarget: BulkTransformTargetWrites[] | undefined
 ): string[] {
@@ -115,7 +133,7 @@ function targetWritesReport(
   const counts = writesByTarget
     .map(
       (w) =>
-        `${JSON.stringify(w.targetLabel)}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
+        `${quotedLabel(w.targetLabel)}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
     )
     .join("; ");
   return writesByTarget.some((w) => w.recordsAdded > 0)
