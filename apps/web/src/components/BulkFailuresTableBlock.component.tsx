@@ -1,11 +1,6 @@
 import React, { useState } from "react";
-import { useParams } from "@tanstack/react-router";
-
-import { sdk } from "../api/sdk";
-import { retryFailedMessage } from "../utils/bulk-failures-retry.util";
 import {
   Box,
-  Button,
   Chip,
   Collapse,
   IconButton,
@@ -19,10 +14,18 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { VisuallyHidden } from "@portalai/core/ui";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ReplayIcon from "@mui/icons-material/Replay";
+import {
+  ALLOW,
+  GatedButton,
+  VisuallyHidden,
+  type ActionGate,
+} from "@portalai/core/ui";
+
+import { retryFailedMessage } from "../utils/bulk-failures-retry.util";
+import { usePortalSessionSend } from "../utils/portal-session-send.context";
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -48,8 +51,10 @@ export interface BulkFailuresTableBlockContent {
 export interface BulkFailuresTableBlockUIProps {
   content: BulkFailuresTableBlockContent;
   onRetryFailedOnly: (sourceKeys: string[]) => void;
-  /** Set when an in-flight retry mutation is pending. */
-  retrying?: boolean;
+  /** How Retry failed only renders (#1421): disabled with a reason while a
+   *  send, an answer or a lock is in the way; hidden once the retry is sent
+   *  or where nothing can send. Omitted = allow. */
+  retryGate?: ActionGate;
 }
 
 interface RowExpand {
@@ -58,7 +63,7 @@ interface RowExpand {
 
 export const BulkFailuresTableBlockUI: React.FC<
   BulkFailuresTableBlockUIProps
-> = ({ content, onRetryFailedOnly, retrying }) => {
+> = ({ content, onRetryFailedOnly, retryGate = ALLOW }) => {
   const [page, setPage] = useState(0);
   const [perPage, setPerPage] = useState(10);
   const [expanded, setExpanded] = useState<RowExpand>({});
@@ -96,15 +101,15 @@ export const BulkFailuresTableBlockUI: React.FC<
             color="error"
           />
         </Stack>
-        <Button
+        <GatedButton
           size="small"
           startIcon={<ReplayIcon />}
+          gate={content.failures.length === 0 ? { kind: "hide" } : retryGate}
           onClick={() => onRetryFailedOnly(failedKeys)}
-          disabled={retrying || content.failures.length === 0}
           variant="outlined"
         >
-          {retrying ? "Retrying…" : "Retry failed only"}
-        </Button>
+          Retry failed only
+        </GatedButton>
       </Stack>
 
       <TableContainer>
@@ -223,29 +228,46 @@ export interface BulkFailuresTableBlockProps {
 export const BulkFailuresTableBlock: React.FC<BulkFailuresTableBlockProps> = ({
   content,
 }) => {
-  // Retry is chat-driven (#85 Phase 4 spec § Retry-failed-only): we
-  // POST a synthetic user message naming the failed source keys, the
-  // agent reads it + re-dispatches transform_entity_records with
-  // a sourceFilter scoped to those keys. We rely on the route param
-  // for portalId — failures table is always mounted inside a portal
-  // session view.
-  const params = useParams({ strict: false }) as { portalId?: string };
-  const portalId = params.portalId ?? "";
-  const sendMessage = sdk.portals.sendMessage(portalId);
-  const [submitted, setSubmitted] = useState(false);
+  // Retry is chat-driven (#85 Phase 4 spec § Retry-failed-only): a user
+  // message naming the failed source keys, which the agent reads and
+  // re-dispatches transform_entity_records scoped to those keys. #1421: it
+  // goes through the portal session's own send, so its turn runs and a
+  // refusal is reported exactly as for a typed message.
+  const session = usePortalSessionSend();
+  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
 
-  const handleRetry = (failedKeys: string[]) => {
-    if (!portalId || failedKeys.length === 0 || submitted) return;
-    setSubmitted(true);
-    const message = retryFailedMessage(content, failedKeys);
-    sendMessage.mutate({ message } as never);
+  const handleRetry = async (failedKeys: string[]) => {
+    if (!session || failedKeys.length === 0 || state !== "idle") return;
+    if (session.lockReason || session.isStreaming) return;
+    setState("sending");
+    const sent = await session.send(retryFailedMessage(content, failedKeys));
+    // A refused send was reported by the session; the user can try again.
+    setState(sent ? "sent" : "idle");
   };
 
   return (
     <BulkFailuresTableBlockUI
       content={content}
       onRetryFailedOnly={handleRetry}
-      retrying={sendMessage.isPending || submitted}
+      retryGate={retryGateFor(session, state)}
     />
   );
 };
+
+function retryGateFor(
+  session: ReturnType<typeof usePortalSessionSend>,
+  state: "idle" | "sending" | "sent"
+): ActionGate {
+  // Nothing can send outside a portal session, and a sent retry is now a
+  // message in the transcript: offering it again would retry the same keys.
+  if (!session || state === "sent") return { kind: "hide" };
+  if (state === "sending") return { kind: "disable", reason: "Retrying…" };
+  if (session.lockReason)
+    return { kind: "disable", reason: session.lockReason };
+  if (session.isStreaming)
+    return {
+      kind: "disable",
+      reason: "Wait for the current answer to finish.",
+    };
+  return ALLOW;
+}
