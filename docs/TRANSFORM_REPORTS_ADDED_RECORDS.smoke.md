@@ -31,7 +31,7 @@ Steps tagged `— manual` need a person (model judgment, timing a cancel). Steps
 - [ ] In the portal, send: "Use transform_entity_records to write each smoke_keys record's amount into ledger's probe column, matching ledger records by smoke_keys.ref."
 - [ ] Expected, before dispatch: the agent sets `keyField` to the `ref` column and runs the job. The progress block appears and the composer locks.
 - [ ] Expected, live: once the job completes, the progress block shows the chip "Completed" and a list titled "Records written per entity", with one line: `ledger: 2 filled, 1 added`.
-- [ ] Expected, job report: the message after the block reads `Done — 3 records written in Ns. "ledger": 2 filled, 1 added. Added records are new records on that entity; they matched no existing record.`
+- [ ] Expected, job report: the message after the block reads (the name in code style) `Done — 3 records written in Ns. "ledger": 2 filled, 1 added. Added records are new records on that entity; they matched no existing record.`
 - [ ] Expected, data: in ledger's records, `row-2` and `row-3` have `probe` 10 and 20, and one new record has `probe` 90 and every other column empty.
 - [ ] Reload the page. Expected: the same block still shows `ledger: 2 filled, 1 added` (from the job snapshot), and the same report text.
 - [ ] Ask "How many ledger records did that fill?" Expected: the agent says 2 were filled and 1 was added as a new record. It doesn't claim all 3 matched.
@@ -71,7 +71,7 @@ Steps tagged `— manual` need a person (model judgment, timing a cancel). Steps
 - [ ] — backend: a key repeated across batches, and a retried attempt, count each added record once as added. These are held by `bulk-transform-writes-by-target.integration.test.ts` ("counts a key repeated across batches once…", "counts what a failed attempt added as added after its retry").
 - [ ] — backend: while the §1 job runs, a second transform into `ledger` is refused with `ENTITY_LOCKED_BY_JOB`. The job's lock on its targets is what keeps the end-of-job counts exact. A concurrent job's report can't include another writer's records.
 - [ ] Rename the target for a moment: rename `ledger` to `ledger "quoted"`, run the §2 prompt, then rename it back.
-  - Expected: the report shows the name as `"ledger \"quoted\""`.
+  - Expected: the report shows the name in code style, with its escapes: `"ledger \"quoted\""`.
   - Expected: the block shows `ledger "quoted": …` unquoted.
 
 ## Sign-off

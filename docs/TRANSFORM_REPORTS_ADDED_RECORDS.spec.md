@@ -25,7 +25,7 @@ Code review found three gaps in the contract above. These rules supersede the se
   - `fanOutBatch` records only which targets it wrote and their `matchedBy`. `WritesAccumulator.toResult` calls `targetWriteCounts` and `targetLabels` once.
   - If the counts can't be read, `writesByTarget` is left out. If the labels can't be read, each target is named by its id.
 - **Cancelled and failed jobs (supersedes "No extra text when … cancelled or failed").** A cancelled or failed job keeps the batches it wrote. Its report appends the same clauses and added sentence after its own first sentence, and the progress block lists the targets on any terminal status.
-- **Labels are quoted (supersedes the clause format).** The clause is `` `${JSON.stringify(targetLabel)}: N filled, M added` ``, because a label is user-authored and the report is replayed as the platform's note (#1423). The block shows the label unquoted.
+- **Labels are quoted in a code span (supersedes the clause format).** The clause is the label JSON-quoted inside an inline code span, then `: N filled, M added`, because a label is user-authored and the report is replayed as the platform's note (#1423). The code span's fence is one backtick longer than the longest backtick run in the quoted label. The chat renders the report as markdown, which would drop the quote escapes and could turn a label into a link; the code span shows the text exactly as the model reads it (found in the smoke walk). The block shows the label unquoted.
 
 ## Scope
 
