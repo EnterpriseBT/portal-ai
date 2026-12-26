@@ -7,7 +7,7 @@ import {
   afterAll,
 } from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 
 import * as schema from "../../../db/schema/index.js";
@@ -22,8 +22,9 @@ import {
 } from "../utils/application.util.js";
 
 // #1422: a write to another entity matches its records by source_id and
-// adds a record for each key none holds. The statement that writes reports
-// how many it filled and how many it added, counted by `xmax = 0`.
+// adds a record for each key none holds. When the job ends, its filled and
+// added counts are read from the records: added were created since the job
+// row was, filled existed before it and were updated since.
 
 const {
   connectorDefinitions,
@@ -32,6 +33,7 @@ const {
   columnDefinitions,
   fieldMappings,
   entityRecords,
+  jobs,
 } = schema;
 
 const now = Date.now();
@@ -150,7 +152,7 @@ describe("bulk transform writes report filled and added (#1422)", () => {
     };
   }
 
-  /** A target imported by row position: `row-1`..`row-3`. */
+  /** A target imported by row position (`row-1`..`row-3`) before a job. */
   async function seed() {
     const { userId, organizationId } = await seedUserAndOrg(
       db,
@@ -163,52 +165,57 @@ describe("bulk transform writes report filled and added (#1422)", () => {
       BulkTransformService.upsertSuccesses({
         targetConnectorEntityId: e.entityId,
         organizationId,
-        jobId: generateId(),
+        jobId,
         successes,
         userId,
         sourcePortalId: null,
       });
-    const first = await upsert([
+    const jobId = generateId();
+    await upsert([
       { sourceKey: "row-1", value: { [e.loan]: "L1" } },
       { sourceKey: "row-2", value: { [e.loan]: "L2" } },
       { sourceKey: "row-3", value: { [e.loan]: "L3" } },
     ]);
-    return { userId, organizationId, ...e, upsert, first };
+    // The import ran well before the job.
+    await db
+      .update(entityRecords)
+      .set({ created: Date.now() - 60_000 } as never)
+      .where(eq(entityRecords.connectorEntityId, e.entityId));
+    await db.insert(jobs).values({
+      id: jobId,
+      organizationId,
+      type: "bulk_transform",
+      status: "active",
+      progress: 0,
+      metadata: {},
+      result: null,
+      error: null,
+      startedAt: null,
+      completedAt: null,
+      bullJobId: null,
+      attempts: 1,
+      maxAttempts: 3,
+      ...audit,
+      created: Date.now() - 1,
+    } as never);
+    const counts = () =>
+      BulkTransformService.targetWriteCounts(organizationId, jobId, [
+        e.entityId,
+      ]);
+    return { userId, organizationId, jobId, ...e, upsert, counts };
   }
 
-  const liveRecords = async (entityId: string) =>
-    db
-      .select({ id: entityRecords.id, sourceId: entityRecords.sourceId })
-      .from(entityRecords)
-      .where(
-        and(
-          eq(entityRecords.connectorEntityId, entityId),
-          isNull(entityRecords.deleted)
-        )
-      );
-
-  it("fills the records whose source_id is a key and adds one for a key none holds", async () => {
+  it("counts the records a key filled and the one a key none held added", async () => {
     const t = await seed();
-    expect(t.first).toEqual({
-      recordsAdded: 3,
-      recordsFilled: 0,
-      droppedKeys: [],
-    });
-
-    const result = await t.upsert([
+    await t.upsert([
       { sourceKey: "row-1", value: { [t.noi]: 10 } },
       { sourceKey: "row-2", value: { [t.noi]: 20 } },
       { sourceKey: "L-9", value: { [t.noi]: 90 } },
     ]);
 
-    expect(result).toEqual({
-      recordsAdded: 1,
-      recordsFilled: 2,
-      droppedKeys: [],
-    });
-    expect(
-      (await liveRecords(t.entityId)).map((r) => r.sourceId).sort()
-    ).toEqual(["L-9", "row-1", "row-2", "row-3"]);
+    expect(await t.counts()).toEqual(
+      new Map([[t.entityId, { filled: 2, added: 1 }]])
+    );
     const wide = (await db.execute(
       sql.raw(
         `SELECT "source_id", "${t.noi}"::float AS noi FROM "${t.table}" WHERE "${t.noi}" IS NOT NULL ORDER BY "source_id"`
@@ -221,33 +228,44 @@ describe("bulk transform writes report filled and added (#1422)", () => {
     ]);
   });
 
-  it("reports every record filled and none added when every key matches", async () => {
+  it("counts every record filled and none added when every key matches", async () => {
     const t = await seed();
-    const result = await t.upsert([
+    await t.upsert([
       { sourceKey: "row-1", value: { [t.noi]: 1 } },
       { sourceKey: "row-2", value: { [t.noi]: 2 } },
       { sourceKey: "row-3", value: { [t.noi]: 3 } },
     ]);
-    expect(result).toEqual({
-      recordsAdded: 0,
-      recordsFilled: 3,
-      droppedKeys: [],
-    });
+    expect(await t.counts()).toEqual(
+      new Map([[t.entityId, { filled: 3, added: 0 }]])
+    );
   });
 
-  it("counts a key repeated in one batch once", async () => {
+  it("counts a key repeated across batches once, as added when it was new", async () => {
     const t = await seed();
-    const result = await t.upsert([
+    await t.upsert([
       { sourceKey: "row-1", value: { [t.noi]: 1 } },
-      { sourceKey: "row-1", value: { [t.noi]: 2 } },
-      { sourceKey: "new", value: { [t.noi]: 3 } },
-      { sourceKey: "new", value: { [t.noi]: 4 } },
+      { sourceKey: "new", value: { [t.noi]: 1 } },
     ]);
-    expect(result).toEqual({
-      recordsAdded: 1,
-      recordsFilled: 1,
-      droppedKeys: [],
-    });
+    await t.upsert([
+      { sourceKey: "row-1", value: { [t.noi]: 2 } },
+      { sourceKey: "new", value: { [t.noi]: 2 } },
+    ]);
+    expect(await t.counts()).toEqual(
+      new Map([[t.entityId, { filled: 1, added: 1 }]])
+    );
+  });
+
+  it("counts what a failed attempt added as added after its retry", async () => {
+    const t = await seed();
+    const attempt = [
+      { sourceKey: "A-1", value: { [t.noi]: 1 } },
+      { sourceKey: "A-2", value: { [t.noi]: 2 } },
+    ];
+    await t.upsert(attempt);
+    await t.upsert(attempt);
+    expect(await t.counts()).toEqual(
+      new Map([[t.entityId, { filled: 0, added: 2 }]])
+    );
   });
 
   it("counts a key whose only record is deleted as added", async () => {
@@ -265,14 +283,24 @@ describe("bulk transform writes report filled and added (#1422)", () => {
     await db.execute(
       sql.raw(`DELETE FROM "${t.table}" WHERE "source_id" = 'row-3'`)
     );
-    const result = await t.upsert([
-      { sourceKey: "row-3", value: { [t.noi]: 3 } },
-    ]);
-    expect(result).toEqual({
-      recordsAdded: 1,
-      recordsFilled: 0,
-      droppedKeys: [],
-    });
+    await t.upsert([{ sourceKey: "row-3", value: { [t.noi]: 3 } }]);
+    expect(await t.counts()).toEqual(
+      new Map([[t.entityId, { filled: 0, added: 1 }]])
+    );
+  });
+
+  it("counts only the job's organization, and leaves out a target it didn't touch", async () => {
+    const t = await seed();
+    const other = await seedUserAndOrg(db, "auth0|bulk-writes-by-target-2");
+    const foreign = await seedEntity(other.organizationId);
+    await t.upsert([{ sourceKey: "row-1", value: { [t.noi]: 1 } }]);
+
+    const counts = await BulkTransformService.targetWriteCounts(
+      other.organizationId,
+      t.jobId,
+      [t.entityId, foreign.entityId]
+    );
+    expect(counts.size).toBe(0);
   });
 
   it("targetLabels reads labels in the job's organization only", async () => {

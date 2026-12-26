@@ -102,8 +102,11 @@ const logger = createLogger({ module: "portal-service" });
 /**
  * #1422: a bulk transform's job report names each target's filled and added
  * counts when any target was matched by key, so neither the user nor the
- * model replaying the report reads an added record as a match. A job that
- * wrote only its source entity keeps the plain report.
+ * model replaying the report reads an added record as a match. A cancelled or
+ * failed job keeps the batches it wrote, so its report names them too. A job
+ * that wrote only its source entity keeps the plain report. A label is
+ * user-authored, and the report is replayed as the platform's note (#1423),
+ * so it's quoted as data.
  */
 function targetWritesReport(
   writesByTarget: BulkTransformTargetWrites[] | undefined
@@ -112,7 +115,7 @@ function targetWritesReport(
   const counts = writesByTarget
     .map(
       (w) =>
-        `${w.targetLabel}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
+        `${JSON.stringify(w.targetLabel)}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
     )
     .join("; ");
   return writesByTarget.some((w) => w.recordsAdded > 0)
@@ -1346,13 +1349,19 @@ export class PortalService {
       blocks.push({
         type: "text",
         jobReport,
-        content: `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
+        content: [
+          `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
+          ...targetWritesReport(terminal.writesByTarget),
+        ].join(" "),
       });
     } else {
       blocks.push({
         type: "text",
         jobReport,
-        content: `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
+        content: [
+          `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
+          ...targetWritesReport(terminal.writesByTarget),
+        ].join(" "),
       });
     }
 

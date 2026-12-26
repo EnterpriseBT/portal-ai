@@ -301,7 +301,8 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
         </Box>
       )}
 
-      {state.status === "completed" &&
+      {/* #1422: a cancelled or failed job keeps the batches it wrote. */}
+      {state.status !== "running" &&
         state.writesByTarget.some((w) => w.matchedBy === "key") && (
           <List dense disablePadding aria-label="Records written per entity">
             {state.writesByTarget.map((w) => (

@@ -193,11 +193,6 @@ export interface UpsertSuccessesOptions {
 }
 
 export interface UpsertSuccessesResult {
-  /** #1422: target records this statement inserted, because no live record
-   *  held the key. Counted per key after dedupe. */
-  recordsAdded: number;
-  /** #1422: existing target records this statement updated. */
-  recordsFilled: number;
   /** Tool-output keys that didn't exist on the target's wide table and
    *  were dropped (#85 Phase 4 — defense-in-depth until #98 lands the
    *  proper pre-flight). Empty array on a clean batch. */
@@ -743,7 +738,7 @@ export class BulkTransformService {
     opts: UpsertSuccessesOptions
   ): Promise<UpsertSuccessesResult> {
     if (opts.successes.length === 0) {
-      return { recordsAdded: 0, recordsFilled: 0, droppedKeys: [] };
+      return { droppedKeys: [] };
     }
     const targetTable = quoteIdent(
       wideTableRepo.tableName(opts.targetConnectorEntityId)
@@ -793,7 +788,7 @@ export class BulkTransformService {
     // nothing to write. The job still reports success at the dispatch
     // layer; the droppedKeys field surfaces the discrepancy.
     if (cols.length === 0) {
-      return { recordsAdded: 0, recordsFilled: 0, droppedKeys };
+      return { droppedKeys };
     }
 
     // Wide-table `entity_record_id` is a FK to `entity_records.id`,
@@ -881,33 +876,57 @@ export class BulkTransformService {
       `    "synced_at" = EXCLUDED."synced_at", ` +
       `    "updated" = EXCLUDED."created", ` +
       `    "updated_by" = EXCLUDED."created_by" ` +
-      // #1422: `xmax` is 0 only on a row version this statement inserted;
-      // an updated row carries this transaction's id. Keys are deduped
-      // above, so no key both inserts and updates.
-      `  RETURNING "id", "source_id", ("xmax" = 0) AS "inserted"` +
-      `), ` +
-      // A data-modifying CTE runs whether or not the outer query reads it.
-      `wide_rows AS (` +
-      `  INSERT INTO ${targetTable} (${wideColList}) ` +
-      `  SELECT ${wideValueList} ` +
-      `  FROM upserted_records ur ` +
-      `  JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ` +
-      `  ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause} ` +
-      `  RETURNING "entity_record_id"` +
+      `  RETURNING "id", "source_id"` +
       `) ` +
-      `SELECT count(*) FILTER (WHERE "inserted")::int AS "added", ` +
-      `count(*) FILTER (WHERE NOT "inserted")::int AS "filled" ` +
-      `FROM upserted_records`;
+      `INSERT INTO ${targetTable} (${wideColList}) ` +
+      `SELECT ${wideValueList} ` +
+      `FROM upserted_records ur ` +
+      `JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ` +
+      `ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause}`;
 
-    const [counts] = (await db.execute(sql.raw(sqlText))) as unknown as Array<{
-      added: number;
-      filled: number;
-    }>;
-    return {
-      recordsAdded: Number(counts?.added ?? 0),
-      recordsFilled: Number(counts?.filled ?? 0),
-      droppedKeys,
-    };
+    await db.execute(sql.raw(sqlText));
+    return { droppedKeys };
+  }
+
+  /**
+   * #1422: per target, the records a bulk transform added and the existing
+   * ones it filled, counted when the job ends from the records themselves:
+   * added were created since the job row was, filled existed before it and
+   * were updated since. The job locks its targets while it runs (`JOB_LOCK_
+   * SCOPES`), so no other writer touches them in that window. Counting the
+   * records rather than each batch's writes keeps a key repeated across
+   * batches, and an attempt's retry, from reading a record the job added as
+   * one it filled. A target with no such record is absent.
+   */
+  static async targetWriteCounts(
+    organizationId: string,
+    jobId: string,
+    ids: string[]
+  ): Promise<Map<string, { filled: number; added: number }>> {
+    if (ids.length === 0) return new Map();
+    const rows = (await db.execute(sql`
+      WITH job AS (SELECT "created" FROM "jobs" WHERE "id" = ${jobId})
+      SELECT er."connector_entity_id" AS "id",
+        count(*) FILTER (WHERE er."created" >= job."created")::int AS "added",
+        count(*) FILTER (
+          WHERE er."created" < job."created" AND er."updated" >= job."created"
+        )::int AS "filled"
+      FROM "entity_records" er, job
+      WHERE er."organization_id" = ${organizationId}
+        AND er."connector_entity_id" IN (${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `
+        )})
+        AND er."deleted" IS NULL
+        AND (er."created" >= job."created" OR er."updated" >= job."created")
+      GROUP BY er."connector_entity_id"
+    `)) as unknown as Array<{ id: string; added: number; filled: number }>;
+    return new Map(
+      rows.map((r) => [
+        String(r.id),
+        { filled: Number(r.filled), added: Number(r.added) },
+      ])
+    );
   }
 
   /**

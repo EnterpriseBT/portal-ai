@@ -790,16 +790,13 @@ interface FanOutResult {
   /** #1425: the batch's records not written to every target: failed on
    *  one, or skipped. Counted by record id, since a key can be shared. */
   unwritten: number;
-  /** #1422: per target whose write succeeded, how its records were matched
-   *  and how many were filled or added. */
-  writes: Map<string, TargetWriteCounts>;
+  /** #1422: each target a write succeeded on, and how its records were
+   *  matched. The counts are read once the job ends. */
+  writes: Map<string, TargetMatch>;
 }
 
-interface TargetWriteCounts {
-  matchedBy: "record" | "key";
-  filled: number;
-  added: number;
-}
+/** #1422: the source entity is filled by record id; another, by key. */
+type TargetMatch = "record" | "key";
 
 /**
  * Per-batch fan-out: shape each record's `writes[]` into per-target
@@ -869,62 +866,54 @@ async function fanOutBatch(args: {
   const droppedByTarget = new Map<string, Set<string>>();
   let skipped = 0;
   const unwrittenIds = new Set<string>();
-  const writes = new Map<string, TargetWriteCounts>();
+  const writes = new Map<string, TargetMatch>();
 
   for (const [targetId, successes] of perTarget) {
     try {
       // #1418: the source entity is filled record by record; another target
       // is matched by key (and a key no record has is inserted).
-      const result =
-        targetId === args.sourceConnectorEntityId
-          ? await BulkTransformService.updateInPlace({
-              connectorEntityId: targetId,
-              organizationId: args.organizationId,
-              jobId: args.jobId,
-              successes: successes.map((s) => ({
-                recordId: s.recordId,
-                value: s.value,
-              })),
-              userId: args.userId,
-            })
-          : await BulkTransformService.upsertSuccesses({
-              targetConnectorEntityId: targetId,
-              organizationId: args.organizationId,
-              jobId: args.jobId,
-              successes: successes.map((s) => ({
-                sourceKey: s.sourceKey,
-                value: s.value,
-              })),
-              userId: args.userId,
-              sourcePortalId: args.sourcePortalId,
-            });
-      if ("rowsSkipped" in result) {
-        skipped += result.rowsSkipped;
-        for (const id of result.skippedRecordIds) unwrittenIds.add(id);
-        writes.set(targetId, {
-          matchedBy: "record",
-          filled: result.rowsUpdated,
-          added: 0,
+      let droppedKeys: string[];
+      if (targetId === args.sourceConnectorEntityId) {
+        const filled = await BulkTransformService.updateInPlace({
+          connectorEntityId: targetId,
+          organizationId: args.organizationId,
+          jobId: args.jobId,
+          successes: successes.map((s) => ({
+            recordId: s.recordId,
+            value: s.value,
+          })),
+          userId: args.userId,
         });
+        skipped += filled.rowsSkipped;
+        for (const id of filled.skippedRecordIds) unwrittenIds.add(id);
+        droppedKeys = filled.droppedKeys;
+        writes.set(targetId, "record");
       } else {
-        writes.set(targetId, {
-          matchedBy: "key",
-          filled: result.recordsFilled,
-          added: result.recordsAdded,
-        });
+        ({ droppedKeys } = await BulkTransformService.upsertSuccesses({
+          targetConnectorEntityId: targetId,
+          organizationId: args.organizationId,
+          jobId: args.jobId,
+          successes: successes.map((s) => ({
+            sourceKey: s.sourceKey,
+            value: s.value,
+          })),
+          userId: args.userId,
+          sourcePortalId: args.sourcePortalId,
+        }));
+        writes.set(targetId, "key");
       }
-      if (result.droppedKeys.length > 0) {
+      if (droppedKeys.length > 0) {
         let bucket = droppedByTarget.get(targetId);
         if (!bucket) {
           bucket = new Set();
           droppedByTarget.set(targetId, bucket);
         }
-        for (const k of result.droppedKeys) bucket.add(k);
+        for (const k of droppedKeys) bucket.add(k);
         logger.warn(
           {
             jobId: args.jobId,
             targetConnectorEntityId: targetId,
-            droppedKeys: result.droppedKeys,
+            droppedKeys,
           },
           "bulk_transform: upsert dropped keys despite pre-flight — investigate"
         );
@@ -1046,21 +1035,19 @@ class DroppedAccumulator {
 }
 
 /**
- * #1422: each target's filled and added counts, summed over the batches.
- * Labels are read once, when the job ends; a label that can't be read falls
- * back to the target's id rather than failing a job whose writes landed.
+ * #1422: the targets a job wrote, and how each was matched. When the job
+ * ends it reads each target's filled and added counts from the records
+ * (`targetWriteCounts`) and their labels, once. Both are reporting only: if
+ * the counts can't be read the field is left out, and a label that can't be
+ * read falls back to the target's id, rather than failing a job whose writes
+ * landed.
  */
 class WritesAccumulator {
-  private byTarget = new Map<string, TargetWriteCounts>();
+  private byTarget = new Map<string, TargetMatch>();
 
-  absorb(batch: Map<string, TargetWriteCounts>): void {
-    for (const [targetId, counts] of batch) {
-      const prev = this.byTarget.get(targetId);
-      this.byTarget.set(targetId, {
-        matchedBy: counts.matchedBy,
-        filled: (prev?.filled ?? 0) + counts.filled,
-        added: (prev?.added ?? 0) + counts.added,
-      });
+  absorb(batch: Map<string, TargetMatch>): void {
+    for (const [targetId, matchedBy] of batch) {
+      this.byTarget.set(targetId, matchedBy);
     }
   }
 
@@ -1070,6 +1057,20 @@ class WritesAccumulator {
   ): Promise<BulkTransformResult["writesByTarget"]> {
     if (this.byTarget.size === 0) return undefined;
     const ids = Array.from(this.byTarget.keys()).sort();
+    let counts: Map<string, { filled: number; added: number }>;
+    try {
+      counts = await BulkTransformService.targetWriteCounts(
+        organizationId,
+        jobId,
+        ids
+      );
+    } catch (err) {
+      logger.warn(
+        { jobId, err },
+        "bulk_transform: target write counts unreadable; leaving them out"
+      );
+      return undefined;
+    }
     let labels = new Map<string, string>();
     try {
       labels = await BulkTransformService.targetLabels(organizationId, ids);
@@ -1079,16 +1080,13 @@ class WritesAccumulator {
         "bulk_transform: target labels unreadable; naming targets by id"
       );
     }
-    return ids.map((id) => {
-      const counts = this.byTarget.get(id)!;
-      return {
-        targetConnectorEntityId: id,
-        targetLabel: labels.get(id) ?? id,
-        matchedBy: counts.matchedBy,
-        recordsFilled: counts.filled,
-        recordsAdded: counts.added,
-      };
-    });
+    return ids.map((id) => ({
+      targetConnectorEntityId: id,
+      targetLabel: labels.get(id) ?? id,
+      matchedBy: this.byTarget.get(id)!,
+      recordsFilled: counts.get(id)?.filled ?? 0,
+      recordsAdded: counts.get(id)?.added ?? 0,
+    }));
   }
 }
 

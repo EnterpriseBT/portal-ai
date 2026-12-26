@@ -65,12 +65,8 @@ interface UpsertSuccessesArgs {
 // into. Reset in beforeEach; overridden per test for 5.3.
 const upsertCalls: UpsertSuccessesArgs[] = [];
 let upsertImpl: (opts: UpsertSuccessesArgs) => Promise<{
-  recordsAdded: number;
-  recordsFilled: number;
   droppedKeys: string[];
-}> = async (opts) => ({
-  recordsAdded: opts.successes.length,
-  recordsFilled: 0,
+}> = async (_opts) => ({
   droppedKeys: [],
 });
 
@@ -181,9 +177,7 @@ describe("Multi-write smoke — bulk_transform fan-out (#99 slice 5)", () => {
 
     // Reset per-test test hooks.
     upsertCalls.length = 0;
-    upsertImpl = async (opts) => ({
-      recordsAdded: opts.successes.length,
-      recordsFilled: 0,
+    upsertImpl = async (_opts) => ({
       droppedKeys: [],
     });
   });
@@ -435,8 +429,6 @@ describe("Multi-write smoke — bulk_transform fan-out (#99 slice 5)", () => {
         throw new Error("target B exploded");
       }
       return {
-        recordsAdded: opts.successes.length,
-        recordsFilled: 0,
         droppedKeys: [],
       };
     };

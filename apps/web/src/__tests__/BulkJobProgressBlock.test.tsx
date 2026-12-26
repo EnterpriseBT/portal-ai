@@ -354,6 +354,19 @@ describe("per-target filled and added counts (#1422)", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
+  it("lists the counts on a cancelled job, which keeps the batches it wrote", () => {
+    render(
+      <BulkJobProgressBlockUI
+        state={{ ...completed([summary]), status: "cancelled" }}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "loan_summary: 2 filled, 1 added"
+    );
+  });
+
   it("turns a terminal job event into a terminal action carrying the counts", () => {
     expect(
       terminalActionFromJobEvent({
