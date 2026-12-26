@@ -26,6 +26,11 @@ Code review found three gaps in the contract above. These rules supersede the se
   - If the counts can't be read, `writesByTarget` is left out. If the labels can't be read, each target is named by its id.
 - **Cancelled and failed jobs (supersedes "No extra text when … cancelled or failed").** A cancelled or failed job keeps the batches it wrote. Its report appends the same clauses and added sentence after its own first sentence, and the progress block lists the targets on any terminal status.
 - **Labels are quoted in a code span (supersedes the clause format).** The clause is the label JSON-quoted inside an inline code span, then `: N filled, M added`, because a label is user-authored and the report is replayed as the platform's note (#1423). The code span's fence is one backtick longer than the longest backtick run in the quoted label. The chat renders the report as markdown, which would drop the quote escapes and could turn a label into a link; the code span shows the text exactly as the model reads it (found in the smoke walk). The block shows the label unquoted.
+- **A cancel's counts reach the open page (found in the smoke walk).** A cancel marks the job `cancelled` at once, with no result; the job stores what it wrote when it stops. So that the block lists the counts live:
+  - `JobEventsService.transitionUnlessCancelled` publishes a `cancelled` update carrying the result it stores on a cancelled row (best-effort; the row is authoritative).
+  - `GET /api/sse/jobs/:id/events` holds the stream for a `bulk_transform` the caller may see the result of, when it's cancelled, started (`startedAt` set) and has no result yet. That event or snapshot carries `resultPending: true` (new optional field on `JobSnapshotEventSchema` and `JobUpdateEventSchema`). The stream ends on the update that brings the result, or after `jobStreamTiming.cancelledResultWaitMs` (60s) with a final `cancelled` update without it. A cancel's event is re-read against the row first, so a result already stored is sent at once, and a job that never started closes at once.
+  - The block keeps its stream open while an event says `resultPending` (`jobEventEndsStream`).
+  - The portal refetches its messages on `bulk_job_terminal`, so the job's report shows when the job outlasts the turn that started it.
 
 ## Scope
 

@@ -66,8 +66,8 @@ Steps tagged `— manual` need a person (model judgment, timing a cancel). Steps
 ## §7 — Error and edge cases (spec Risks, code-review amendments)
 
 - [ ] — manual: cancel a keyed transform part-way. Send the §1 prompt with "use batchSize 1" over a `smoke_keys` with about 50 records (ask the agent to add them), and press Cancel after the first batches land.
-  - Expected: the block shows "Cancelled" with a per-entity list.
-  - Expected: the report reads `Cancelled at N records. Already-committed batches are preserved. "ledger": … filled, … added.`
+  - Expected: without a reload, once the job stops at its next batch, the block shows "Cancelled", the records it wrote (`N / M records`) and a per-entity list.
+  - Expected: without a reload, the report reads (the name in code style) `Cancelled at N records. Already-committed batches are preserved. "ledger": … filled, … added.`
 - [ ] — backend: a key repeated across batches, and a retried attempt, count each added record once as added. These are held by `bulk-transform-writes-by-target.integration.test.ts` ("counts a key repeated across batches once…", "counts what a failed attempt added as added after its retry").
 - [ ] — backend: while the §1 job runs, a second transform into `ledger` is refused with `ENTITY_LOCKED_BY_JOB`. The job's lock on its targets is what keeps the end-of-job counts exact. A concurrent job's report can't include another writer's records.
 - [ ] Rename the target for a moment: rename `ledger` to `ledger "quoted"`, run the §2 prompt, then rename it back.
