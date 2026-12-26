@@ -419,7 +419,7 @@ async function reportProgress(
     await JobEventsService.updateProgress(jobId, update);
   } catch (err) {
     logger.warn(
-      { jobId, err: err instanceof Error ? err.message : String(err) },
+      { jobId, err },
       "bulk_transform: storing a batch's progress failed; the job continues"
     );
   }
