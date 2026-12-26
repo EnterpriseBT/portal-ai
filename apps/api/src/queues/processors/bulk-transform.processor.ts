@@ -246,6 +246,7 @@ async function runToolDispatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
+  const writesAcc = new WritesAccumulator();
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   let nulStrippedValues = 0;
@@ -301,6 +302,7 @@ async function runToolDispatchLoop(
       sourcePortalId: opts.sourcePortalId,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
+    writesAcc.absorb(fanOut.writes);
     recordsSkipped += fanOut.skipped;
     recordsUnwritten += fanOut.unwritten;
     nulStrippedValues += dispatched.nulStrippedValues;
@@ -370,6 +372,7 @@ async function runToolDispatchLoop(
     droppedAcc,
     recordsSkipped,
     recordsUnwritten,
+    writesByTarget: await writesAcc.toResult(opts.organizationId, opts.jobId),
     nulStrippedValues,
   });
 }
@@ -464,6 +467,7 @@ async function runSqlBatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
+  const writesAcc = new WritesAccumulator();
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
@@ -525,6 +529,7 @@ async function runSqlBatchLoop(
       sourcePortalId: opts.sourcePortalId,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
+    writesAcc.absorb(fanOut.writes);
     recordsSkipped += fanOut.skipped;
     recordsUnwritten += fanOut.unwritten;
 
@@ -562,6 +567,7 @@ async function runSqlBatchLoop(
     droppedAcc,
     recordsSkipped,
     recordsUnwritten,
+    writesByTarget: await writesAcc.toResult(opts.organizationId, opts.jobId),
   });
 }
 
@@ -665,6 +671,7 @@ async function runWholeSourceLoop(
     const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
       [];
     const droppedAcc = new DroppedAccumulator();
+    const writesAcc = new WritesAccumulator();
     let recordsSkipped = 0;
     let recordsUnwritten = 0;
     let cancelled = false;
@@ -712,6 +719,7 @@ async function runWholeSourceLoop(
         sourcePortalId: opts.sourcePortalId,
       });
       droppedAcc.absorb(fanOut.droppedByTarget);
+      writesAcc.absorb(fanOut.writes);
       recordsSkipped += fanOut.skipped;
       recordsUnwritten += fanOut.unwritten;
       recordsProcessed += rows.length;
@@ -739,6 +747,10 @@ async function runWholeSourceLoop(
       });
     }
 
+    const writesByTarget = await writesAcc.toResult(
+      opts.organizationId,
+      opts.jobId
+    );
     return {
       result: {
         ...finalize({
@@ -748,6 +760,7 @@ async function runWholeSourceLoop(
           droppedAcc,
           recordsSkipped,
           recordsUnwritten,
+          writesByTarget,
         }),
         computeMs: staged.computeMs,
       },
@@ -777,6 +790,15 @@ interface FanOutResult {
   /** #1425: the batch's records not written to every target: failed on
    *  one, or skipped. Counted by record id, since a key can be shared. */
   unwritten: number;
+  /** #1422: per target whose write succeeded, how its records were matched
+   *  and how many were filled or added. */
+  writes: Map<string, TargetWriteCounts>;
+}
+
+interface TargetWriteCounts {
+  matchedBy: "record" | "key";
+  filled: number;
+  added: number;
 }
 
 /**
@@ -847,6 +869,7 @@ async function fanOutBatch(args: {
   const droppedByTarget = new Map<string, Set<string>>();
   let skipped = 0;
   const unwrittenIds = new Set<string>();
+  const writes = new Map<string, TargetWriteCounts>();
 
   for (const [targetId, successes] of perTarget) {
     try {
@@ -878,6 +901,17 @@ async function fanOutBatch(args: {
       if ("rowsSkipped" in result) {
         skipped += result.rowsSkipped;
         for (const id of result.skippedRecordIds) unwrittenIds.add(id);
+        writes.set(targetId, {
+          matchedBy: "record",
+          filled: result.rowsUpdated,
+          added: 0,
+        });
+      } else {
+        writes.set(targetId, {
+          matchedBy: "key",
+          filled: result.recordsFilled,
+          added: result.recordsAdded,
+        });
       }
       if (result.droppedKeys.length > 0) {
         let bucket = droppedByTarget.get(targetId);
@@ -932,7 +966,13 @@ async function fanOutBatch(args: {
     }
   }
 
-  return { failures, droppedByTarget, skipped, unwritten: unwrittenIds.size };
+  return {
+    failures,
+    droppedByTarget,
+    skipped,
+    unwritten: unwrittenIds.size,
+    writes,
+  };
 }
 
 // ── Error-message helpers ───────────────────────────────────────────
@@ -1005,6 +1045,53 @@ class DroppedAccumulator {
   }
 }
 
+/**
+ * #1422: each target's filled and added counts, summed over the batches.
+ * Labels are read once, when the job ends; a label that can't be read falls
+ * back to the target's id rather than failing a job whose writes landed.
+ */
+class WritesAccumulator {
+  private byTarget = new Map<string, TargetWriteCounts>();
+
+  absorb(batch: Map<string, TargetWriteCounts>): void {
+    for (const [targetId, counts] of batch) {
+      const prev = this.byTarget.get(targetId);
+      this.byTarget.set(targetId, {
+        matchedBy: counts.matchedBy,
+        filled: (prev?.filled ?? 0) + counts.filled,
+        added: (prev?.added ?? 0) + counts.added,
+      });
+    }
+  }
+
+  async toResult(
+    organizationId: string,
+    jobId: string
+  ): Promise<BulkTransformResult["writesByTarget"]> {
+    if (this.byTarget.size === 0) return undefined;
+    const ids = Array.from(this.byTarget.keys()).sort();
+    let labels = new Map<string, string>();
+    try {
+      labels = await BulkTransformService.targetLabels(organizationId, ids);
+    } catch (err) {
+      logger.warn(
+        { jobId, err },
+        "bulk_transform: target labels unreadable; naming targets by id"
+      );
+    }
+    return ids.map((id) => {
+      const counts = this.byTarget.get(id)!;
+      return {
+        targetConnectorEntityId: id,
+        targetLabel: labels.get(id) ?? id,
+        matchedBy: counts.matchedBy,
+        recordsFilled: counts.filled,
+        recordsAdded: counts.added,
+      };
+    });
+  }
+}
+
 function finalize(args: {
   startedAt: number;
   recordsProcessed: number;
@@ -1016,6 +1103,8 @@ function finalize(args: {
   recordsSkipped?: number;
   /** #1425: records not written to every target (failed or skipped). */
   recordsUnwritten?: number;
+  /** #1422: each target's filled and added counts. */
+  writesByTarget?: BulkTransformResult["writesByTarget"];
 }): BulkTransformResult {
   const skipped = args.recordsSkipped ?? 0;
   const dropped = args.droppedAcc.toResult();
@@ -1051,5 +1140,6 @@ function finalize(args: {
       ? { nulStrippedValues: args.nulStrippedValues }
       : {}),
     ...(skipped > 0 ? { recordsSkipped: skipped } : {}),
+    ...(args.writesByTarget ? { writesByTarget: args.writesByTarget } : {}),
   };
 }

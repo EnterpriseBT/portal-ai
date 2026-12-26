@@ -64,6 +64,13 @@ const mockUpdateInPlace = jest
     droppedKeys: [],
   }));
 
+// #1422: target labels for the per-target counts on the job result.
+const mockTargetLabels = jest
+  .fn<(organizationId: string, ids: string[]) => Promise<Map<string, string>>>()
+  .mockImplementation(
+    async (_org, ids) => new Map(ids.map((id) => [id, `Label ${id}`]))
+  );
+
 // #1417: the whole-source path's staging primitives.
 class MockCancelledError extends Error {}
 const mockComputeStaging = jest
@@ -100,6 +107,7 @@ jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
     // them at module load.
     fetchSourceBatch: mockFetchSourceBatch,
     upsertSuccesses: mockUpsertSuccesses,
+    targetLabels: mockTargetLabels,
   },
 }));
 
@@ -1617,5 +1625,214 @@ describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
     expect(result.recordsSucceeded).toBe(0);
     expect(classifyBatchOutcome(result)).toBe("failed");
     expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+});
+
+describe("bulkTransformProcessor — per-target filled and added counts (#1422)", () => {
+  const SOURCE = "ce-source";
+  const A = "ce-a";
+  const B = "ce-b";
+  const write = (target: string, column = "acreage") => ({
+    targetConnectorEntityId: target,
+    column,
+    valueFrom: { kind: "sql_alias", alias: "acreage" },
+  });
+  const sqlJob = (writes: ReturnType<typeof write>[]) =>
+    makeJob({
+      targetConnectorEntityIds: Array.from(
+        new Set(writes.map((w) => w.targetConnectorEntityId))
+      ).sort(),
+      expression: { kind: "sql", value: "1 AS acreage", writes },
+      userId: "user-1",
+    });
+  const page = (keys: string[]) => ({
+    rowsCommitted: keys.length,
+    rows: keys.map((k) => ({
+      __src_key: k,
+      __source_row: { entity_record_id: `er-${k}` },
+      __cursor: `er-${k}`,
+      acreage: 1,
+    })),
+    lastEntityRecordId: `er-${keys[keys.length - 1]}`,
+  });
+  // Keys starting with "new" match no target record.
+  const splitByKey = async (o: UpsertSuccessesArgs) => {
+    const added = o.successes.filter((s) =>
+      s.sourceKey.startsWith("new")
+    ).length;
+    return {
+      recordsAdded: added,
+      recordsFilled: o.successes.length - added,
+      droppedKeys: [],
+    };
+  };
+
+  beforeEach(() => {
+    mockCountSourceRows.mockReset().mockResolvedValue(4);
+    mockRunBatch
+      .mockReset()
+      .mockResolvedValueOnce(page(["a", "new-1"]))
+      .mockResolvedValueOnce(page(["b", "new-2"]))
+      .mockResolvedValue({ rowsCommitted: 0, rows: [] });
+    mockUpsertSuccesses.mockReset().mockImplementation(splitByKey);
+    mockUpdateInPlace.mockClear();
+    mockTargetLabels
+      .mockReset()
+      .mockImplementation(
+        async (_org, ids) => new Map(ids.map((id) => [id, `Label ${id}`]))
+      );
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+    mockFetchSourceBatch.mockReset().mockResolvedValue([]);
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue(null);
+  });
+
+  it("sums each target's counts across batches, read in the job's organization", async () => {
+    const result = await bulkTransformProcessor(sqlJob([write(A)]));
+
+    expect(result.writesByTarget).toEqual([
+      {
+        targetConnectorEntityId: A,
+        targetLabel: `Label ${A}`,
+        matchedBy: "key",
+        recordsFilled: 2,
+        recordsAdded: 2,
+      },
+    ]);
+    expect(mockTargetLabels).toHaveBeenCalledTimes(1);
+    expect(mockTargetLabels).toHaveBeenCalledWith("org-1", [A]);
+  });
+
+  it("reports the source entity as matched by record, with nothing added", async () => {
+    const result = await bulkTransformProcessor(
+      sqlJob([write(SOURCE), write(A, "other")])
+    );
+
+    expect(result.writesByTarget).toEqual([
+      {
+        targetConnectorEntityId: A,
+        targetLabel: `Label ${A}`,
+        matchedBy: "key",
+        recordsFilled: 2,
+        recordsAdded: 2,
+      },
+      {
+        targetConnectorEntityId: SOURCE,
+        targetLabel: `Label ${SOURCE}`,
+        matchedBy: "record",
+        recordsFilled: 4,
+        recordsAdded: 0,
+      },
+    ]);
+  });
+
+  it("leaves out a target whose writes threw, and keeps its sibling's counts", async () => {
+    mockUpsertSuccesses.mockImplementation(async (o) => {
+      if (o.targetConnectorEntityId === B) throw new Error("22P02 bad input");
+      return splitByKey(o);
+    });
+
+    const result = await bulkTransformProcessor(
+      sqlJob([write(A), write(B, "other")])
+    );
+
+    expect(
+      result.writesByTarget?.map((w) => w.targetConnectorEntityId)
+    ).toEqual([A]);
+    expect(result.writesByTarget?.[0]).toMatchObject({
+      recordsFilled: 2,
+      recordsAdded: 2,
+    });
+  });
+
+  it("names a target by its id when its label is missing or can't be read", async () => {
+    mockTargetLabels.mockResolvedValueOnce(new Map());
+    const missing = await bulkTransformProcessor(sqlJob([write(A)]));
+    expect(missing.writesByTarget?.[0]?.targetLabel).toBe(A);
+
+    mockRunBatch
+      .mockReset()
+      .mockResolvedValueOnce(page(["a"]))
+      .mockResolvedValue({ rowsCommitted: 0, rows: [] });
+    mockTargetLabels.mockRejectedValueOnce(new Error("connection reset"));
+    const unreadable = await bulkTransformProcessor(sqlJob([write(A)]));
+    expect(unreadable.writesByTarget?.[0]).toMatchObject({
+      targetLabel: A,
+      recordsFilled: 1,
+    });
+  });
+
+  it("carries the counts on the tool and whole-source paths", async () => {
+    mockCountSourceRows.mockResolvedValue(2);
+    mockFetchSourceBatch.mockResolvedValueOnce([
+      { c_id: "p-1", entity_record_id: "er-1" },
+      { c_id: "new-2", entity_record_id: "er-2" },
+    ]);
+    mockLookupBulkDispatchable.mockResolvedValue({
+      executor: async () => ({ km: 5 }),
+      metadata: { maxConcurrency: 2, timeoutMs: 5_000, idempotent: true },
+    });
+    const tool = await bulkTransformProcessor(
+      makeJob({
+        userId: "user-1",
+        stationId: "st-1",
+        keyField: "c_id",
+        batchSize: 10,
+        targetConnectorEntityIds: [A],
+        expression: {
+          kind: "tool",
+          ref: "compute_x",
+          writes: [
+            {
+              targetConnectorEntityId: A,
+              column: "c_km",
+              valueFrom: { kind: "tool_path", path: "km" },
+            },
+          ],
+        },
+      })
+    );
+    expect(tool.writesByTarget).toEqual([
+      expect.objectContaining({ recordsFilled: 1, recordsAdded: 1 }),
+    ]);
+
+    mockComputeStaging
+      .mockReset()
+      .mockResolvedValue({ stagedRows: 2, computeMs: 1 });
+    mockReadStagedPage
+      .mockReset()
+      .mockResolvedValueOnce({
+        rows: page(["r1", "r2"]).rows,
+        lastEntityRecordId: "er-r2",
+      })
+      .mockResolvedValue({ rows: [] });
+    const whole = await bulkTransformProcessor(
+      makeJob({
+        targetConnectorEntityIds: [SOURCE],
+        keyField: undefined,
+        expression: {
+          kind: "sql",
+          value: 'sum("c_amount") OVER (ORDER BY "c_day") AS acreage',
+          writes: [write(SOURCE)],
+        },
+      })
+    );
+    expect(whole.writesByTarget).toEqual([
+      expect.objectContaining({
+        targetConnectorEntityId: SOURCE,
+        matchedBy: "record",
+        recordsFilled: 2,
+      }),
+    ]);
+  });
+
+  it("has no per-target counts when nothing was written", async () => {
+    mockCountSourceRows.mockResolvedValue(0);
+    mockRunBatch.mockReset().mockResolvedValue({ rowsCommitted: 0, rows: [] });
+
+    const result = await bulkTransformProcessor(sqlJob([write(A)]));
+
+    expect(result.writesByTarget).toBeUndefined();
+    expect(mockTargetLabels).not.toHaveBeenCalled();
   });
 });
