@@ -356,7 +356,7 @@ async function runToolDispatchLoop(
 
     // #1444: the batch event isn't stored, and the block subscribes after
     // the turn ends, so a stream opened mid-run reads the count from here.
-    await JobEventsService.updateProgress(opts.jobId, {
+    await reportProgress(opts.jobId, {
       processed: recordsProcessed,
       total: totalRecords,
     });
@@ -406,6 +406,25 @@ function dedupesByKey(opts: {
  * user cancelled it. #1417: a cancel can't remove a running BullMQ job, so it
  * shows only on the row; checking the queue alone let every loop write on.
  */
+/**
+ * Store a batch's count on the job (#1444). The count is advisory: a failed
+ * write is logged, never thrown, so it can't fail a job whose batches
+ * committed.
+ */
+async function reportProgress(
+  jobId: string,
+  update: { processed: number; total: number }
+): Promise<void> {
+  try {
+    await JobEventsService.updateProgress(jobId, update);
+  } catch (err) {
+    logger.warn(
+      { jobId, err: err instanceof Error ? err.message : String(err) },
+      "bulk_transform: storing a batch's progress failed; the job continues"
+    );
+  }
+}
+
 async function cancelRequested(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   bullJob: any,
@@ -555,7 +574,7 @@ async function runSqlBatchLoop(
 
     // #1444: the batch event isn't stored, and the block subscribes after
     // the turn ends, so a stream opened mid-run reads the count from here.
-    await JobEventsService.updateProgress(opts.jobId, {
+    await reportProgress(opts.jobId, {
       processed: recordsProcessed,
       total: totalRecords,
     });

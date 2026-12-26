@@ -260,6 +260,9 @@ export const createJobsWorker = (
 
       await JobEventsService.transition(jobId, "active", {
         progress: 0,
+        // #1444: every transform stores a per-batch count, and a retry starts
+        // its batches over, so the previous attempt's count is cleared.
+        progressDetail: null,
         // Explicit null CLEARS the previous attempt's message. Omitting the
         // key leaves it, which is how a retry came to read
         // `status=active, progress=88, error="Fetch failed: fetch failed"`

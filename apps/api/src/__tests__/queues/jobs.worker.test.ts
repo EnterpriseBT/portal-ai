@@ -284,6 +284,25 @@ describe("jobs worker keeps a bulk transform's cancel (#1417)", () => {
     mockTransitionUnlessCancelled.mockClear();
   });
 
+  // #1444: every transform stores a per-batch count; a retry starts its
+  // batches over, so the failed attempt's count mustn't greet a new stream.
+  it("clears the previous attempt's stored progress when an attempt starts", async () => {
+    createJobsWorker({
+      bulk_transform: async () => ({
+        recordsProcessed: 0,
+        recordsFailed: 0,
+        recordsSucceeded: 0,
+        durationMs: 1,
+      }),
+    } as never);
+    await captured!(job("bulk_transform"));
+    expect(mockTransition).toHaveBeenCalledWith(
+      "job-1",
+      "active",
+      expect.objectContaining({ progress: 0, progressDetail: null })
+    );
+  });
+
   it("writes completion through the guard", async () => {
     createJobsWorker({
       bulk_transform: async () => ({

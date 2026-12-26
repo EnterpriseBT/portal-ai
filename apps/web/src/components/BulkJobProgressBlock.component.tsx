@@ -115,10 +115,9 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
       return {
         ...state,
         phase: state.phase === null ? null : "writing",
-        recordsProcessed: Math.max(
-          state.recordsProcessed,
-          action.recordsProcessed
-        ),
+        // Live and in order, so it's taken as given: a retried attempt
+        // starts its batches over (#1444 review).
+        recordsProcessed: action.recordsProcessed,
         totalRecords: action.totalRecords,
         failureCount: action.failureCount ?? state.failureCount,
         batchDurationMsAvg:

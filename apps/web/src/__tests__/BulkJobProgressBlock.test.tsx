@@ -318,7 +318,7 @@ describe("a count stored on the job (#1444)", () => {
     expect(next.totalRecords).toBe(1500);
   });
 
-  it("never lowers a count it already shows", () => {
+  it("never lowers a count it already shows from a stored one", () => {
     const state = makeState({ recordsProcessed: 450, totalRecords: 1500 });
     expect(
       bulkJobProgressReducer(state, {
@@ -326,14 +326,19 @@ describe("a count stored on the job (#1444)", () => {
         recordsProcessed: 400,
       }).recordsProcessed
     ).toBe(450);
+  });
+
+  // A retried attempt starts its batches over; its batch events are live.
+  it("follows a batch's count down when a retry starts over", () => {
+    const state = makeState({ recordsProcessed: 2000, totalRecords: 3000 });
     expect(
       bulkJobProgressReducer(state, {
         kind: "batch",
-        recordsProcessed: 400,
-        totalRecords: 1500,
+        recordsProcessed: 1000,
+        totalRecords: 3000,
         batchDurationMs: 10,
       }).recordsProcessed
-    ).toBe(450);
+    ).toBe(1000);
   });
 
   it("keeps advancing on the batches after it", () => {

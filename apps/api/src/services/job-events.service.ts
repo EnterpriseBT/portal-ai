@@ -85,6 +85,8 @@ export class JobEventsService {
        */
       error: string | null;
       result: Record<string, unknown>;
+      /** `null` clears the previous attempt's stored count (#1444). */
+      progressDetail: null;
       /**
        * Which attempt this is, 1-based (#441). Nothing could write this
        * before, so `jobs.attempts` sat at 0 through every retry and the DB

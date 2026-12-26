@@ -286,6 +286,25 @@ describe("bulkTransformProcessor — SQL path (Phase 2 slice 0)", () => {
     );
   });
 
+  // #1444: the count is advisory; a failed write of it never fails a job
+  // whose batches committed.
+  it("finishes the job when storing a batch's count fails", async () => {
+    mockCountSourceRows.mockResolvedValue(2_000);
+    const smallRows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r-${i}`, c_acreage: i }));
+    mockRunBatch
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) })
+      .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) });
+    mockUpdateProgress
+      .mockClear()
+      .mockRejectedValueOnce(new Error("connection reset"));
+
+    const result = await bulkTransformProcessor(makeJob());
+
+    expect(result.recordsProcessed).toBe(2_000);
+    expect(mockPublishCustomEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("#671: threads sourceFilter into the SQL-kind count and every batch read", async () => {
     mockCountSourceRows.mockResolvedValue(2);
     mockRunBatch.mockResolvedValueOnce({
