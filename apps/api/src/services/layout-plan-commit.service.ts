@@ -941,9 +941,17 @@ export class LayoutPlanCommitService {
         { includeDeleted: true },
         tx
       );
-    const existingBySourceId = new Map(
-      existingRows.map((r) => [r.sourceId, r])
-    );
+    // #1442: a key can hold a live record and deleted ones (a write after a
+    // delete adds a new record). Match the live one; bring a deleted one back
+    // only when no live record holds the key, or the resurrected row would
+    // collide with the live one on the entity's source-id index.
+    const existingBySourceId = new Map<string, (typeof existingRows)[number]>();
+    for (const row of existingRows) {
+      const held = existingBySourceId.get(row.sourceId);
+      if (!held || (held.deleted !== null && row.deleted === null)) {
+        existingBySourceId.set(row.sourceId, row);
+      }
+    }
 
     // #968: coerce each value to its column's type, as REST sync and
     // revalidation do. Raw cell text bound into a typed wide-table column

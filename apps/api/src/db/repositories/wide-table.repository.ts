@@ -417,6 +417,38 @@ export class WideTableRepository {
   }
 
   /**
+   * #1442: mark deleted the live rows under these keys whose record is
+   * deleted, before a write inserts a row under one of them. The key index
+   * holds one live row per key, and a reap's best-effort mark
+   * (`markDeletedFromRecordsBestEffort`) can leave a deleted record's row
+   * live until the next reap; without this, a new record under its key would
+   * fail the write with a duplicate key. One indexed UPDATE per chunk, which
+   * normally changes nothing.
+   */
+  async markRowsOfDeletedRecordsForKeys(
+    connectorEntityId: string,
+    sourceIds: ReadonlyArray<string>,
+    client: DbClient = db
+  ): Promise<void> {
+    if (sourceIds.length === 0) return;
+    const table = sql.raw(`"${this.tableName(connectorEntityId)}"`);
+    for (let i = 0; i < sourceIds.length; i += WIDE_TABLE_CHUNK_SIZE) {
+      const keys = sql.join(
+        sourceIds.slice(i, i + WIDE_TABLE_CHUNK_SIZE).map((k) => sql`${k}`),
+        sql`, `
+      );
+      await (client as typeof db).execute(sql`
+        UPDATE ${table} w SET "deleted" = er."deleted"
+        FROM "entity_records" er
+        WHERE w."source_id" IN (${keys})
+          AND w."deleted" IS NULL
+          AND er."id" = w."entity_record_id"
+          AND er."deleted" IS NOT NULL
+      `);
+    }
+  }
+
+  /**
    * Bulk upsert into the wide table. `rows` must each carry every
    * metadata column (`entity_record_id`, `organization_id`,
    * `synced_at`, `is_valid`, `source_id`). Data columns are looked up
@@ -506,6 +538,11 @@ export class WideTableRepository {
 
     for (let i = 0; i < rows.length; i += WIDE_TABLE_CHUNK_SIZE) {
       const chunk = rows.slice(i, i + WIDE_TABLE_CHUNK_SIZE);
+      await this.markRowsOfDeletedRecordsForKeys(
+        connectorEntityId,
+        chunk.map((row) => String(row["source_id"])),
+        client
+      );
       const tuples = chunk.map((row) => {
         const valueExprs = colsInOrder.map((col) =>
           wideValueExpr(row, col, pgTypeByColumn.get(col) ?? "text")

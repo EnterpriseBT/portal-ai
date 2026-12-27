@@ -278,14 +278,51 @@ export class WideTableReconcilerService {
           )} ON ${tableName} ("organization_id")`
         )
       );
+      // One live row per key, as entity_records' own index (#1442): a
+      // deleted record keeps its wide row (#450), and a new record under its
+      // key must not collide with it. Existing tables got this through
+      // migration 0173; IF NOT EXISTS checks the name only.
+      const sourceIdIndex = quoteIdent(
+        `er__${connectorEntityId}__source_id_unique`
+      );
+      await this.rebuildFullSourceIdIndex(tableName, sourceIdIndex, tx);
       await (tx as typeof db).execute(
         sql.raw(
-          `CREATE UNIQUE INDEX IF NOT EXISTS ${quoteIdent(
-            `er__${connectorEntityId}__source_id_unique`
-          )} ON ${tableName} ("source_id")`
+          `CREATE UNIQUE INDEX IF NOT EXISTS ${sourceIdIndex} ` +
+            `ON ${tableName} ("source_id") WHERE "deleted" IS NULL`
         )
       );
     });
+  }
+
+  /**
+   * Drop a key index that still covers deleted rows (#1442), so the
+   * `CREATE … IF NOT EXISTS` after it builds the live-rows-only one. Migration
+   * 0173 rebuilt every table it found; a table an older API task created
+   * after it ran (a rolling deploy) still has the full index, and boot's
+   * reconcile of every entity heals it here. Rows whose record is deleted are
+   * marked first, as the migration does, so two live rows never share a key.
+   */
+  private async rebuildFullSourceIdIndex(
+    quotedTable: string,
+    quotedIndex: string,
+    tx: DbClient
+  ): Promise<void> {
+    const rows = (await (tx as typeof db).execute(sql`
+      SELECT x.indpred IS NULL AS full_index
+      FROM pg_index x
+      WHERE x.indexrelid = to_regclass(${quotedIndex})
+    `)) as unknown as Array<{ full_index: boolean }>;
+    if (!rows[0]?.full_index) return;
+    await (tx as typeof db).execute(
+      sql.raw(
+        `UPDATE ${quotedTable} w SET "deleted" = er."deleted" ` +
+          `FROM "entity_records" er ` +
+          `WHERE er."id" = w."entity_record_id" ` +
+          `AND er."deleted" IS NOT NULL AND w."deleted" IS NULL`
+      )
+    );
+    await (tx as typeof db).execute(sql.raw(`DROP INDEX ${quotedIndex}`));
   }
 
   /**

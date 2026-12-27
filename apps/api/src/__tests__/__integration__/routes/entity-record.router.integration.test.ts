@@ -3835,3 +3835,100 @@ describe("Entity Record Router — search (#821)", () => {
     expect(new Set(seen).size).toBe(3);
   });
 });
+
+describe("Entity Record Router — a deleted record's key (#1442)", () => {
+  let connection!: ReturnType<typeof postgres>;
+  let db!: ReturnType<typeof drizzle>;
+
+  beforeEach(async () => {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL not set");
+    }
+    connection = postgres(process.env.DATABASE_URL, { max: 1 });
+    db = drizzle(connection, { schema });
+    await teardownOrg(db);
+  });
+
+  afterEach(async () => {
+    await connection.end();
+  });
+
+  /** A record keyed `k-2`, deleted through the API as a user deletes it. */
+  async function seedDeletedKey() {
+    const stack = await seedFullStack(db);
+    const row = createEntityRecord(
+      stack.organizationId,
+      stack.connectorEntityId,
+      { name: "Before" },
+      "k-2",
+      stack.userId
+    );
+    await insertEntityRecordsWithWide(db, stack.connectorEntityId, [row]);
+    const del = await request(app)
+      .delete(
+        `/api/connector-entities/${stack.connectorEntityId}/records/${row.id}`
+      )
+      .set("Authorization", "Bearer test-token");
+    expect(del.status).toBe(200);
+    return { ...stack, deletedId: row.id };
+  }
+
+  async function liveRecordsKeyed(connectorEntityId: string, key: string) {
+    const rows = await db
+      .select({ id: entityRecords.id, deleted: entityRecords.deleted })
+      .from(entityRecords)
+      .where(eq(entityRecords.connectorEntityId, connectorEntityId));
+    return { all: rows, live: rows.filter((r) => r.deleted == null), key };
+  }
+
+  async function wideRowsKeyed(connectorEntityId: string, key: string) {
+    return (await db.execute(
+      sql.raw(
+        `SELECT "entity_record_id", "deleted" FROM "er__${connectorEntityId}" WHERE "source_id" = '${key}'`
+      )
+    )) as unknown as Array<{ entity_record_id: string; deleted: unknown }>;
+  }
+
+  it("creates a new record under the key", async () => {
+    const t = await seedDeletedKey();
+    const res = await request(app)
+      .post(`/api/connector-entities/${t.connectorEntityId}/records`)
+      .set("Authorization", "Bearer test-token")
+      .send({ sourceId: "k-2", normalizedData: { name: "After" } });
+    expect(res.status).toBe(201);
+
+    const { live, all } = await liveRecordsKeyed(t.connectorEntityId, "k-2");
+    expect(all).toHaveLength(2);
+    expect(live).toHaveLength(1);
+    expect(live[0]!.id).not.toBe(t.deletedId);
+    const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
+    expect(wide.filter((w) => w.deleted == null)).toEqual([
+      { entity_record_id: live[0]!.id, deleted: null },
+    ]);
+  });
+
+  it("imports a row under the key as a new record", async () => {
+    const t = await seedDeletedKey();
+    const res = await request(app)
+      .post(`/api/connector-entities/${t.connectorEntityId}/records/import`)
+      .set("Authorization", "Bearer test-token")
+      .send({
+        records: [
+          {
+            data: { name: "After" },
+            normalizedData: { name: "After" },
+            sourceId: "k-2",
+            checksum: "c-k-2",
+          },
+        ],
+      });
+    expect(res.status).toBe(201);
+
+    const { live, all } = await liveRecordsKeyed(t.connectorEntityId, "k-2");
+    expect(all).toHaveLength(2);
+    expect(live).toHaveLength(1);
+    expect(live[0]!.id).not.toBe(t.deletedId);
+    const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
+    expect(wide.filter((w) => w.deleted == null)).toHaveLength(1);
+  });
+});

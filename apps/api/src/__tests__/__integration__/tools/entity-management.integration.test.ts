@@ -626,6 +626,63 @@ describe("Entity management tool integration", () => {
     });
   });
 
+  describe("a deleted record's key (#1442)", () => {
+    it("entity_record_create adds a new record under it", async () => {
+      const s = await seed(db);
+      const createTool = new EntityRecordCreateTool().build(
+        s.stationId,
+        s.organizationId,
+        s.userId,
+        null
+      );
+      const create = async () =>
+        (await createTool.execute!(
+          {
+            items: [
+              {
+                connectorEntityId: s.connectorEntityId,
+                sourceId: "k-2",
+                data: { name: "Alice" },
+              },
+            ],
+          },
+          toolOpts
+        )) as Record<string, unknown>;
+      const first = await create();
+      const deletedId = (first.items as any[])[0].entityId as string;
+      const deleteTool = new EntityRecordDeleteTool().build(
+        s.stationId,
+        s.userId
+      );
+      const deleted = (await deleteTool.execute!(
+        {
+          items: [
+            {
+              connectorEntityId: s.connectorEntityId,
+              entityRecordId: deletedId,
+            },
+          ],
+        },
+        toolOpts
+      )) as Record<string, unknown>;
+      expect(deleted.success).toBe(true);
+
+      const again = await create();
+      expect(again.success).toBe(true);
+      const newId = (again.items as any[])[0].entityId as string;
+      expect(newId).not.toBe(deletedId);
+
+      const rows = await db
+        .select({ id: entityRecords.id, deleted: entityRecords.deleted })
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, s.connectorEntityId));
+      expect(rows.filter((r) => r.deleted == null).map((r) => r.id)).toEqual([
+        newId,
+      ]);
+      expect(rows.find((r) => r.id === deletedId)?.deleted).not.toBeNull();
+    });
+  });
+
   // ── connector_entity_delete ───────────────────────────────────
 
   describe("connector_entity_delete", () => {

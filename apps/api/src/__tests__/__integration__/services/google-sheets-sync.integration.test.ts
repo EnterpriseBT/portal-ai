@@ -750,6 +750,73 @@ describe("googleSheetsAdapter.syncInstance", () => {
     expect(liveAlice[0]?.deletedBy).toBeNull();
   });
 
+  // #1442: a write after a delete adds a new record under the key, so a key
+  // can hold a live record and a deleted one. The sync fills the live one and
+  // leaves the deleted one deleted; bringing it back collided with the live
+  // record and failed the whole sync.
+  it("fills the live record when a key also holds a deleted one", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+    });
+    const [liveAlice] = await db
+      .select()
+      .from(entityRecords)
+      .where(
+        and(
+          eq(entityRecords.connectorEntityId, entityId),
+          eq(entityRecords.sourceId, "alice@example.com")
+        )
+      );
+    // Inserted after the live record, so it is read after it too.
+    const deletedId = generateId();
+    await db.insert(entityRecords).values({
+      id: deletedId,
+      organizationId,
+      connectorEntityId: entityId,
+      data: { email: "alice@example.com", name: "Old Alice" },
+      sourceId: "alice@example.com",
+      checksum: "cs:old-alice",
+      syncedAt: now - 2000,
+      origin: "sync",
+      validationErrors: null,
+      isValid: true,
+      created: now - 2000,
+      createdBy: "test",
+      updated: null,
+      updatedBy: null,
+      deleted: now - 1500,
+      deletedBy: userId,
+    } as never);
+
+    fetchMock.mockResolvedValueOnce(
+      mockFetchResponse(
+        mockSheetsApiResponse([
+          { email: "alice@example.com", name: "Alice Renamed" },
+          { email: "bob@example.com", name: "Bob" },
+        ])
+      )
+    );
+
+    await googleSheetsAdapter.syncInstance!(instance, userId);
+
+    const alices = await db
+      .select()
+      .from(entityRecords)
+      .where(
+        and(
+          eq(entityRecords.connectorEntityId, entityId),
+          eq(entityRecords.sourceId, "alice@example.com")
+        )
+      );
+    const live = alices.filter((r) => r.deleted === null);
+    expect(live.map((r) => r.id)).toEqual([liveAlice!.id]);
+    expect(live[0]?.data).toMatchObject({ name: "Alice Renamed" });
+    expect(alices.find((r) => r.id === deletedId)?.deleted).not.toBeNull();
+  });
+
   // #968: a resurrected record is coerced like any other. "Alice" can't be a
   // number, so it's stored null and the record is invalid, not a 22P02.
   it("coerces a resurrected record's values and marks it invalid when one doesn't parse", async () => {

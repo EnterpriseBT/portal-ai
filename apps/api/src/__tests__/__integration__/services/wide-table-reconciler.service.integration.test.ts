@@ -567,6 +567,75 @@ describe("WideTableReconcilerService integration tests", () => {
     // Postgres normalises CREATE UNIQUE INDEX into the indexdef string.
     expect(rows[0]!.indexdef).toMatch(/UNIQUE INDEX/);
     expect(rows[0]!.indexdef).toMatch(/\(source_id\)/);
+    // #1442: one live row per key, as entity_records' index; a deleted
+    // record's row doesn't block a new record under its key.
+    expect(rows[0]!.indexdef).toMatch(/WHERE \(deleted IS NULL\)$/);
+  });
+
+  // #1442: a table an older API task created after migration 0173 ran still
+  // has the index over every row. ensureTable (boot reconciles every entity)
+  // rebuilds it for live rows only, marking a drifted row deleted first.
+  it("ensureTable rebuilds a key index that still covers deleted rows", async () => {
+    await reconciler.ensureTable(entityId, db);
+    const table = `er__${entityId}`;
+    const indexName = `${table}__source_id_unique`;
+    await db.execute(sql.raw(`DROP INDEX "${indexName}"`));
+    await db.execute(
+      sql.raw(`CREATE UNIQUE INDEX "${indexName}" ON "${table}" ("source_id")`)
+    );
+    const now = Date.now();
+    const record = (id: string, sourceId: string, deleted: number | null) => ({
+      id,
+      organizationId: orgId,
+      connectorEntityId: entityId,
+      data: {},
+      sourceId,
+      checksum: "cs",
+      syncedAt: now,
+      origin: "sync",
+      validationErrors: null,
+      isValid: true,
+      created: now,
+      createdBy: "test",
+      updated: null,
+      updatedBy: null,
+      deleted,
+      deletedBy: deleted ? "test" : null,
+    });
+    const liveId = generateId();
+    const driftedId = generateId();
+    await (db as ReturnType<typeof drizzle>)
+      .insert(schema.entityRecords)
+      .values([
+        record(liveId, "k-1", null),
+        record(driftedId, "k-2", now),
+      ] as never);
+    // The drifted record is deleted, but its wide row was never marked.
+    await db.execute(
+      sql.raw(
+        `INSERT INTO "${table}" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id") VALUES ` +
+          `('${liveId}', '${orgId}', ${now}, true, 'k-1'), ` +
+          `('${driftedId}', '${orgId}', ${now}, true, 'k-2')`
+      )
+    );
+
+    await reconciler.ensureTable(entityId, db);
+
+    const idx = (await db.execute(
+      sql`SELECT indexdef FROM pg_indexes
+          WHERE schemaname = 'public' AND indexname = ${indexName}`
+    )) as unknown as Array<{ indexdef: string }>;
+    expect(idx).toHaveLength(1);
+    expect(idx[0]!.indexdef).toMatch(/WHERE \(deleted IS NULL\)$/);
+    const rows = (await db.execute(
+      sql.raw(
+        `SELECT "source_id", "deleted" FROM "${table}" ORDER BY "source_id"`
+      )
+    )) as unknown as Array<{ source_id: string; deleted: string | null }>;
+    expect(rows.map((r) => [r.source_id, r.deleted !== null])).toEqual([
+      ["k-1", false],
+      ["k-2", true],
+    ]);
   });
 
   // ── Case C — slice-0 migration backfills existing tables ─────────
