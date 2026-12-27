@@ -139,9 +139,11 @@ const InputSchema = z.object({
     .optional()
     .describe(
       "Only for writes to another entity: the source wide-column matched " +
-        "against that entity's `source_id`, or its `matchBy` column (a key no record holds adds a " +
-        "record; a source record with no key value writes nothing there " +
-        "and fails as `BULK_TRANSFORM_KEY_MISSING`), e.g. `c_parcel_id`. " +
+        "against that entity's `source_id` (a key no record holds adds a " +
+        "record) or, for a `matchBy` target, against its match column (a " +
+        "key no record holds adds nothing), e.g. `c_parcel_id`. A source " +
+        "record with no key value writes nothing there and fails as " +
+        "`BULK_TRANSFORM_KEY_MISSING`. " +
         "Leave it out when every write " +
         "targets the source entity: those fill the source records themselves."
     ),
@@ -220,7 +222,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "**Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is " +
     "rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, " +
     "and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. " +
-    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key. " +
+    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key, nor a `BULK_TRANSFORM_KEY_INVALID` one until its key is a number. " +
     "Needs write permission on every target entity and read permission on the source.";
 
   get schema() {

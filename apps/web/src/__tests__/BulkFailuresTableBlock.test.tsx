@@ -105,6 +105,47 @@ describe("BulkFailuresTableBlockUI", () => {
     expect(onRetry).toHaveBeenCalledWith(["row-7"]);
   });
 
+  it("leaves keys a number column can't compare out of Retry, unless another failure can be retried", async () => {
+    const invalid = (sourceKey: string) => ({
+      sourceKey,
+      error: { code: "BULK_TRANSFORM_KEY_INVALID", message: "Not a number" },
+    });
+    const onRetry = jest.fn();
+    const { unmount } = render(
+      <BulkFailuresTableBlockUI
+        content={{
+          ...content,
+          failures: [
+            invalid("L2"),
+            invalid("L9"),
+            // L9 also failed on another target for a reason a retry can clear.
+            {
+              sourceKey: "L9",
+              error: { code: "TOOL_ERROR", message: "Timed out" },
+            },
+            ...content.failures,
+          ],
+        }}
+        onRetryFailedOnly={onRetry}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry failed only" })
+    );
+    expect(onRetry).toHaveBeenCalledWith(["L9", "row-7"]);
+    unmount();
+
+    render(
+      <BulkFailuresTableBlockUI
+        content={{ ...content, failures: [invalid("L2"), invalid("L3")] }}
+        onRetryFailedOnly={onRetry}
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry failed only" })
+    ).not.toBeInTheDocument();
+  });
+
   it("leaves blank keys out of Retry, and hides it when every key is blank", async () => {
     const missing = {
       sourceKey: "",
