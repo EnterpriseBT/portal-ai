@@ -1047,6 +1047,9 @@ export enum ApiCode {
    *  source record has no key value (NULL, empty or only spaces), so a
    *  write to another entity matched by key wrote nothing for it. */
   BULK_TRANSFORM_KEY_MISSING = "BULK_TRANSFORM_KEY_MISSING",
+  /** #1441: a record's key isn't a number, so it can't be compared with the
+   *  number column the transform fills another entity's records by. */
+  BULK_TRANSFORM_KEY_INVALID = "BULK_TRANSFORM_KEY_INVALID",
 
   // Large-data-ops — reads (#85)
   /** The query handle's cached data has expired from Redis (24h TTL). */
@@ -1202,6 +1205,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Inspect the failed records' source ids and retry, or accept the partial.",
   [ApiCode.BULK_TRANSFORM_KEY_MISSING]:
     "Give the record a key value, then retry it. Until then it can't be matched to a record in the other entity.",
+  [ApiCode.BULK_TRANSFORM_KEY_INVALID]:
+    "Correct the record's key to a number, or match by a text column instead.",
   [ApiCode.READ_HANDLE_EXPIRED]:
     "Re-run the original query to refresh the chart's data.",
   [ApiCode.READ_STREAM_INTERRUPTED]: "Reload to refetch the cached snapshot.",

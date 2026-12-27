@@ -4,6 +4,8 @@ import type { TypedJobProcessor } from "../jobs.worker.js";
 import {
   BulkTransformService,
   BulkTransformCancelledError,
+  isNumericKey,
+  type MatchByEntry,
 } from "../../services/bulk-transform.service.js";
 import { parseTransformProjection } from "../../services/portal-sql-parse.util.js";
 import {
@@ -65,6 +67,7 @@ export const bulkTransformProcessor: TypedJobProcessor<
     targetConnectorEntityIds,
     expression,
     keyField,
+    matchBy,
     batchSize,
   } = bullJob.data;
   // `organizationId` lives on the Job row metadata; threaded through
@@ -105,40 +108,56 @@ export const bulkTransformProcessor: TypedJobProcessor<
   // #1417: a whole-source job the user cancelled, in either phase, isn't
   // charged.
   let charge = true;
-  if (expression.kind === "tool") {
-    result = await runToolDispatchLoop(bullJob, {
-      jobId,
-      sourceConnectorEntityId,
-      organizationId,
-      toolRef: expression.ref,
-      toolArgs: expression.args,
-      writes: expression.writes,
-      keyField,
-      batchSize,
-      whereSqlFragment,
-      userId,
-      sourcePortalId,
-    });
-  } else {
-    const sqlOpts = {
-      jobId,
-      sourceConnectorEntityId,
-      organizationId,
-      expression: expression.value,
-      writes: expression.writes,
-      keyField,
-      batchSize,
-      userId,
-      sourcePortalId,
-      whereSqlFragment,
-    };
-    if (isWholeSource(expression.value)) {
-      const run = await runWholeSourceLoop(bullJob, sqlOpts);
-      result = run.result;
-      charge = !run.cancelled;
-    } else {
-      result = await runSqlBatchLoop(bullJob, sqlOpts);
+  try {
+    // #1441: the targets filled by a column are matched against a snapshot
+    // taken here, before any batch; a failure fails the job with nothing
+    // written. The tables go however the job ends.
+    if (matchBy) {
+      await BulkTransformService.buildMatchTables({
+        jobId,
+        organizationId,
+        matchBy,
+      });
     }
+    if (expression.kind === "tool") {
+      result = await runToolDispatchLoop(bullJob, {
+        jobId,
+        sourceConnectorEntityId,
+        organizationId,
+        toolRef: expression.ref,
+        toolArgs: expression.args,
+        writes: expression.writes,
+        keyField,
+        matchBy,
+        batchSize,
+        whereSqlFragment,
+        userId,
+        sourcePortalId,
+      });
+    } else {
+      const sqlOpts = {
+        jobId,
+        sourceConnectorEntityId,
+        organizationId,
+        expression: expression.value,
+        writes: expression.writes,
+        keyField,
+        matchBy,
+        batchSize,
+        userId,
+        sourcePortalId,
+        whereSqlFragment,
+      };
+      if (isWholeSource(expression.value)) {
+        const run = await runWholeSourceLoop(bullJob, sqlOpts);
+        result = run.result;
+        charge = !run.cancelled;
+      } else {
+        result = await runSqlBatchLoop(bullJob, sqlOpts);
+      }
+    }
+  } finally {
+    if (matchBy) await BulkTransformService.dropMatchTables(jobId);
   }
 
   // #1425: a run the worker will classify as failed (nothing written, some
@@ -188,6 +207,8 @@ async function runToolDispatchLoop(
      *  out to every unique `targetConnectorEntityId` per batch. */
     writes: BulkTransformWrite[];
     keyField?: string;
+    /** #1441: targets filled by one of their columns. */
+    matchBy?: MatchByEntry[];
     batchSize: number;
     whereSqlFragment?: string;
     userId: string;
@@ -250,7 +271,7 @@ async function runToolDispatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
-  const writesAcc = new WritesAccumulator();
+  const writesAcc = new WritesAccumulator(opts.matchBy);
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   let nulStrippedValues = 0;
@@ -332,6 +353,7 @@ async function runToolDispatchLoop(
       jobId: opts.jobId,
       userId: opts.userId,
       sourcePortalId: opts.sourcePortalId,
+      matchBy: opts.matchBy,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
     writesAcc.absorb(fanOut.writes);
@@ -491,6 +513,8 @@ async function runSqlBatchLoop(
     expression: string;
     writes: BulkTransformWrite[];
     keyField?: string;
+    /** #1441: targets filled by one of their columns. */
+    matchBy?: MatchByEntry[];
     batchSize: number;
     userId: string;
     sourcePortalId: string | null;
@@ -524,7 +548,7 @@ async function runSqlBatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
-  const writesAcc = new WritesAccumulator();
+  const writesAcc = new WritesAccumulator(opts.matchBy);
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
@@ -584,6 +608,7 @@ async function runSqlBatchLoop(
       jobId: opts.jobId,
       userId: opts.userId,
       sourcePortalId: opts.sourcePortalId,
+      matchBy: opts.matchBy,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
     writesAcc.absorb(fanOut.writes);
@@ -734,7 +759,7 @@ async function runWholeSourceLoop(
     const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
       [];
     const droppedAcc = new DroppedAccumulator();
-    const writesAcc = new WritesAccumulator();
+    const writesAcc = new WritesAccumulator(opts.matchBy);
     let recordsSkipped = 0;
     let recordsUnwritten = 0;
     let cancelled = false;
@@ -780,6 +805,7 @@ async function runWholeSourceLoop(
         jobId: opts.jobId,
         userId: opts.userId,
         sourcePortalId: opts.sourcePortalId,
+        matchBy: opts.matchBy,
       });
       droppedAcc.absorb(fanOut.droppedByTarget);
       writesAcc.absorb(fanOut.writes);
@@ -893,6 +919,39 @@ async function missingKeyFailures(args: {
   return failures;
 }
 
+/**
+ * #1441: one failure per record whose key isn't a number, on a target filled
+ * by a number column. Like `missingKeyFailures`, each names its record and
+ * the target, since the failures table has nowhere else to show them.
+ */
+async function invalidKeyFailures(args: {
+  records: Array<{ sourceKey: string; recordId: string }>;
+  targetId: string;
+  writes: BulkTransformWrite[];
+  organizationId: string;
+}): Promise<NonNullable<BulkTransformResult["partialFailures"]>> {
+  const labels = await BulkTransformService.targetLabels(args.organizationId, [
+    args.targetId,
+  ]);
+  const target = labels.get(args.targetId) ?? "the other entity";
+  const recommendation =
+    ApiCodeDefaultRecommendation[ApiCode.BULK_TRANSFORM_KEY_INVALID];
+  const column = args.writes.find(
+    (w) => w.targetConnectorEntityId === args.targetId
+  )?.column;
+  return args.records.map((r) => ({
+    sourceKey: r.sourceKey,
+    targetConnectorEntityId: args.targetId,
+    ...(column !== undefined ? { column } : {}),
+    error: {
+      success: false,
+      code: ApiCode.BULK_TRANSFORM_KEY_INVALID,
+      message: `Record ${r.recordId} has a key that isn't a number, so it can't match the number column ${target}'s records are matched on. Nothing was written to ${target} for it.`,
+      ...(recommendation ? { recommendation } : {}),
+    },
+  }));
+}
+
 interface FanOutRecord {
   sourceKey: string;
   /** #1418: the source record's entity_record_id. */
@@ -915,8 +974,9 @@ interface FanOutResult {
   writes: Map<string, TargetMatch>;
 }
 
-/** #1422: the source entity is filled by record id; another, by key. */
-type TargetMatch = "record" | "key";
+/** #1422: the source entity is filled by record id; another, by key, or
+ *  (#1441) by one of its own columns. */
+type TargetMatch = "record" | "key" | "column";
 
 /**
  * Per-batch fan-out: shape each record's `writes[]` into per-target
@@ -942,7 +1002,15 @@ async function fanOutBatch(args: {
   jobId: string;
   userId: string;
   sourcePortalId: string | null;
+  /** #1441: targets filled by one of their columns; never inserted into. */
+  matchBy?: MatchByEntry[];
 }): Promise<FanOutResult> {
+  const plans = new Map(
+    (args.matchBy ?? []).map((entry, index) => [
+      entry.targetConnectorEntityId,
+      { entry, index },
+    ])
+  );
   // Group successes by target.
   const perTarget = new Map<
     string,
@@ -1009,6 +1077,25 @@ async function fanOutBatch(args: {
         if (successes.length === 0) continue;
       }
     }
+    // #1441: a number column compares as numbers, so a key that isn't one
+    // can match nothing; it fails here rather than failing the statement.
+    const plan = plans.get(targetId);
+    if (plan?.entry.pgType === "numeric") {
+      const invalid = successes.filter((s) => !isNumericKey(s.sourceKey));
+      if (invalid.length > 0) {
+        successes = successes.filter((s) => isNumericKey(s.sourceKey));
+        for (const s of invalid) unwrittenIds.add(s.recordId);
+        failures.push(
+          ...(await invalidKeyFailures({
+            records: invalid,
+            targetId,
+            writes: args.writes,
+            organizationId: args.organizationId,
+          }))
+        );
+        if (successes.length === 0) continue;
+      }
+    }
     try {
       // #1418: the source entity is filled record by record; another target
       // is matched by key (and a key no record has is inserted).
@@ -1028,6 +1115,22 @@ async function fanOutBatch(args: {
         for (const id of filled.skippedRecordIds) unwrittenIds.add(id);
         droppedKeys = filled.droppedKeys;
         writes.set(targetId, "record");
+      } else if (plan) {
+        // #1441: fills every record a key matches; a key matching none is
+        // kept for the report, and isn't a failure.
+        ({ droppedKeys } = await BulkTransformService.fillByColumn({
+          targetConnectorEntityId: targetId,
+          organizationId: args.organizationId,
+          jobId: args.jobId,
+          matchIndex: plan.index,
+          pgType: plan.entry.pgType,
+          successes: successes.map((s) => ({
+            sourceKey: s.sourceKey,
+            value: s.value,
+          })),
+          userId: args.userId,
+        }));
+        writes.set(targetId, "column");
       } else {
         ({ droppedKeys } = await BulkTransformService.upsertSuccesses({
           targetConnectorEntityId: targetId,
@@ -1185,6 +1288,9 @@ class DroppedAccumulator {
 class WritesAccumulator {
   private byTarget = new Map<string, TargetMatch>();
 
+  /** #1441: the job's `matchBy`, whose index names each target's tables. */
+  constructor(private readonly matchBy: MatchByEntry[] = []) {}
+
   absorb(batch: Map<string, TargetMatch>): void {
     for (const [targetId, matchedBy] of batch) {
       this.byTarget.set(targetId, matchedBy);
@@ -1220,13 +1326,43 @@ class WritesAccumulator {
         "bulk_transform: target labels unreadable; naming targets by id"
       );
     }
-    return ids.map((id) => ({
+    const entries = ids.map((id) => ({
       targetConnectorEntityId: id,
       targetLabel: labels.get(id) ?? id,
       matchedBy: this.byTarget.get(id)!,
       recordsFilled: counts.get(id)?.filled ?? 0,
       recordsAdded: counts.get(id)?.added ?? 0,
     }));
+    return Promise.all(
+      entries.map(async (entry) => {
+        if (entry.matchedBy !== "column") return entry;
+        const index = this.matchBy.findIndex(
+          (m) => m.targetConnectorEntityId === entry.targetConnectorEntityId
+        );
+        const column = {
+          ...entry,
+          // The wide column's name is `c_` and its field key.
+          matchColumn: (this.matchBy[index]?.column ?? "").replace(/^c_/, ""),
+        };
+        try {
+          const unmatched = await BulkTransformService.unmatchedSummary(
+            jobId,
+            index
+          );
+          return {
+            ...column,
+            keysUnmatched: unmatched.count,
+            sampleUnmatchedKeys: unmatched.sample,
+          };
+        } catch (err) {
+          logger.warn(
+            { jobId, err },
+            "bulk_transform: unmatched keys unreadable; leaving them out"
+          );
+          return column;
+        }
+      })
+    );
   }
 }
 

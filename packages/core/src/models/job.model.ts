@@ -514,6 +514,19 @@ export const BulkTransformMetadataSchema = z.object({
   /** Matches source rows to another target's records by `source_id`;
    *  absent when every write targets the source (#1418). */
   keyField: z.string().optional(),
+  /** #1441: targets filled by one of their own columns instead of by
+   *  `source_id`: never inserts. `pgType` is the column's wide type, resolved
+   *  at pre-flight; the match tables are named by each entry's index. */
+  matchBy: z
+    .array(
+      z.object({
+        targetConnectorEntityId: z.string(),
+        column: z.string(),
+        pgType: z.enum(["text", "numeric"]),
+      })
+    )
+    .min(1)
+    .optional(),
   batchSize: z
     .number()
     .int()
@@ -580,10 +593,17 @@ export const BulkTransformResultSchema = z.object({
         /** The entity's label when the job ended. */
         targetLabel: z.string(),
         /** "record": the source entity, filled by record id. "key": another
-         *  entity, matched by `source_id` against `keyField`. */
-        matchedBy: z.enum(["record", "key"]),
+         *  entity, matched by `source_id` against `keyField`. "column"
+         *  (#1441): another entity, filled by one of its columns; never adds. */
+        matchedBy: z.enum(["record", "key", "column"]),
         recordsFilled: z.number().int().nonnegative(),
         recordsAdded: z.number().int().nonnegative(),
+        /** #1441, "column" only: the field key of the column matched on. */
+        matchColumn: z.string().optional(),
+        /** #1441, "column" only: distinct keys that matched no record. */
+        keysUnmatched: z.number().int().nonnegative().optional(),
+        /** #1441, "column" only: the first ten of those keys, in order. */
+        sampleUnmatchedKeys: z.array(z.string()).max(10).optional(),
       })
     )
     .optional(),
