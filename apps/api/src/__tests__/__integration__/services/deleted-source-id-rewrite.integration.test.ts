@@ -155,8 +155,12 @@ describe("a write to a deleted record's key (#1442)", () => {
     };
   }
 
-  /** `k-1` and `k-2` written, then `k-2` deleted as the product deletes. */
-  async function seed() {
+  /**
+   * `k-1` and `k-2` written, then `k-2` deleted as the product deletes.
+   * `unmarked` leaves the deleted record's wide row live, as a reap whose
+   * best-effort mark failed does until the next reap.
+   */
+  async function seed(opts: { unmarked?: boolean } = {}) {
     const { userId, organizationId } = await seedUserAndOrg(
       db,
       "auth0|deleted-source-id-rewrite"
@@ -183,6 +187,13 @@ describe("a write to a deleted record's key (#1442)", () => {
       recordIds: [deletedId],
       userId,
     });
+    if (opts.unmarked) {
+      await db.execute(
+        sql.raw(
+          `UPDATE "${e.table}" SET "deleted" = NULL WHERE "entity_record_id" = '${deletedId}'`
+        )
+      );
+    }
     return { userId, organizationId, deletedId, ...e, upsert };
   }
 
@@ -227,55 +238,69 @@ describe("a write to a deleted record's key (#1442)", () => {
     expect(wide[1]!.deleted).not.toBeNull();
   }
 
-  it("a keyed transform adds a new record for the key", async () => {
-    const t = await seed();
-    await t.upsert([
-      { sourceKey: "k-1", value: { [t.noi]: 10 } },
-      { sourceKey: "k-2", value: { [t.noi]: 20 } },
-    ]);
-    await expectNewRecordBesideTombstone(t, "k-2");
-  });
+  const variants = [
+    ["", {}],
+    [
+      " when the deleted record's wide row was left unmarked",
+      { unmarked: true },
+    ],
+  ] as const;
 
-  it("REST sync's record and wide-row writes add a new record for the key", async () => {
-    const t = await seed();
-    const [record] =
-      await DbService.repository.entityRecords.upsertManyBySourceId(
+  it.each(variants)(
+    "a keyed transform adds a new record for the key%s",
+    async (_, opts) => {
+      const t = await seed(opts);
+      await t.upsert([
+        { sourceKey: "k-1", value: { [t.noi]: 10 } },
+        { sourceKey: "k-2", value: { [t.noi]: 20 } },
+      ]);
+      await expectNewRecordBesideTombstone(t, "k-2");
+    }
+  );
+
+  it.each(variants)(
+    "REST sync's record and wide-row writes add a new record for the key%s",
+    async (_, opts) => {
+      const t = await seed(opts);
+      const [record] =
+        await DbService.repository.entityRecords.upsertManyBySourceId(
+          [
+            {
+              id: generateId(),
+              organizationId: t.organizationId,
+              connectorEntityId: t.entityId,
+              data: { noi: 20 },
+              sourceId: "k-2",
+              checksum: "c-k-2",
+              syncedAt: Date.now(),
+              origin: "sync",
+              validationErrors: null,
+              isValid: true,
+              ...audit,
+            } as never,
+          ],
+          db as unknown as DbClient
+        );
+      await DbService.repository.wideTable.upsertMany(
+        t.entityId,
         [
-          {
-            id: generateId(),
-            organizationId: t.organizationId,
-            connectorEntityId: t.entityId,
-            data: { noi: 20 },
-            sourceId: "k-2",
-            checksum: "c-k-2",
-            syncedAt: Date.now(),
-            origin: "sync",
-            validationErrors: null,
-            isValid: true,
-            ...audit,
-          } as never,
+          projectToWideRow(
+            {
+              id: record!.id,
+              organizationId: t.organizationId,
+              sourceId: "k-2",
+              syncedAt: Date.now(),
+              isValid: true,
+              normalizedData: { noi: 20 },
+            },
+            new Map([["noi", t.noi]])
+          ),
         ],
         db as unknown as DbClient
       );
-    await DbService.repository.wideTable.upsertMany(
-      t.entityId,
-      [
-        projectToWideRow(
-          {
-            id: record!.id,
-            organizationId: t.organizationId,
-            sourceId: "k-2",
-            syncedAt: Date.now(),
-            isValid: true,
-            normalizedData: { noi: 20 },
-          },
-          new Map([["noi", t.noi]])
-        ),
-      ],
-      db as unknown as DbClient
-    );
-    await expectNewRecordBesideTombstone(t, "k-2");
-  });
+      await expectNewRecordBesideTombstone(t, "k-2");
+    }
+  );
 
   it("rewriting a live key still fills its one record", async () => {
     const t = await seed();

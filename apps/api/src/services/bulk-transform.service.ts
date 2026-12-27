@@ -884,6 +884,10 @@ export class BulkTransformService {
       `JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ` +
       `ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause}`;
 
+    await wideTableRepo.markRowsOfDeletedRecordsForKeys(
+      opts.targetConnectorEntityId,
+      successes.map((s) => s.sourceKey)
+    );
     await db.execute(sql.raw(sqlText));
     return { droppedKeys };
   }
