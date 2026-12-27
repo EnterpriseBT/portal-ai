@@ -3931,4 +3931,135 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
     const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
     expect(wide.filter((w) => w.deleted == null)).toHaveLength(1);
   });
+
+  describe("a key repeated in one import (#1449)", () => {
+    const importRow = (sourceId: string, name: string) => ({
+      data: { name },
+      normalizedData: { name },
+      sourceId,
+      checksum: `c-${name}`,
+    });
+
+    it("refuses a never-used key listed twice, naming it, and writes nothing", async () => {
+      const stack = await seedFullStack(db);
+      const res = await request(app)
+        .post(
+          `/api/connector-entities/${stack.connectorEntityId}/records/import`
+        )
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [
+            importRow("dup-1", "First"),
+            importRow("other", "Other"),
+            importRow("dup-1", "Second"),
+          ],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.ENTITY_RECORD_INVALID_PAYLOAD);
+      expect(res.body.message).toBe(
+        'Invalid entity record import payload: records.2.sourceId: "dup-1" repeats records.0 with different values'
+      );
+      expect(res.body.details.issues[0].path).toEqual([
+        "records",
+        2,
+        "sourceId",
+      ]);
+      const { all } = await liveRecordsKeyed(stack.connectorEntityId, "dup-1");
+      expect(all).toHaveLength(0);
+    });
+
+    it("imports an exact copy of a new row once", async () => {
+      const stack = await seedFullStack(db);
+      const res = await request(app)
+        .post(
+          `/api/connector-entities/${stack.connectorEntityId}/records/import`
+        )
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [
+            importRow("copy-1", "Same"),
+            importRow("other", "Other"),
+            importRow("copy-1", "Same"),
+          ],
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.payload).toEqual({
+        created: 2,
+        updated: 0,
+        unchanged: 0,
+      });
+      const { all } = await liveRecordsKeyed(stack.connectorEntityId, "copy-1");
+      expect(all).toHaveLength(2);
+      const wide = await wideRowsKeyed(stack.connectorEntityId, "copy-1");
+      expect(wide).toHaveLength(1);
+    });
+
+    it("counts an exact copy of an unchanged row once", async () => {
+      const stack = await seedFullStack(db);
+      const send = () =>
+        request(app)
+          .post(
+            `/api/connector-entities/${stack.connectorEntityId}/records/import`
+          )
+          .set("Authorization", "Bearer test-token")
+          .send({
+            records: [importRow("copy-2", "Same"), importRow("copy-2", "Same")],
+          });
+
+      expect((await send()).body.payload).toEqual({
+        created: 1,
+        updated: 0,
+        unchanged: 0,
+      });
+      const again = await send();
+      expect(again.status).toBe(201);
+      expect(again.body.payload).toEqual({
+        created: 0,
+        updated: 0,
+        unchanged: 1,
+      });
+    });
+
+    it("imports exact copies more than one write chunk apart", async () => {
+      const stack = await seedFullStack(db);
+      const filler = Array.from({ length: 1001 }, (_, i) =>
+        importRow(`f-${i}`, `F${i}`)
+      );
+      const res = await request(app)
+        .post(
+          `/api/connector-entities/${stack.connectorEntityId}/records/import`
+        )
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [
+            importRow("copy-3", "Same"),
+            ...filler,
+            importRow("copy-3", "Same"),
+          ],
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.payload.created).toBe(1002);
+      const wide = await wideRowsKeyed(stack.connectorEntityId, "copy-3");
+      expect(wide).toHaveLength(1);
+    });
+
+    it("refuses a deleted record's key listed twice, leaving the deleted record alone", async () => {
+      const t = await seedDeletedKey();
+      const res = await request(app)
+        .post(`/api/connector-entities/${t.connectorEntityId}/records/import`)
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [importRow("k-2", "First"), importRow("k-2", "Second")],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.ENTITY_RECORD_INVALID_PAYLOAD);
+      const { all, live } = await liveRecordsKeyed(t.connectorEntityId, "k-2");
+      expect(all.map((r) => r.id)).toEqual([t.deletedId]);
+      expect(live).toHaveLength(0);
+    });
+  });
 });
