@@ -238,13 +238,13 @@ describe("a write to a deleted record's key (#1442)", () => {
     expect(wide[1]!.deleted).not.toBeNull();
   }
 
-  const variants = [
+  const variants: Array<[string, { unmarked?: boolean }]> = [
     ["", {}],
     [
       " when the deleted record's wide row was left unmarked",
       { unmarked: true },
     ],
-  ] as const;
+  ];
 
   it.each(variants)(
     "a keyed transform adds a new record for the key%s",
