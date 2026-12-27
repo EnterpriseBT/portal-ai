@@ -563,6 +563,10 @@ export const BulkTransformResultSchema = z.object({
          *  (the tool itself threw for the record). */
         targetConnectorEntityId: z.string().optional(),
         column: z.string().optional(),
+        /** #1441: the source record's id, for a failure about its key
+         *  (missing, or not a number). Once the user fixes the key, a
+         *  retry scopes by this id, since the old key no longer matches. */
+        sourceRecordId: z.string().optional(),
         /** Per-record error envelope; reuses the universal shape so
          *  the agent and UI consume the same payload. */
         error: ApiErrorSchema,

@@ -944,6 +944,7 @@ async function missingKeyFailures(args: {
     for (const r of args.records) {
       failures.push({
         sourceKey: r.sourceKey,
+        sourceRecordId: r.recordId,
         targetConnectorEntityId: targetId,
         ...(column !== undefined ? { column } : {}),
         error: {
@@ -980,6 +981,7 @@ async function invalidKeyFailures(args: {
   )?.column;
   return args.records.map((r) => ({
     sourceKey: r.sourceKey,
+    sourceRecordId: r.recordId,
     targetConnectorEntityId: args.targetId,
     ...(column !== undefined ? { column } : {}),
     error: {

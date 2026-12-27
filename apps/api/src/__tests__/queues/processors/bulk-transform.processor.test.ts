@@ -2017,6 +2017,8 @@ describe("bulkTransformProcessor — a source record with no key (#1443)", () =>
         sourceKey: expect.not.stringMatching(/\S/),
         targetConnectorEntityId: OTHER,
         column: "c_probe",
+        // #1441: a retry after the key is fixed scopes by the record.
+        sourceRecordId: expect.any(String),
         error: { code: "BULK_TRANSFORM_KEY_MISSING" },
       });
       expect(f.error.recommendation).toBeDefined();
@@ -2457,6 +2459,7 @@ describe("bulkTransformProcessor — fill another entity by a column (#1441)", (
     expect(result.partialFailures).toHaveLength(1);
     expect(result.partialFailures![0]).toMatchObject({
       sourceKey: "L2",
+      sourceRecordId: "er-2",
       targetConnectorEntityId: SUMMARY,
       error: { code: "BULK_TRANSFORM_KEY_INVALID" },
     });

@@ -204,6 +204,57 @@ function toEnvelope(err: unknown): Record<string, unknown> {
   });
 }
 
+/** #1441: how one target of a started job is written, as the result says. */
+export interface TargetPlan {
+  targetConnectorEntityId: string;
+  target: string;
+  matchedBy: "record" | "source_id" | "column";
+  matchColumn?: string;
+  addsRecords: boolean;
+  summary: string;
+}
+
+export function targetPlans(args: {
+  targetConnectorEntityIds: string[];
+  sourceConnectorEntityId: string;
+  matchBy:
+    | Array<{ targetConnectorEntityId: string; column: string }>
+    | undefined;
+  labels: Map<string, string>;
+}): TargetPlan[] {
+  return args.targetConnectorEntityIds.map((id) => {
+    const target = args.labels.get(id) ?? id;
+    const name = JSON.stringify(target);
+    if (id === args.sourceConnectorEntityId) {
+      return {
+        targetConnectorEntityId: id,
+        target,
+        matchedBy: "record",
+        addsRecords: false,
+        summary: `${name} fills its own records and adds none.`,
+      };
+    }
+    const entry = args.matchBy?.find((m) => m.targetConnectorEntityId === id);
+    if (entry) {
+      return {
+        targetConnectorEntityId: id,
+        target,
+        matchedBy: "column",
+        matchColumn: entry.column,
+        addsRecords: false,
+        summary: `${name} fills the records whose ${entry.column} matches a key and adds none.`,
+      };
+    }
+    return {
+      targetConnectorEntityId: id,
+      target,
+      matchedBy: "source_id",
+      addsRecords: true,
+      summary: `${name} fills the record whose source_id matches a key, and adds a record for each key none holds.`,
+    };
+  });
+}
+
 export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
   slug = "transform_entity_records";
   name = "Transform Entity Records";
@@ -214,7 +265,8 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "A file import keyed by row position has `source_id`s like `row-2`, which no value from your data matches, so check a few of the target's `source_id`s before writing to it by key. " +
     "To fill such a target's existing records by one of its own columns instead, pass `matchBy` with that column: it fills every record the key matches, never adds a record, and reports the keys that matched none. " +
     "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
-    "It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. " +
+    "When the user says what to match on (the target's `source_id` or one of its columns), match on that. " +
+    "It returns a jobId, an ETA and `targets` at once: each target's `summary` says how it's matched and whether it can add records, so describe the job from it. The user sees a progress widget and the chat is locked until the job ends. " +
     "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; " +
     "a window such as `SUM(x) OVER (ORDER BY d)` is computed over every source record the filter selects, and an aggregate needs `OVER`) " +
     "and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in " +
@@ -222,7 +274,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "**Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is " +
     "rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, " +
     "and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. " +
-    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key, nor a `BULK_TRANSFORM_KEY_INVALID` one until its key is a number. " +
+    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key, nor a `BULK_TRANSFORM_KEY_INVALID` one until its key is a number; once the user has fixed them, scope the retry by the `entity_record_id`s the job report lists for them, since their keys changed. " +
     "Needs write permission on every target entity and read permission on the source.";
 
   get schema() {
@@ -852,13 +904,31 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             "transform_entity_records enqueued"
           );
 
+          // #1441: say, per target, how its records are found and whether
+          // the job can add any, so the model's account of the job comes
+          // from this result rather than its reading of the description.
+          const labels = await BulkTransformService.targetLabels(
+            organizationId,
+            targetConnectorEntityIds
+          );
+          const targets = targetPlans({
+            targetConnectorEntityIds,
+            sourceConnectorEntityId: parsed.sourceConnectorEntityId,
+            matchBy,
+            labels,
+          });
+
           return {
             jobId: job.id,
             expectedRecords,
             estimatedSeconds,
-            message: wholeSource
-              ? `Computing over ${expectedRecords} records, then writing them.`
-              : `Importing ${expectedRecords} records. ETA ${estimatedSeconds}s.`,
+            message: [
+              wholeSource
+                ? `Computing over ${expectedRecords} records, then writing them.`
+                : `Importing ${expectedRecords} records. ETA ${estimatedSeconds}s.`,
+              ...targets.map((t) => t.summary),
+            ].join(" "),
+            targets,
             blockKind: "bulk-job-progress",
             blockContent: {
               jobId: job.id,

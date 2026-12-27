@@ -67,6 +67,10 @@ jest.unstable_mockModule("../../services/bulk-transform.service.js", () => ({
     runBatch: jest.fn(),
     explainExpression: mockExplain,
     canCastConstant: mockCanCastConstant,
+    targetLabels: jest.fn(
+      async (_org: string, ids: string[]) =>
+        new Map(ids.map((id) => [id, `label of ${id}`]))
+    ),
   },
 }));
 
@@ -125,7 +129,7 @@ jest.unstable_mockModule(
   })
 );
 
-const { TransformEntityRecordsTool } =
+const { TransformEntityRecordsTool, targetPlans } =
   await import("../../tools/transform-entity-records.tool.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
 const { ApiError } = await import("../../services/http.service.js");
@@ -630,8 +634,8 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     };
     expect(result.jobId).toBe("job-created-1");
     expect(result.blockContent?.wholeSource).toBe(true);
-    expect(result.message).toBe(
-      "Computing over 100 records, then writing them."
+    expect(result.message).toMatch(
+      /^Computing over 100 records, then writing them\. /
     );
   });
 
@@ -1094,6 +1098,45 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     });
   });
 
+  describe("targetPlans (#1441)", () => {
+    it("names each target's match and whether it can add records", () => {
+      const plans = targetPlans({
+        targetConnectorEntityIds: ["src", "col", "key"],
+        sourceConnectorEntityId: "src",
+        matchBy: [{ targetConnectorEntityId: "col", column: "c_loan" }],
+        labels: new Map([
+          ["src", "adv_keys"],
+          ["col", "ledger"],
+        ]),
+      });
+
+      expect(plans).toEqual([
+        {
+          targetConnectorEntityId: "src",
+          target: "adv_keys",
+          matchedBy: "record",
+          addsRecords: false,
+          summary: `"adv_keys" fills its own records and adds none.`,
+        },
+        {
+          targetConnectorEntityId: "col",
+          target: "ledger",
+          matchedBy: "column",
+          matchColumn: "c_loan",
+          addsRecords: false,
+          summary: `"ledger" fills the records whose c_loan matches a key and adds none.`,
+        },
+        {
+          targetConnectorEntityId: "key",
+          target: "key",
+          matchedBy: "source_id",
+          addsRecords: true,
+          summary: `"key" fills the record whose source_id matches a key, and adds a record for each key none holds.`,
+        },
+      ]);
+    });
+  });
+
   describe("matchBy: fill another entity by its column (#1441)", () => {
     const SOURCE_ID = VALID_INPUT.sourceConnectorEntityId;
     const OTHER_ID = "ce-other";
@@ -1122,6 +1165,34 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
       expect(metadata().matchBy).toEqual([
         { targetConnectorEntityId: TARGET_ID, column: "c_id", pgType: "text" },
       ]);
+    });
+
+    it("says per target in its result how it's matched and whether it can add records", async () => {
+      const result = (await exec(
+        input(
+          [{ targetConnectorEntityId: TARGET_ID, column: "c_id" }],
+          [write(TARGET_ID), write(OTHER_ID)]
+        )
+      )) as {
+        message: string;
+        targets: Array<{
+          targetConnectorEntityId: string;
+          addsRecords: boolean;
+        }>;
+      };
+
+      expect(
+        result.targets.map((t) => [t.targetConnectorEntityId, t.addsRecords])
+      ).toEqual([
+        [OTHER_ID, true],
+        [TARGET_ID, false],
+      ]);
+      expect(result.message).toContain(
+        `"label of ${TARGET_ID}" fills the records whose c_id matches a key and adds none.`
+      );
+      expect(result.message).toContain(
+        `"label of ${OTHER_ID}" fills the record whose source_id matches a key, and adds a record for each key none holds.`
+      );
     });
 
     it("leaves matchBy out of the metadata when it isn't given", async () => {
