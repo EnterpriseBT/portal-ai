@@ -146,8 +146,6 @@ const mockDropMatchTables = jest
 
 jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
   BulkTransformCancelledError: MockCancelledError,
-  isNumericKey: (k: string) =>
-    /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,3})?\s*$/.test(k),
   BulkTransformService: {
     buildMatchTables: mockBuildMatchTables,
     fillByColumn: mockFillByColumn,

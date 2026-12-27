@@ -15,10 +15,10 @@ import type { DbClient } from "../../../db/repositories/base.repository.js";
 import {
   BULK_TRANSFORM_STAGING_SCHEMA,
   BulkTransformService,
-  isNumericKey,
   matchTableName,
   unmatchedTableName,
 } from "../../../services/bulk-transform.service.js";
+import { isNumericKey } from "../../../utils/numeric-key.util.js";
 import { wideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import {

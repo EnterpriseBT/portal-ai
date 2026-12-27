@@ -4,9 +4,9 @@ import type { TypedJobProcessor } from "../jobs.worker.js";
 import {
   BulkTransformService,
   BulkTransformCancelledError,
-  isNumericKey,
   type MatchByEntry,
 } from "../../services/bulk-transform.service.js";
+import { isNumericKey } from "../../utils/numeric-key.util.js";
 import { parseTransformProjection } from "../../services/portal-sql-parse.util.js";
 import {
   isJobCancelled,

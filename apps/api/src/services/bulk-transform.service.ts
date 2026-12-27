@@ -27,6 +27,7 @@ import {
 } from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
 import { computeApplicationName } from "../utils/bulk-transform-compute.util.js";
+import { isNumericKey } from "../utils/numeric-key.util.js";
 import {
   PERIOD_VIEW,
   executeWithPlatformScope,
@@ -284,12 +285,6 @@ export interface FillByColumnResult {
    *  dedupe the unmatched table does). */
   keysUnmatched: number;
   droppedKeys: string[];
-}
-
-/** #1441: a key a number column can be matched on: what Postgres's numeric
- *  input accepts, without NaN and Infinity. */
-export function isNumericKey(key: string): boolean {
-  return /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,3})?\s*$/.test(key);
 }
 
 /** A value as a SQL literal; the wide-table write casts it per column. */
