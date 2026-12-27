@@ -2,6 +2,7 @@ import {
   ResolvedColumnSchema,
   EntityRecordCreateRequestBodySchema,
   EntityRecordCreateResponsePayloadSchema,
+  EntityRecordImportRequestBodySchema,
 } from "../../contracts/entity-record.contract.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -129,5 +130,44 @@ describe("EntityRecordCreateResponsePayloadSchema", () => {
   it("should reject missing record", () => {
     const result = EntityRecordCreateResponsePayloadSchema.safeParse({});
     expect(result.success).toBe(false);
+  });
+});
+
+describe("EntityRecordImportRequestBodySchema (#1449)", () => {
+  const row = (sourceId: string) => ({
+    data: { n: 1 },
+    normalizedData: { n: 1 },
+    sourceId,
+    checksum: `c-${sourceId}`,
+  });
+
+  it("accepts distinct keys, including near-miss ones", () => {
+    const result = EntityRecordImportRequestBodySchema.safeParse({
+      records: [row("a"), row("a "), row("A")],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses a key repeated in one request, naming the key and both rows", () => {
+    const result = EntityRecordImportRequestBodySchema.safeParse({
+      records: [row("dup-1"), row("b"), row("dup-1")],
+    });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toHaveLength(1);
+    expect(result.error.issues[0].path).toEqual(["records", 2, "sourceId"]);
+    expect(result.error.issues[0].message).toBe('"dup-1" repeats records.0');
+  });
+
+  it("reports each repeat of a key", () => {
+    const result = EntityRecordImportRequestBodySchema.safeParse({
+      records: [row("k"), row("k"), row("k")],
+    });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.map((i) => i.path)).toEqual([
+      ["records", 1, "sourceId"],
+      ["records", 2, "sourceId"],
+    ]);
   });
 });

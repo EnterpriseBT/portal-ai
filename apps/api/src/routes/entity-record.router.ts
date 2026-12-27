@@ -910,7 +910,8 @@ entityRecordRouter.post(
  *               $ref: '#/components/schemas/EntityRecordImportResponsePayload'
  *       400:
  *         description: >
- *           Body failed schema validation (`ENTITY_RECORD_INVALID_PAYLOAD`), or a
+ *           Body failed schema validation (`ENTITY_RECORD_INVALID_PAYLOAD`),
+ *           including two rows with the same `sourceId` (#1449), or a
  *           row carries a geometry that can't be written
  *           (`GEOMETRY_INVALID_ON_IMPORT` / `GIS_SRID_UNSUPPORTED`, #757). The
  *           import is all-or-nothing: no row is written, and

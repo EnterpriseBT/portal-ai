@@ -116,7 +116,25 @@ export const EntityRecordImportRequestBodySchema = z
   .object({
     records: z.array(EntityRecordImportRowSchema).min(1),
   })
-  .strict();
+  .strict()
+  // #1449: one request can't write a key twice. Postgres refuses the upsert,
+  // and only the caller knows which row it meant, so the request is a 400
+  // naming the key rather than a 500 or a silent pick.
+  .superRefine((body, ctx) => {
+    const firstIndex = new Map<string, number>();
+    body.records.forEach((row, i) => {
+      const first = firstIndex.get(row.sourceId);
+      if (first === undefined) {
+        firstIndex.set(row.sourceId, i);
+        return;
+      }
+      ctx.addIssue({
+        code: "custom",
+        path: ["records", i, "sourceId"],
+        message: `${JSON.stringify(row.sourceId)} repeats records.${first}`,
+      });
+    });
+  });
 
 export type EntityRecordImportRequestBody = z.infer<
   typeof EntityRecordImportRequestBodySchema

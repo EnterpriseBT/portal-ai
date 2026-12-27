@@ -3931,4 +3931,58 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
     const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
     expect(wide.filter((w) => w.deleted == null)).toHaveLength(1);
   });
+
+  describe("a key repeated in one import (#1449)", () => {
+    const importRow = (sourceId: string, name: string) => ({
+      data: { name },
+      normalizedData: { name },
+      sourceId,
+      checksum: `c-${name}`,
+    });
+
+    it("refuses a never-used key listed twice, naming it, and writes nothing", async () => {
+      const stack = await seedFullStack(db);
+      const res = await request(app)
+        .post(
+          `/api/connector-entities/${stack.connectorEntityId}/records/import`
+        )
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [
+            importRow("dup-1", "First"),
+            importRow("other", "Other"),
+            importRow("dup-1", "Second"),
+          ],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.ENTITY_RECORD_INVALID_PAYLOAD);
+      expect(res.body.message).toBe(
+        'Invalid entity record import payload: records.2.sourceId: "dup-1" repeats records.0'
+      );
+      expect(res.body.details.issues[0].path).toEqual([
+        "records",
+        2,
+        "sourceId",
+      ]);
+      const { all } = await liveRecordsKeyed(stack.connectorEntityId, "dup-1");
+      expect(all).toHaveLength(0);
+    });
+
+    it("refuses a deleted record's key listed twice, leaving the deleted record alone", async () => {
+      const t = await seedDeletedKey();
+      const res = await request(app)
+        .post(`/api/connector-entities/${t.connectorEntityId}/records/import`)
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [importRow("k-2", "First"), importRow("k-2", "Second")],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.ENTITY_RECORD_INVALID_PAYLOAD);
+      const { all, live } = await liveRecordsKeyed(t.connectorEntityId, "k-2");
+      expect(all.map((r) => r.id)).toEqual([t.deletedId]);
+      expect(live).toHaveLength(0);
+    });
+  });
 });
