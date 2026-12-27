@@ -18,8 +18,13 @@
 -- fails the build, and the migration's transaction rolls every table back,
 -- rather than skipping it.
 --
--- Not CONCURRENTLY (migrations run in one transaction): each table blocks
--- writes while its index builds, a few seconds at most at current sizes.
+-- Not CONCURRENTLY (migrations run in one transaction). DROP INDEX takes an
+-- ACCESS EXCLUSIVE lock on its table, and every lock is held until the whole
+-- migration commits: each wide table refuses reads and writes from the moment
+-- its index is dropped until the last table's index is built. The run takes
+-- seconds at current sizes. A table an older API task creates after this runs
+-- (a rolling deploy) is rebuilt by ensureTable, which boot runs for every
+-- entity.
 DO $$
 DECLARE
   t text;

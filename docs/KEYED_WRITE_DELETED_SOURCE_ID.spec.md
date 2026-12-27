@@ -128,10 +128,19 @@ Setup: an entity with records `k-1`, `k-2`. `k-2` is deleted through `RecordBatc
 
 ## Risks & rollback
 
-- **Migration lock.** Each table's index builds under a write lock, for O(rows) time. Detected as slow writes during deploy. Acceptable at current volumes.
+- **Migration lock.** `DROP INDEX` takes `ACCESS EXCLUSIVE` on each table, held until the migration commits, so each wide table refuses reads and writes from its turn until the last table is done. Detected as slow requests during deploy. Acceptable at current volumes: the whole run takes seconds.
 - **Migration failure on duplicate live keys.** Fail-closed: the deploy's migrate step fails and the whole transaction rolls back, so no table is left half-changed. The fix is to find the duplicate (`SELECT source_id … GROUP BY … HAVING count(*) > 1 WHERE deleted IS NULL`); it would itself be a pre-existing bug.
 - **Rollback.** Forward-only. A follow-up migration could restore the full index only after removing tombstones that share a key with a live row; nothing needs that.
 - **Fail mode for writers.** Unchanged: a real conflict still raises 23505, fail-closed.
+
+## Amendment after code review
+
+Code review found four gaps; each is fixed on this branch with a failing-first test.
+
+1. **Layout-plan commit matches the live record.** A key can now hold a live record and deleted ones. `writeRecords` (`layout-plan-commit.service.ts`) keyed `findBySourceIds(…, { includeDeleted: true })` by source id, last read wins, and resurrecting a deleted one beside the live one failed the commit with 23505. It now prefers the live record and resurrects only when no live record holds the key. Test: `google-sheets-sync.integration.test.ts`, "fills the live record when a key also holds a deleted one". This narrows decision 1: the commit still resurrects, but only a key with no live record.
+2. **Writers mark a batch's stale rows first.** A reap's mark is best effort (`markDeletedFromRecordsBestEffort`), so a deleted record's wide row can stay live until the next reap. `WideTableRepository.markRowsOfDeletedRecordsForKeys(connectorEntityId, sourceIds, client?)` marks the live rows under those keys whose record is deleted, one indexed `UPDATE … FROM "entity_records"` per chunk. `upsertMany` calls it per chunk and `BulkTransformService.upsertSuccesses` before its statement. Tests: the transform and REST cases in `deleted-source-id-rewrite.integration.test.ts`, each also run with the row left unmarked. This narrows the scope line: the reap's marking is still best effort, but a write no longer depends on it.
+3. **`ensureTable` rebuilds a full index.** A table an older API task creates after the migration (a rolling deploy) gets the full index, which `IF NOT EXISTS` never replaces. `ensureTable` reads `pg_index.indpred` for `er__<id>__source_id_unique`; when the index has no predicate it marks drifted rows, as the migration does, and drops it, so the `CREATE` builds the partial one. Boot's `reconcileAll` runs it for every entity. Test: "ensureTable rebuilds a key index that still covers deleted rows" in the reconciler suite.
+4. **The lock is longer than written.** The migration comment and the risk above now say `DROP INDEX` holds `ACCESS EXCLUSIVE` until commit.
 
 ## Files touched
 
