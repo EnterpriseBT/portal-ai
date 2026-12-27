@@ -27,6 +27,9 @@ import {
 import { retryFailedMessage } from "../utils/bulk-failures-retry.util";
 import { usePortalSessionSend } from "../utils/portal-session-send.context";
 
+/** Failure codes a retry with the same inputs can't clear (#1441). */
+const UNRETRYABLE_CODES = new Set(["BULK_TRANSFORM_KEY_INVALID"]);
+
 // ── Types ──────────────────────────────────────────────────────────────
 
 export interface BulkFailure {
@@ -75,10 +78,17 @@ export const BulkFailuresTableBlockUI: React.FC<
   );
 
   // #1443: a record with no key can't be scoped by key, and isn't retried
-  // until it has one, so Retry leaves blank keys out.
-  const failedKeys = content.failures
-    .map((f) => f.sourceKey)
-    .filter((k) => k.trim() !== "");
+  // until it has one, so Retry leaves blank keys out. #1441: a key a number
+  // column can't compare fails the same way again, so Retry leaves out keys
+  // whose only failures are that.
+  const failedKeys = [
+    ...new Set(
+      content.failures
+        .filter((f) => !UNRETRYABLE_CODES.has(f.error.code ?? ""))
+        .map((f) => f.sourceKey)
+        .filter((k) => k.trim() !== "")
+    ),
+  ];
 
   return (
     <Box

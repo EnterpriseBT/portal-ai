@@ -58,6 +58,19 @@ interface State {
 
 export type BulkJobProgressState = State;
 
+/** #1422 / #1441: one target's counts. A target filled by a column never
+ *  adds a record, so it reads its keys that matched none instead. */
+function targetWritesLine(w: BulkTransformTargetWrites): string {
+  const filled = `${w.targetLabel}: ${w.recordsFilled.toLocaleString()} filled`;
+  if (w.matchedBy !== "column") {
+    return `${filled}, ${w.recordsAdded.toLocaleString()} added`;
+  }
+  const unmatched = w.keysUnmatched ?? 0;
+  return unmatched > 0
+    ? `${filled}, ${unmatched.toLocaleString()} ${unmatched === 1 ? "key" : "keys"} matched no record`
+    : filled;
+}
+
 type Action =
   | {
       kind: "batch";
@@ -353,13 +366,15 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
 
       {/* #1422: a cancelled or failed job keeps the batches it wrote. */}
       {state.status !== "running" &&
-        state.writesByTarget.some((w) => w.matchedBy === "key") && (
+        state.writesByTarget.some(
+          (w) => w.matchedBy === "key" || w.matchedBy === "column"
+        ) && (
           <List dense disablePadding aria-label="Records written per entity">
             {state.writesByTarget.map((w) => (
               <ListItem key={w.targetConnectorEntityId} disablePadding>
                 {/* A name can be 120 characters with no spaces. */}
                 <Typography variant="caption" data-long-text>
-                  {`${w.targetLabel}: ${w.recordsFilled.toLocaleString()} filled, ${w.recordsAdded.toLocaleString()} added`}
+                  {targetWritesLine(w)}
                 </Typography>
               </ListItem>
             ))}

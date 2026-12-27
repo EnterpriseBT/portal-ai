@@ -297,14 +297,17 @@ describe("PortalService.notifyJobTerminal names each target's filled and added c
     over: Partial<{
       targetConnectorEntityId: string;
       targetLabel: string;
-      matchedBy: "record" | "key";
+      matchedBy: "record" | "key" | "column";
       recordsFilled: number;
       recordsAdded: number;
+      matchColumn: string;
+      keysUnmatched: number;
+      sampleUnmatchedKeys: string[];
     }> = {}
   ) => ({
     targetConnectorEntityId: "ce-summary",
     targetLabel: "loan_summary",
-    matchedBy: "key" as const,
+    matchedBy: "key" as "record" | "key" | "column",
     recordsFilled: 2,
     recordsAdded: 1,
     ...over,
@@ -378,6 +381,50 @@ describe("PortalService.notifyJobTerminal names each target's filled and added c
     expect(
       await report([target({ recordsAdded: 0 })], "failed", "the writes failed")
     ).toBe('Failed: the writes failed. `"loan_summary"`: 2 filled, 0 added.');
+  });
+
+  describe("a target filled by a column (#1441)", () => {
+    const column = (over: Partial<Parameters<typeof target>[0]> = {}) =>
+      target({
+        matchedBy: "column",
+        recordsAdded: 0,
+        matchColumn: "loan",
+        keysUnmatched: 1,
+        sampleUnmatchedKeys: ["L9"],
+        ...over,
+      });
+
+    it("names the filled records and the keys that matched none, quoted", async () => {
+      expect(await report([column()])).toBe(
+        'Done — 3 records written in 2s. `"loan_summary"`: 2 filled, 1 key matched no record. ' +
+          'Unmatched keys include: `"L9"`.'
+      );
+    });
+
+    it("says keys when more than one matched none", async () => {
+      expect(
+        await report([
+          column({ keysUnmatched: 12, sampleUnmatchedKeys: ["L1", "L2"] }),
+        ])
+      ).toBe(
+        'Done — 3 records written in 2s. `"loan_summary"`: 2 filled, 12 keys matched no record. ' +
+          'Unmatched keys include: `"L1"`, `"L2"`.'
+      );
+    });
+
+    it("names only the filled records when every key matched", async () => {
+      expect(
+        await report([column({ keysUnmatched: 0, sampleUnmatchedKeys: [] })])
+      ).toBe('Done — 3 records written in 2s. `"loan_summary"`: 2 filled.');
+    });
+
+    it("names only the filled records when the unmatched keys couldn't be read", async () => {
+      expect(
+        await report([
+          column({ keysUnmatched: undefined, sampleUnmatchedKeys: undefined }),
+        ])
+      ).toBe('Done — 3 records written in 2s. `"loan_summary"`: 2 filled.');
+    });
   });
 
   it("quotes a label, so text in it reads as a name", async () => {

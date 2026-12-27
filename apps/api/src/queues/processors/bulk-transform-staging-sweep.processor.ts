@@ -19,8 +19,9 @@ export interface BulkTransformStagingSweepSummary {
   failed: number;
 }
 
-/** A staging table's name: `bt_` and the job id's 32 hex digits. */
-const STAGING_TABLE = /^bt_([0-9a-f]{32})$/;
+/** A staging table's name: `bt_` and the job id's 32 hex digits, then for a
+ *  match or unmatched table (#1441) `_m<i>` or `_u<i>` and its pass. */
+const STAGING_TABLE = /^bt_([0-9a-f]{32})(?:_[mu]\d+_[0-9a-f]{8})?$/;
 
 /** The job id a staging table was named from (`stagingTableName`'s inverse
  *  for a UUID id); null for a name no job could have produced. */

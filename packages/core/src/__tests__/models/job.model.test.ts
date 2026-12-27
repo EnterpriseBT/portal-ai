@@ -541,6 +541,41 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(parsed.keyField).toBeUndefined();
   });
 
+  it("BulkTransformMetadataSchema carries matchBy with each column's type (#1441)", () => {
+    const base = {
+      sourceConnectorEntityId: SOURCE,
+      targetConnectorEntityIds: [TARGET],
+      expression: {
+        kind: "sql" as const,
+        value: "c_name AS label",
+        writes: [writeSqlAlias("c_label", "label")],
+      },
+      keyField: "c_loan",
+    };
+    expect(BulkTransformMetadataSchema.parse(base).matchBy).toBeUndefined();
+    const parsed = BulkTransformMetadataSchema.parse({
+      ...base,
+      matchBy: [
+        { targetConnectorEntityId: TARGET, column: "c_loan", pgType: "text" },
+      ],
+    });
+    expect(parsed.matchBy).toEqual([
+      { targetConnectorEntityId: TARGET, column: "c_loan", pgType: "text" },
+    ]);
+    expect(
+      BulkTransformMetadataSchema.safeParse({
+        ...base,
+        matchBy: [
+          {
+            targetConnectorEntityId: TARGET,
+            column: "c_on",
+            pgType: "boolean",
+          },
+        ],
+      }).success
+    ).toBe(false);
+  });
+
   it("BulkTransformMetadataSchema accepts a tool-kind expression with writes[]", () => {
     const parsed = BulkTransformMetadataSchema.parse({
       sourceConnectorEntityId: SOURCE,
@@ -1065,6 +1100,32 @@ describe("writesByTarget on bulk transform results (#1422)", () => {
 
   it("accepts a result stored before the field existed", () => {
     expect(BulkTransformResultSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("accepts a target filled by a column, with its unmatched keys (#1441)", () => {
+    const column = {
+      ...entry,
+      matchedBy: "column" as const,
+      recordsAdded: 0,
+      matchColumn: "loan",
+      keysUnmatched: 1,
+      sampleUnmatchedKeys: ["L9"],
+    };
+    expect(
+      BulkTransformResultSchema.safeParse({ ...base, writesByTarget: [column] })
+        .success
+    ).toBe(true);
+    expect(
+      BulkTransformResultSchema.safeParse({
+        ...base,
+        writesByTarget: [
+          {
+            ...column,
+            sampleUnmatchedKeys: Array.from({ length: 11 }, (_, i) => `K${i}`),
+          },
+        ],
+      }).success
+    ).toBe(false);
   });
 
   it("rejects a negative count and an unknown matchedBy", () => {

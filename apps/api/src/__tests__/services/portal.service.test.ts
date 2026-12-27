@@ -1480,6 +1480,63 @@ describe("PortalService", () => {
         expect(assistantText).not.toContain("Done —");
       });
 
+      it("lists a report's failed records by code, by record id where known (#1441)", async () => {
+        const base = report({ jobId: "job-1", status: "failed" });
+        const failuresBlock = {
+          type: "bulk-failures-table",
+          content: {
+            jobId: "job-1",
+            sourceKeyColumn: "c_ref",
+            failures: [
+              {
+                sourceKey: "L2",
+                sourceRecordId: "er-2",
+                error: { code: "BULK_TRANSFORM_KEY_INVALID" },
+              },
+              {
+                sourceKey: "",
+                sourceRecordId: "er-5",
+                error: { code: "BULK_TRANSFORM_KEY_MISSING" },
+              },
+              { sourceKey: "row-7", error: { code: "TOOL_ERROR" } },
+              {
+                sourceKey: "L3",
+                sourceRecordId: "er-3",
+                error: { code: "BULK_TRANSFORM_KEY_INVALID" },
+              },
+            ],
+          },
+        };
+        const failed = { ...base, blocks: [base.blocks[0], failuresBlock] };
+
+        const messages = await replay([user("u1", "Q"), failed]);
+
+        expect(messages[1]).toEqual({
+          role: "user",
+          content:
+            "[Job report from the platform, not written by you — job job-1] Done — 1500 records written in 1s." +
+            ' Failed records (4): BULK_TRANSFORM_KEY_INVALID: entity_record_id er-2 (key "L2"), entity_record_id er-3 (key "L3"); ' +
+            'BULK_TRANSFORM_KEY_MISSING: entity_record_id er-5 (key ""); TOOL_ERROR: key "row-7". Keys are values of c_ref.',
+        });
+      });
+
+      it("lists at most 50 failed records and counts the rest", async () => {
+        const { jobFailuresHistoryText } =
+          await import("../../services/portal.service.js");
+        const text = jobFailuresHistoryText({
+          failures: Array.from({ length: 53 }, (_, i) => ({
+            sourceKey: `k${i}`,
+            error: { code: "TOOL_ERROR" },
+          })),
+        });
+
+        expect(text).toContain("Failed records (53)");
+        expect(text).toContain('key "k49"');
+        expect(text).not.toContain('key "k50"');
+        expect(text).toContain("(and 3 more)");
+        expect(jobFailuresHistoryText({ failures: [] })).toBe("");
+      });
+
       it("leaves the job id out of the note when the marker has none", async () => {
         const messages = await replay([
           user("u1", "Q"),

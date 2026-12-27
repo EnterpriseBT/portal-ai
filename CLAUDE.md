@@ -36,6 +36,7 @@ This file holds what applies everywhere. A nested `CLAUDE.md` loads only when Cl
 
 ```bash
 npm run dev              # Start all dev servers (web :3000, api :3001)
+npm run dev:agent        # The same, teeing all output to /tmp/portalai-dev.log (agent smoke walks read it)
 npm run build            # Build all packages
 npm run lint / lint:fix   # ESLint across monorepo
 npm run format           # Prettier across monorepo

@@ -126,22 +126,48 @@ function quotedLabel(label: string): string {
   return `${fence}${quoted}${fence}`;
 }
 
+/** #1441: a target filled by a column reads its unmatched keys, not added
+ *  records, since it never adds one. */
+function targetWritesCount(w: BulkTransformTargetWrites): string {
+  const label = quotedLabel(w.targetLabel);
+  if (w.matchedBy !== "column") {
+    return `${label}: ${w.recordsFilled} filled, ${w.recordsAdded} added`;
+  }
+  const unmatched = w.keysUnmatched ?? 0;
+  return unmatched > 0
+    ? `${label}: ${w.recordsFilled} filled, ${unmatched} ${unmatched === 1 ? "key" : "keys"} matched no record`
+    : `${label}: ${w.recordsFilled} filled`;
+}
+
 function targetWritesReport(
   writesByTarget: BulkTransformTargetWrites[] | undefined
 ): string[] {
-  if (!writesByTarget?.some((w) => w.matchedBy === "key")) return [];
-  const counts = writesByTarget
-    .map(
-      (w) =>
-        `${quotedLabel(w.targetLabel)}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
+  if (
+    !writesByTarget?.some(
+      (w) => w.matchedBy === "key" || w.matchedBy === "column"
     )
-    .join("; ");
-  return writesByTarget.some((w) => w.recordsAdded > 0)
-    ? [
-        `${counts}.`,
-        "Added records are new records on that entity; they matched no existing record.",
-      ]
-    : [`${counts}.`];
+  ) {
+    return [];
+  }
+  const lines = [`${writesByTarget.map(targetWritesCount).join("; ")}.`];
+  if (writesByTarget.some((w) => w.matchedBy === "key" && w.recordsAdded > 0)) {
+    lines.push(
+      "Added records are new records on that entity; they matched no existing record."
+    );
+  }
+  // #1441: the keys are the user's data, quoted like a label so text in
+  // one reads as a value.
+  const sample = writesByTarget.flatMap((w) =>
+    w.matchedBy === "column" && (w.keysUnmatched ?? 0) > 0
+      ? (w.sampleUnmatchedKeys ?? [])
+      : []
+  );
+  if (sample.length > 0) {
+    lines.push(
+      `Unmatched keys include: ${sample.map(quotedLabel).join(", ")}.`
+    );
+  }
+  return lines;
 }
 
 /**
@@ -249,6 +275,52 @@ export function jobReportHistoryText(
       ? ` — job ${jobReport.jobId}`
       : "";
   return `[Job report from the platform, not written by you${job}] ${text}`;
+}
+
+/** At most this many failed records are listed in a report's history text. */
+const FAILURES_HISTORY_LIMIT = 50;
+
+/**
+ * #1441: what the model reads of a job's failures table, appended to the
+ * report. The table is the user's, and without it a typed "retry the failed
+ * records" had nothing to scope by. Failures are grouped by code; one whose
+ * record is known is listed by its id, since a retry after the user fixes a
+ * key can't find the record by its old key.
+ */
+export function jobFailuresHistoryText(content: {
+  failures?: unknown;
+  sourceKeyColumn?: unknown;
+}): string {
+  const failures = Array.isArray(content.failures)
+    ? (content.failures as Array<{
+        sourceKey?: unknown;
+        sourceRecordId?: unknown;
+        error?: { code?: unknown };
+      }>)
+    : [];
+  if (failures.length === 0) return "";
+  const byCode = new Map<string, string[]>();
+  failures.slice(0, FAILURES_HISTORY_LIMIT).forEach((f) => {
+    const code = typeof f.error?.code === "string" ? f.error.code : "ERROR";
+    const key = typeof f.sourceKey === "string" ? f.sourceKey : "";
+    const entry =
+      typeof f.sourceRecordId === "string"
+        ? `entity_record_id ${f.sourceRecordId} (key ${JSON.stringify(key)})`
+        : `key ${JSON.stringify(key)}`;
+    byCode.set(code, [...(byCode.get(code) ?? []), entry]);
+  });
+  const groups = [...byCode].map(
+    ([code, entries]) => `${code}: ${entries.join(", ")}`
+  );
+  const more =
+    failures.length > FAILURES_HISTORY_LIMIT
+      ? ` (and ${failures.length - FAILURES_HISTORY_LIMIT} more)`
+      : "";
+  const column =
+    typeof content.sourceKeyColumn === "string"
+      ? ` Keys are values of ${content.sourceKeyColumn}.`
+      : "";
+  return ` Failed records (${failures.length}): ${groups.join("; ")}${more}.${column}`;
 }
 
 /** #1244: what the model reads in place of a cancelled answer's notice. */
@@ -1318,6 +1390,8 @@ export class PortalService {
       durationMs: number;
       partialFailures?: Array<{
         sourceKey: string;
+        /** #1441: set on a failure about the record's key. */
+        sourceRecordId?: string;
         error: Record<string, unknown>;
       }>;
       /** #1422: each target's filled and added counts. */
@@ -2092,12 +2166,21 @@ function reconstructModelMessages(
         b.jobReport !== null
     );
     if (reportBlock) {
+      const failuresBlock = blocks.find(
+        (b) => b.type === "bulk-failures-table"
+      );
       coreMessages.push({
         role: "user",
-        content: jobReportHistoryText(
-          reportBlock.jobReport as { jobId?: unknown },
-          String(reportBlock.content ?? "")
-        ),
+        content:
+          jobReportHistoryText(
+            reportBlock.jobReport as { jobId?: unknown },
+            String(reportBlock.content ?? "")
+          ) +
+          (failuresBlock
+            ? jobFailuresHistoryText(
+                (failuresBlock.content ?? {}) as Record<string, unknown>
+              )
+            : ""),
       });
       continue;
     }

@@ -104,9 +104,54 @@ const mockDropStaging = jest
   .fn<(jobId: string) => Promise<void>>()
   .mockResolvedValue(undefined);
 
+// #1441: the fill-by-column primitives.
+interface FillByColumnArgs {
+  pass: string;
+  targetConnectorEntityId: string;
+  organizationId: string;
+  jobId: string;
+  matchIndex: number;
+  pgType: "text" | "numeric";
+  successes: Array<{ sourceKey: string; value: Record<string, unknown> }>;
+  userId: string;
+}
+const mockBuildMatchTables = jest
+  .fn<(opts: Record<string, unknown>) => Promise<void>>()
+  .mockResolvedValue(undefined);
+const mockFillByColumn = jest
+  .fn<
+    (args: FillByColumnArgs) => Promise<{
+      recordsUpdated: number;
+      keysMatched: number;
+      keysUnmatched: number;
+      droppedKeys: string[];
+    }>
+  >()
+  .mockImplementation(async (args) => ({
+    recordsUpdated: args.successes.length,
+    keysMatched: args.successes.length,
+    keysUnmatched: 0,
+    droppedKeys: [],
+  }));
+const mockUnmatchedSummary = jest
+  .fn<
+    (
+      jobId: string,
+      index: number
+    ) => Promise<{ count: number; sample: string[] }>
+  >()
+  .mockResolvedValue({ count: 0, sample: [] });
+const mockDropMatchTables = jest
+  .fn<(jobId: string) => Promise<void>>()
+  .mockResolvedValue(undefined);
+
 jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
   BulkTransformCancelledError: MockCancelledError,
   BulkTransformService: {
+    buildMatchTables: mockBuildMatchTables,
+    fillByColumn: mockFillByColumn,
+    unmatchedSummary: mockUnmatchedSummary,
+    dropMatchTables: mockDropMatchTables,
     computeStaging: mockComputeStaging,
     readStagedPage: mockReadStagedPage,
     dropStaging: mockDropStaging,
@@ -1972,6 +2017,8 @@ describe("bulkTransformProcessor — a source record with no key (#1443)", () =>
         sourceKey: expect.not.stringMatching(/\S/),
         targetConnectorEntityId: OTHER,
         column: "c_probe",
+        // #1441: a retry after the key is fixed scopes by the record.
+        sourceRecordId: expect.any(String),
         error: { code: "BULK_TRANSFORM_KEY_MISSING" },
       });
       expect(f.error.recommendation).toBeDefined();
@@ -2172,5 +2219,358 @@ describe("bulkTransformProcessor — a source record with no key (#1443)", () =>
         error: expect.objectContaining({ code: "BULK_TRANSFORM_KEY_MISSING" }),
       }),
     ]);
+  });
+});
+
+describe("bulkTransformProcessor — fill another entity by a column (#1441)", () => {
+  const SOURCE = "ce-source";
+  const SUMMARY = "ce-summary";
+  const KEYED = "ce-keyed";
+  const write = (target: string) => ({
+    targetConnectorEntityId: target,
+    column: "c_label",
+    valueFrom: { kind: "sql_alias", alias: "c_label" },
+  });
+  const loanMatch = {
+    targetConnectorEntityId: SUMMARY,
+    column: "c_loan",
+    pgType: "text" as const,
+  };
+  const sqlJob = (
+    writes: ReturnType<typeof write>[],
+    matchBy: Array<Record<string, unknown>> | null = [loanMatch],
+    value = "c_name AS c_label"
+  ) =>
+    makeJob({
+      targetConnectorEntityIds: Array.from(
+        new Set(writes.map((w) => w.targetConnectorEntityId))
+      ).sort(),
+      expression: { kind: "sql", value, writes },
+      keyField: "c_loan",
+      userId: "user-1",
+      ...(matchBy ? { matchBy } : {}),
+    });
+  const rows = [
+    { __src_key: "L1", __source_row: {}, __cursor: "er-1", c_label: "a" },
+    { __src_key: "L2", __source_row: {}, __cursor: "er-2", c_label: "b" },
+    { __src_key: "  ", __source_row: {}, __cursor: "er-3", c_label: "c" },
+  ];
+
+  beforeEach(() => {
+    mockCountSourceRows.mockReset().mockResolvedValue(rows.length);
+    mockRunBatch
+      .mockReset()
+      .mockResolvedValueOnce({
+        rowsCommitted: rows.length,
+        rows,
+        lastEntityRecordId: "er-3",
+      })
+      .mockResolvedValue({ rowsCommitted: 0, rows: [] });
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+    mockUpsertSuccesses.mockReset().mockResolvedValue({ droppedKeys: [] });
+    mockUpdateInPlace.mockClear();
+    mockBuildMatchTables.mockReset().mockResolvedValue(undefined);
+    mockDropMatchTables.mockReset().mockResolvedValue(undefined);
+    mockFillByColumn.mockClear();
+    mockUnmatchedSummary
+      .mockReset()
+      .mockResolvedValue({ count: 1, sample: ["L9"] });
+    mockTargetWriteCounts
+      .mockReset()
+      .mockImplementation(
+        async (_org, _job, ids) =>
+          new Map(ids.map((id) => [id, { filled: 2, added: 0 }]))
+      );
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockCommitCharge.mockReset().mockResolvedValue(undefined);
+    mockResolveCallCost.mockReset().mockResolvedValue(1);
+  });
+
+  it("fills a planned target by its column and never upserts it", async () => {
+    const result = await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+    expect(mockFillByColumn).toHaveBeenCalledTimes(1);
+    expect(mockFillByColumn.mock.calls[0]![0]).toMatchObject({
+      targetConnectorEntityId: SUMMARY,
+      organizationId: "org-1",
+      jobId: "job-bt-001",
+      matchIndex: 0,
+      pgType: "text",
+      userId: "user-1",
+      successes: [
+        { sourceKey: "L1", value: { c_label: "a" } },
+        { sourceKey: "L2", value: { c_label: "b" } },
+      ],
+    });
+    expect(result.writesByTarget).toEqual([
+      {
+        targetConnectorEntityId: SUMMARY,
+        targetLabel: `Label ${SUMMARY}`,
+        matchedBy: "column",
+        matchColumn: "loan",
+        recordsFilled: 2,
+        recordsAdded: 0,
+        keysUnmatched: 1,
+        sampleUnmatchedKeys: ["L9"],
+      },
+    ]);
+    const pass = mockFillByColumn.mock.calls[0]![0].pass;
+    expect(pass).toMatch(/^[0-9a-f]{8}$/);
+    expect(mockUnmatchedSummary).toHaveBeenCalledWith("job-bt-001", 0, pass);
+  });
+
+  it("still fails a blank key on a planned target", async () => {
+    const result = await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    expect(result.partialFailures).toHaveLength(1);
+    expect(result.partialFailures![0]).toMatchObject({
+      targetConnectorEntityId: SUMMARY,
+      error: { code: "BULK_TRANSFORM_KEY_MISSING" },
+    });
+  });
+
+  it("upserts an unplanned target in the same job", async () => {
+    const result = await bulkTransformProcessor(
+      sqlJob([write(SUMMARY), write(KEYED)])
+    );
+
+    expect(mockFillByColumn.mock.calls[0]![0].targetConnectorEntityId).toBe(
+      SUMMARY
+    );
+    expect(mockUpsertSuccesses).toHaveBeenCalledTimes(1);
+    expect(mockUpsertSuccesses.mock.calls[0]![0].targetConnectorEntityId).toBe(
+      KEYED
+    );
+    expect(
+      Object.fromEntries(
+        result.writesByTarget!.map((w) => [
+          w.targetConnectorEntityId,
+          w.matchedBy,
+        ])
+      )
+    ).toEqual({ [SUMMARY]: "column", [KEYED]: "key" });
+  });
+
+  it("builds the match tables before the first batch and drops them after", async () => {
+    const order: string[] = [];
+    mockBuildMatchTables.mockImplementation(async () => {
+      order.push("build");
+    });
+    mockFillByColumn.mockImplementationOnce(async (args) => {
+      order.push("fill");
+      return {
+        recordsUpdated: args.successes.length,
+        keysMatched: args.successes.length,
+        keysUnmatched: 0,
+        droppedKeys: [],
+      };
+    });
+    mockDropMatchTables.mockImplementation(async () => {
+      order.push("drop");
+    });
+
+    await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    expect(order).toEqual(["build", "fill", "drop"]);
+    const build = mockBuildMatchTables.mock.calls[0]![0];
+    expect(build).toMatchObject({
+      jobId: "job-bt-001",
+      organizationId: "org-1",
+      matchBy: [loanMatch],
+    });
+    // One pass's tables: built, filled and dropped under the same token, and
+    // the build is reachable by the cancel watchdog.
+    expect(mockFillByColumn.mock.calls[0]![0].pass).toBe(build.pass);
+    expect(mockDropMatchTables).toHaveBeenCalledWith("job-bt-001", build.pass);
+    expect(typeof build.onBackendPid).toBe("function");
+    expect(typeof build.wasCancelled).toBe("function");
+  });
+
+  it("drops the match tables when a batch throws", async () => {
+    mockRunBatch.mockReset().mockRejectedValue(new Error("boom"));
+
+    await expect(
+      bulkTransformProcessor(sqlJob([write(SUMMARY)]))
+    ).rejects.toThrow("boom");
+    expect(mockDropMatchTables).toHaveBeenCalledWith(
+      "job-bt-001",
+      expect.stringMatching(/^[0-9a-f]{8}$/)
+    );
+  });
+
+  it("fails the job before writing when the match tables can't be built", async () => {
+    mockBuildMatchTables.mockRejectedValue(new Error("canceling statement"));
+
+    await expect(
+      bulkTransformProcessor(sqlJob([write(SUMMARY)]))
+    ).rejects.toThrow("canceling statement");
+    expect(mockRunBatch).not.toHaveBeenCalled();
+    expect(mockFillByColumn).not.toHaveBeenCalled();
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+    expect(mockDropMatchTables).toHaveBeenCalledWith(
+      "job-bt-001",
+      expect.stringMatching(/^[0-9a-f]{8}$/)
+    );
+  });
+
+  it("stops uncharged when cancelled while the match tables build", async () => {
+    mockBuildMatchTables.mockRejectedValue(new MockCancelledError());
+
+    const result = await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    expect(result).toMatchObject({ recordsProcessed: 0, recordsFailed: 0 });
+    expect(mockRunBatch).not.toHaveBeenCalled();
+    expect(mockFillByColumn).not.toHaveBeenCalled();
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+    expect(mockWatchdogStop).toHaveBeenCalled();
+    expect(mockDropMatchTables).toHaveBeenCalled();
+  });
+
+  it("builds nothing for a job without matchBy", async () => {
+    await bulkTransformProcessor(sqlJob([write(KEYED)], null));
+
+    expect(mockBuildMatchTables).not.toHaveBeenCalled();
+    expect(mockDropMatchTables).not.toHaveBeenCalled();
+    expect(mockUpsertSuccesses).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails a key a number column can't compare, and fills the rest", async () => {
+    mockRunBatch.mockReset().mockResolvedValueOnce({
+      rowsCommitted: 2,
+      rows: [
+        { __src_key: "12", __source_row: {}, __cursor: "er-1", c_label: "a" },
+        { __src_key: "L2", __source_row: {}, __cursor: "er-2", c_label: "b" },
+      ],
+      lastEntityRecordId: "er-2",
+    });
+    mockCountSourceRows.mockResolvedValue(2);
+
+    const result = await bulkTransformProcessor(
+      sqlJob(
+        [write(SUMMARY)],
+        [{ ...loanMatch, column: "c_num", pgType: "numeric" }]
+      )
+    );
+
+    expect(
+      mockFillByColumn.mock.calls[0]![0].successes.map((s) => s.sourceKey)
+    ).toEqual(["12"]);
+    expect(result.partialFailures).toHaveLength(1);
+    expect(result.partialFailures![0]).toMatchObject({
+      sourceKey: "L2",
+      sourceRecordId: "er-2",
+      targetConnectorEntityId: SUMMARY,
+      error: { code: "BULK_TRANSFORM_KEY_INVALID" },
+    });
+    expect(result.partialFailures![0]!.error.message).toContain("er-2");
+    expect(result.partialFailures![0]!.error.recommendation).toBeDefined();
+    expect(result).toMatchObject({ recordsFailed: 1, recordsSucceeded: 1 });
+  });
+
+  it("counts a key that matched nothing as neither failed nor unwritten", async () => {
+    mockFillByColumn.mockImplementationOnce(async (args) => ({
+      recordsUpdated: 0,
+      keysMatched: 0,
+      keysUnmatched: args.successes.length,
+      droppedKeys: [],
+    }));
+
+    const result = await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    // Only the blank key failed.
+    expect(result).toMatchObject({ recordsFailed: 1, recordsSucceeded: 2 });
+    expect(classifyBatchOutcome(result)).not.toBe("failed");
+  });
+
+  it("leaves the unmatched keys out when they can't be read", async () => {
+    mockUnmatchedSummary.mockRejectedValue(new Error("gone"));
+
+    const result = await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    expect(result.writesByTarget![0]).toMatchObject({
+      matchedBy: "column",
+      matchColumn: "loan",
+      recordsFilled: 2,
+    });
+    expect(result.writesByTarget![0]).not.toHaveProperty("keysUnmatched");
+    expect(result.writesByTarget![0]).not.toHaveProperty("sampleUnmatchedKeys");
+  });
+
+  it("fills by column on the whole-source path", async () => {
+    mockComputeStaging
+      .mockReset()
+      .mockResolvedValue({ stagedRows: rows.length, computeMs: 5 });
+    mockReadStagedPage
+      .mockReset()
+      .mockResolvedValueOnce({ rows, lastEntityRecordId: "er-3" })
+      .mockResolvedValue({ rows: [] });
+    mockDropStaging.mockReset().mockResolvedValue(undefined);
+    mockUpdateProgress.mockReset().mockResolvedValue(undefined);
+
+    const result = await bulkTransformProcessor(
+      sqlJob(
+        [write(SUMMARY)],
+        [loanMatch],
+        'sum("c_amount") OVER (ORDER BY "c_day") AS c_label'
+      )
+    );
+
+    expect(mockComputeStaging).toHaveBeenCalledTimes(1);
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+    expect(mockFillByColumn).toHaveBeenCalledTimes(1);
+    expect(mockDropMatchTables).toHaveBeenCalledWith(
+      "job-bt-001",
+      expect.stringMatching(/^[0-9a-f]{8}$/)
+    );
+    expect(result.writesByTarget![0]!.matchedBy).toBe("column");
+  });
+
+  it("fills by column on the tool path", async () => {
+    mockCountSourceRows.mockResolvedValue(2);
+    mockFetchSourceBatch
+      .mockReset()
+      .mockResolvedValueOnce([
+        { entity_record_id: "er-1", c_loan: "L1" },
+        { entity_record_id: "er-2", c_loan: "L2" },
+      ])
+      .mockResolvedValue([]);
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue({
+      executor: jest.fn(async () => ({ name: "x" })),
+      metadata: { maxConcurrency: 2, timeoutMs: 5_000, idempotent: true },
+    });
+
+    const result = await bulkTransformProcessor({
+      data: {
+        jobId: "job-bt-1441",
+        type: "bulk_transform",
+        sourceConnectorEntityId: SOURCE,
+        targetConnectorEntityIds: [SUMMARY],
+        expression: {
+          kind: "tool",
+          ref: "compute_x",
+          writes: [
+            {
+              targetConnectorEntityId: SUMMARY,
+              column: "c_label",
+              valueFrom: { kind: "tool_path", path: "name" },
+            },
+          ],
+        },
+        keyField: "c_loan",
+        matchBy: [loanMatch],
+        batchSize: 1000,
+        organizationId: "org-1",
+        stationId: "st-1",
+        userId: "user-1",
+      },
+      getState: jest.fn<() => Promise<string>>().mockResolvedValue("active"),
+    } as unknown as BullJob);
+
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+    expect(
+      mockFillByColumn.mock.calls[0]![0].successes.map((s) => s.sourceKey)
+    ).toEqual(["L1", "L2"]);
+    expect(result.writesByTarget![0]!.matchedBy).toBe("column");
   });
 });
