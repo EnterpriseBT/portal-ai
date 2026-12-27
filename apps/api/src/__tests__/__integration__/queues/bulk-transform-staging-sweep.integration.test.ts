@@ -114,6 +114,27 @@ describe("bulk-transform staging sweep (#1417)", () => {
     expect(await exists(cancelled)).toBe(false);
   });
 
+  it("treats a job's match and unmatched tables as its own (#1441)", async () => {
+    const { userId, organizationId } = await seedUserAndOrg(
+      db,
+      "auth0|bt-staging-sweep-match"
+    );
+    const active = await job(organizationId, userId, "active");
+    const completed = await job(organizationId, userId, "completed");
+    for (const t of [active, completed]) {
+      await stage(`${t}_m0`);
+      await stage(`${t}_u0`);
+    }
+
+    const summary = await bulkTransformStagingSweepProcessor();
+
+    expect(summary).toMatchObject({ scanned: 6, dropped: 3, failed: 0 });
+    expect(await exists(`${active}_m0`)).toBe(true);
+    expect(await exists(`${active}_u0`)).toBe(true);
+    expect(await exists(`${completed}_m0`)).toBe(false);
+    expect(await exists(`${completed}_u0`)).toBe(false);
+  });
+
   it("drops a table whose job row is gone", async () => {
     const orphan = stagingTableName(generateId());
     await stage(orphan);

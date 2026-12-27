@@ -241,6 +241,57 @@ export interface UpdateInPlaceResult {
   droppedKeys: string[];
 }
 
+/** #1441: a target filled by one of its own columns, as the job stores it. */
+export interface MatchByEntry {
+  targetConnectorEntityId: string;
+  /** The target's wide column (`c_*`) its records are matched on. */
+  column: string;
+  /** The column's wide type, resolved at pre-flight. */
+  pgType: "text" | "numeric";
+}
+
+export interface BuildMatchTablesOptions {
+  jobId: string;
+  organizationId: string;
+  matchBy: MatchByEntry[];
+  /** As `computeStaging`'s: the backend pid, then null before it closes. */
+  onBackendPid?: (pid: number | null) => void;
+  /** True when the job's cancel watchdog cancelled the statement. */
+  wasCancelled?: () => boolean;
+  /** The statement_timeout; defaults to BULK_TRANSFORM_COMPUTE_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+export interface FillByColumnOptions {
+  targetConnectorEntityId: string;
+  organizationId: string;
+  jobId: string;
+  /** The target's index in the job's `matchBy`, naming its tables. */
+  matchIndex: number;
+  pgType: "text" | "numeric";
+  /** One per source record: its key and the values to write. */
+  successes: Array<{ sourceKey: string; value: Record<string, unknown> }>;
+  /** The job's actor, stamped as updated_by. */
+  userId: string;
+}
+
+export interface FillByColumnResult {
+  /** Records written: every record a key matched. */
+  recordsUpdated: number;
+  /** Distinct keys in the batch that matched at least one record. */
+  keysMatched: number;
+  /** Distinct keys in the batch that matched none (before the job-wide
+   *  dedupe the unmatched table does). */
+  keysUnmatched: number;
+  droppedKeys: string[];
+}
+
+/** #1441: a key a number column can be matched on: what Postgres's numeric
+ *  input accepts, without NaN and Infinity. */
+export function isNumericKey(key: string): boolean {
+  return /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,3})?\s*$/.test(key);
+}
+
 /** A value as a SQL literal; the wide-table write casts it per column. */
 function valueLiteral(v: unknown): string {
   if (v === null || v === undefined) return "NULL";
@@ -343,6 +394,21 @@ function stagingRelation(jobId: string): string {
   return `${quoteIdent(BULK_TRANSFORM_STAGING_SCHEMA)}.${quoteIdent(
     stagingTableName(jobId)
   )}`;
+}
+
+/** #1441: a `matchBy` target's match table: its live records' ids and match
+ *  values, indexed on the value. */
+export function matchTableName(jobId: string, index: number): string {
+  return `${stagingTableName(jobId)}_m${Math.floor(index)}`;
+}
+
+/** #1441: the keys sent to a `matchBy` target that matched no record. */
+export function unmatchedTableName(jobId: string, index: number): string {
+  return `${stagingTableName(jobId)}_u${Math.floor(index)}`;
+}
+
+function stagingIdent(table: string): string {
+  return `${quoteIdent(BULK_TRANSFORM_STAGING_SCHEMA)}.${quoteIdent(table)}`;
 }
 
 /** #1417: the job was cancelled while its compute statement ran. */
@@ -1098,5 +1164,259 @@ export class BulkTransformService {
       skippedRecordIds,
       droppedKeys,
     };
+  }
+
+  /**
+   * #1441: for each `matchBy` target, a snapshot of its live records in the
+   * job's organization, `(entity_record_id, k)` with a btree on `k`, and an
+   * empty table for the keys that match none. A blank text value or a NULL is
+   * left out, so it never matches. The job locks its targets and can't write
+   * a match column, so the snapshot holds for the whole job. Runs on a
+   * dedicated connection under a statement timeout, in one transaction: a
+   * failure leaves no table, and a retry rebuilds them. The column was
+   * checked against the target's wide columns at pre-flight.
+   */
+  static async buildMatchTables(opts: BuildMatchTablesOptions): Promise<void> {
+    if (opts.matchBy.length === 0) return;
+    const timeoutMs = opts.timeoutMs ?? BULK_TRANSFORM_COMPUTE_TIMEOUT_MS;
+    const orgLit = valueLiteral(opts.organizationId);
+    const conn = openDedicatedConnection();
+    try {
+      const [{ pid }] = await conn.unsafe<Array<{ pid: number }>>(
+        "SELECT pg_backend_pid() AS pid"
+      );
+      opts.onBackendPid?.(pid);
+      await conn.unsafe("BEGIN");
+      try {
+        await conn.unsafe(
+          `SET LOCAL statement_timeout = ${Math.floor(timeoutMs)}`
+        );
+        await conn.unsafe(
+          `SET LOCAL application_name = '${computeApplicationName(opts.jobId)}'`
+        );
+        for (const [i, entry] of opts.matchBy.entries()) {
+          const match = stagingIdent(matchTableName(opts.jobId, i));
+          const unmatched = stagingIdent(unmatchedTableName(opts.jobId, i));
+          const col = quoteIdent(entry.column);
+          const present =
+            entry.pgType === "text"
+              ? `${col} ~ '[^${BLANK_KEY_CLASS}]'`
+              : `${col} IS NOT NULL`;
+          await conn.unsafe(`DROP TABLE IF EXISTS ${match}, ${unmatched}`);
+          await conn.unsafe(
+            `CREATE UNLOGGED TABLE ${match} AS ` +
+              `SELECT "entity_record_id", ${col} AS "k" ` +
+              `FROM ${quoteIdent(wideTableRepo.tableName(entry.targetConnectorEntityId))} ` +
+              `WHERE "organization_id" = ${orgLit} AND "deleted" IS NULL AND ${present}`
+          );
+          await conn.unsafe(`CREATE INDEX ON ${match} ("k")`);
+          await conn.unsafe(
+            `CREATE UNLOGGED TABLE ${unmatched} ("k" text PRIMARY KEY)`
+          );
+        }
+        await conn.unsafe("COMMIT");
+      } catch (err) {
+        if (!isConnectionLost(err)) {
+          await conn.unsafe("ROLLBACK").catch(() => undefined);
+        }
+        if (isQueryCanceled(err)) {
+          if (opts.wasCancelled?.()) throw new BulkTransformCancelledError();
+          if (/statement timeout/i.test((err as Error).message)) {
+            throw new UnrecoverableError(
+              `Reading the records to match ran longer than its ${describeLimit(timeoutMs)} limit, so nothing was written.`
+            );
+          }
+        }
+        throw err;
+      }
+    } finally {
+      opts.onBackendPid?.(null);
+      await conn.end({ timeout: 5 }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * #1441: fill a target's records whose match column equals a batch's keys,
+   * from its match table. Every record a key matches is written; a key that
+   * matches none writes nothing and is kept, once per job, in the unmatched
+   * table. Never inserts a record, and keeps each record's identity and
+   * provenance, as `updateInPlace` does. A key repeated in the batch keeps its
+   * last value. Text compares exactly; a number column compares as numbers,
+   * so its keys must pass `isNumericKey` (the caller fails the rest).
+   */
+  static async fillByColumn(
+    opts: FillByColumnOptions
+  ): Promise<FillByColumnResult> {
+    const byKey = new Map<string, Record<string, unknown>>();
+    for (const s of opts.successes) byKey.set(s.sourceKey, s.value);
+    if (byKey.size === 0) {
+      return {
+        recordsUpdated: 0,
+        keysMatched: 0,
+        keysUnmatched: 0,
+        droppedKeys: [],
+      };
+    }
+    if (opts.pgType === "numeric") {
+      const bad = [...byKey.keys()].find((k) => !isNumericKey(k));
+      if (bad !== undefined) {
+        throw new Error(
+          "bulk_transform fillByColumn: a key for a number column isn't a number"
+        );
+      }
+    }
+    const { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn } =
+      await resolveWriteColumns(
+        opts.targetConnectorEntityId,
+        [...byKey.values()],
+        opts.jobId
+      );
+
+    const match = stagingIdent(matchTableName(opts.jobId, opts.matchIndex));
+    const unmatched = stagingIdent(
+      unmatchedTableName(opts.jobId, opts.matchIndex)
+    );
+    const keyCmp = opts.pgType === "numeric" ? `ir."k"::numeric` : `ir."k"`;
+    const colAliases = ["k", ...cols.map((_, i) => `v_${i}`)];
+    const valuesTuples = [...byKey.entries()]
+      .map(
+        ([k, v]) =>
+          `(${[valueLiteral(k), ...cols.map((c) => valueLiteral(v[c]))].join(", ")})`
+      )
+      .join(", ");
+    const head =
+      `WITH input_rows(${colAliases.map((a) => `"${a}"`).join(", ")}) AS (` +
+      `  VALUES ${valuesTuples}` +
+      `), ` +
+      `matched AS (` +
+      `  SELECT m."entity_record_id" AS "rid", ir.* FROM ${match} m ` +
+      `  JOIN input_rows ir ON m."k" = ${keyCmp}` +
+      `), ` +
+      `unmatched_keys AS (` +
+      `  INSERT INTO ${unmatched} ("k") ` +
+      `  SELECT ir."k" FROM input_rows ir ` +
+      `  WHERE NOT EXISTS (SELECT 1 FROM matched mt WHERE mt."k" = ir."k") ` +
+      `  ON CONFLICT DO NOTHING` +
+      `)`;
+    const counts = `SELECT (SELECT count(DISTINCT "k") FROM matched)::int AS "keys_matched"`;
+
+    if (cols.length === 0) {
+      // Nothing to write, but the keys still matched or didn't.
+      const [row] = (await db.execute(
+        sql.raw(`${head} ${counts}`)
+      )) as unknown as Array<{ keys_matched: number }>;
+      const keysMatched = Number(row?.keys_matched ?? 0);
+      return {
+        recordsUpdated: 0,
+        keysMatched,
+        keysUnmatched: byKey.size - keysMatched,
+        droppedKeys,
+      };
+    }
+
+    const table = quoteIdent(
+      wideTableRepo.tableName(opts.targetConnectorEntityId)
+    );
+    const orgLit = valueLiteral(opts.organizationId);
+    const entityLit = valueLiteral(opts.targetConnectorEntityId);
+    const userLit = valueLiteral(opts.userId);
+    const now = Date.now();
+    const dataPatch = dataPatchExpr(
+      cols,
+      normalizedKeyByColumn,
+      pgTypeByColumn,
+      "mt"
+    );
+    const wideColList = [
+      `"entity_record_id"`,
+      `"organization_id"`,
+      `"synced_at"`,
+      `"is_valid"`,
+      `"source_id"`,
+      ...cols.map((c) => quoteIdent(c)),
+    ].join(", ");
+    const wideValueList = [
+      `ur."id"`,
+      orgLit,
+      `${now}`,
+      `ur."is_valid"`,
+      `ur."source_id"`,
+      ...cols.map((c, i) => `mt."v_${i}"::${pgTypeByColumn.get(c) ?? "text"}`),
+    ].join(", ");
+    const setClause = cols
+      .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`)
+      .concat([`"synced_at" = EXCLUDED."synced_at"`])
+      .join(", ");
+    const sqlText =
+      `${head}, ` +
+      `updated_records AS (` +
+      `  UPDATE "entity_records" er SET ` +
+      `    "data" = COALESCE(er."data", '{}'::jsonb) || ${dataPatch}, ` +
+      `    "synced_at" = ${now}, "updated" = ${now}, "updated_by" = ${userLit} ` +
+      `  FROM matched mt ` +
+      `  WHERE er."id" = mt."rid" ` +
+      `    AND er."organization_id" = ${orgLit} ` +
+      `    AND er."connector_entity_id" = ${entityLit} ` +
+      `    AND er."deleted" IS NULL ` +
+      `  RETURNING er."id", er."source_id", er."is_valid"` +
+      `), ` +
+      `wide_rows AS (` +
+      `  INSERT INTO ${table} (${wideColList}) ` +
+      `  SELECT ${wideValueList} ` +
+      `  FROM updated_records ur JOIN matched mt ON mt."rid" = ur."id" ` +
+      `  ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause}` +
+      `) ` +
+      `${counts}, (SELECT count(*) FROM updated_records)::int AS "records_updated"`;
+
+    const [row] = (await db.execute(sql.raw(sqlText))) as unknown as Array<{
+      keys_matched: number;
+      records_updated: number;
+    }>;
+    const keysMatched = Number(row?.keys_matched ?? 0);
+    return {
+      recordsUpdated: Number(row?.records_updated ?? 0),
+      keysMatched,
+      keysUnmatched: byKey.size - keysMatched,
+      droppedKeys,
+    };
+  }
+
+  /** #1441: how many distinct keys a `matchBy` target's job sent that
+   *  matched no record, and the first ten in order. */
+  static async unmatchedSummary(
+    jobId: string,
+    index: number
+  ): Promise<{ count: number; sample: string[] }> {
+    const unmatched = stagingIdent(unmatchedTableName(jobId, index));
+    const [count] = (await db.execute(
+      sql.raw(`SELECT count(*)::int AS "n" FROM ${unmatched}`)
+    )) as unknown as Array<{ n: number }>;
+    const sample = (await db.execute(
+      sql.raw(`SELECT "k" FROM ${unmatched} ORDER BY "k" LIMIT 10`)
+    )) as unknown as Array<{ k: string }>;
+    return { count: Number(count?.n ?? 0), sample: sample.map((r) => r.k) };
+  }
+
+  /** #1441: drop a job's match and unmatched tables. Never throws, as
+   *  `dropStaging`; the hourly sweep catches what this misses. */
+  static async dropMatchTables(jobId: string): Promise<void> {
+    try {
+      const tables = (await db.execute(sql`
+        SELECT tablename::text AS "name" FROM pg_catalog.pg_tables
+        WHERE schemaname = ${BULK_TRANSFORM_STAGING_SCHEMA}
+          AND tablename ~ ${`^${stagingTableName(jobId)}_[mu][0-9]+$`}
+      `)) as unknown as Array<{ name: string }>;
+      if (tables.length === 0) return;
+      await db.execute(
+        sql.raw(
+          `DROP TABLE IF EXISTS ${tables.map((t) => stagingIdent(t.name)).join(", ")}`
+        )
+      );
+    } catch (err) {
+      logger.warn(
+        { jobId, err },
+        "Could not drop a bulk transform's match tables"
+      );
+    }
   }
 }
