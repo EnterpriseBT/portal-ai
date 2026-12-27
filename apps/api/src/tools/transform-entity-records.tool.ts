@@ -139,11 +139,30 @@ const InputSchema = z.object({
     .optional()
     .describe(
       "Only for writes to another entity: the source wide-column matched " +
-        "against that entity's `source_id` (a key no record holds adds a " +
+        "against that entity's `source_id`, or its `matchBy` column (a key no record holds adds a " +
         "record; a source record with no key value writes nothing there " +
         "and fails as `BULK_TRANSFORM_KEY_MISSING`), e.g. `c_parcel_id`. " +
         "Leave it out when every write " +
         "targets the source entity: those fill the source records themselves."
+    ),
+  matchBy: z
+    .array(
+      z.object({
+        targetConnectorEntityId: z.string(),
+        column: z
+          .string()
+          .describe(
+            "That target's text or number column (its `wideColumnName`), compared with `keyField`."
+          ),
+      })
+    )
+    .min(1)
+    .optional()
+    .describe(
+      "Targets to fill by one of their own columns instead of `source_id`: " +
+        "every record whose column equals the key is filled, a key matching " +
+        "none is reported, and no record is added. One entry per target; " +
+        "never the source entity."
     ),
   batchSize: z
     .number()
@@ -191,6 +210,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "A write to the source entity fills its own records (no `keyField`). " +
     "A write to another entity needs `keyField`: it fills the record whose `source_id` equals the key, and adds a record for each key no record holds. " +
     "A file import keyed by row position has `source_id`s like `row-2`, which no value from your data matches, so check a few of the target's `source_id`s before writing to it by key. " +
+    "To fill such a target's existing records by one of its own columns instead, pass `matchBy` with that column: it fills every record the key matches, never adds a record, and reports the keys that matched none. " +
     "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
     "It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. " +
     "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; " +
@@ -383,6 +403,68 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             for (const c of stmt.columns) colMap.set(c.columnName, c.pgType);
             targetColumnMaps.set(tid, colMap);
           }
+
+          // Step 2c (#1441) — each matchBy entry fills one target by one
+          // of its text or number columns, which no write may change.
+          const matchBy = parsed.matchBy?.map((entry) => {
+            const refuse = (code: ApiCode, message: string): never => {
+              throw new ApiError(400, code, message, {
+                recommendation: ApiCodeDefaultRecommendation[code],
+                details: { matchBy: entry },
+              });
+            };
+            const tid = entry.targetConnectorEntityId;
+            if (tid === parsed.sourceConnectorEntityId) {
+              refuse(
+                ApiCode.BULK_JOB_MATCH_TARGET_INVALID,
+                "matchBy can't name the source entity: the source entity is filled by record id."
+              );
+            }
+            if (!targetColumnMaps.has(tid)) {
+              refuse(
+                ApiCode.BULK_JOB_MATCH_TARGET_INVALID,
+                `matchBy names '${tid}', which no write targets.`
+              );
+            }
+            if (
+              parsed.matchBy!.filter((m) => m.targetConnectorEntityId === tid)
+                .length > 1
+            ) {
+              refuse(
+                ApiCode.BULK_JOB_MATCH_TARGET_INVALID,
+                `matchBy names '${tid}' more than once; give one column per target.`
+              );
+            }
+            const pgType = targetColumnMaps.get(tid)!.get(entry.column);
+            if (pgType === undefined) {
+              refuse(
+                ApiCode.BULK_JOB_MATCH_COLUMN_INVALID,
+                `matchBy column '${entry.column}' is not a wide-column on target entity '${tid}'.`
+              );
+            }
+            if (pgType !== "text" && pgType !== "numeric") {
+              refuse(
+                ApiCode.BULK_JOB_MATCH_COLUMN_TYPE,
+                `matchBy column '${entry.column}' is ${pgType}; only text and number columns can be matched.`
+              );
+            }
+            if (
+              writes.some(
+                (w) =>
+                  w.targetConnectorEntityId === tid && w.column === entry.column
+              )
+            ) {
+              refuse(
+                ApiCode.BULK_JOB_MATCH_COLUMN_WRITTEN,
+                `A write sets '${entry.column}', the column '${tid}' is matched on.`
+              );
+            }
+            return {
+              targetConnectorEntityId: tid,
+              column: entry.column,
+              pgType: pgType as "text" | "numeric",
+            };
+          });
 
           for (const [i, write] of writes.entries()) {
             const targetCols = targetColumnMaps.get(
@@ -733,6 +815,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
               ...(parsed.keyField !== undefined && {
                 keyField: parsed.keyField,
               }),
+              ...(matchBy !== undefined && { matchBy }),
               batchSize,
               acknowledgeCost: parsed.acknowledgeCost,
               sourceFilter: parsed.sourceFilter,

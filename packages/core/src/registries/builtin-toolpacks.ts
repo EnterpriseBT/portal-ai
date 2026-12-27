@@ -958,7 +958,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "transform_entity_records",
       description:
-        "Run a per-record transform across a source entity and upsert the results into one or more target entities. A write to the source entity fills its own records (no `keyField`). A write to another entity needs `keyField`: it fills the record whose `source_id` equals the key, and adds a record for each key no record holds. A file import keyed by row position has `source_id`s like `row-2`, which no value from your data matches, so check a few of the target's `source_id`s before writing to it by key. Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; a window such as `SUM(x) OVER (ORDER BY d)` is computed over every source record the filter selects, and an aggregate needs `OVER`) and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in `valueFrom: { kind: \"sql_alias\", alias }`. **Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key. Needs write permission on every target entity and read permission on the source.",
+        "Run a per-record transform across a source entity and upsert the results into one or more target entities. A write to the source entity fills its own records (no `keyField`). A write to another entity needs `keyField`: it fills the record whose `source_id` equals the key, and adds a record for each key no record holds. A file import keyed by row position has `source_id`s like `row-2`, which no value from your data matches, so check a few of the target's `source_id`s before writing to it by key. To fill such a target's existing records by one of its own columns instead, pass `matchBy` with that column: it fills every record the key matches, never adds a record, and reports the keys that matched none. Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; a window such as `SUM(x) OVER (ORDER BY d)` is computed over every source record the filter selects, and an aggregate needs `OVER`) and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in `valueFrom: { kind: \"sql_alias\", alias }`. **Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key. Needs write permission on every target entity and read permission on the source.",
       parameterSchema: objectSchema(
         {
           sourceConnectorEntityId: stringField(
@@ -970,8 +970,25 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
               'The per-record derivation. `kind: "sql"` carries a SQL projection in `value` whose aliases each `writes[].valueFrom` names; `kind: "tool"` carries a tool `ref` (+ optional `args`). Both carry a `writes[]` array mapping each derived value into a target wide-column.',
           },
           keyField: stringField(
-            "Only for writes to another entity: the source wide-column matched against that entity's `source_id` (a key no record holds adds a record; a source record with no key value writes nothing there and fails as `BULK_TRANSFORM_KEY_MISSING`), e.g. `c_parcel_id`. Leave it out when every write targets the source entity: those fill the source records themselves."
+            "Only for writes to another entity: the source wide-column matched against that entity's `source_id`, or its `matchBy` column (a key no record holds adds a record; a source record with no key value writes nothing there and fails as `BULK_TRANSFORM_KEY_MISSING`), e.g. `c_parcel_id`. Leave it out when every write targets the source entity: those fill the source records themselves."
           ),
+          matchBy: {
+            type: "array",
+            description:
+              "Targets to fill by one of their own columns instead of `source_id`: every record whose column equals the key is filled, a key matching none is reported, and no record is added. One entry per target; never the source entity.",
+            items: {
+              type: "object",
+              properties: {
+                targetConnectorEntityId: stringField(
+                  "A target entity a write uses."
+                ),
+                column: stringField(
+                  "That target's text or number column (its `wideColumnName`), compared with `keyField`."
+                ),
+              },
+              required: ["targetConnectorEntityId", "column"],
+            },
+          },
           batchSize: integerField(
             "Records per batch (default 1000, max 10000)."
           ),

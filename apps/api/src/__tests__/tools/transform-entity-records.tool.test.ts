@@ -1094,6 +1094,135 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     });
   });
 
+  describe("matchBy: fill another entity by its column (#1441)", () => {
+    const SOURCE_ID = VALID_INPUT.sourceConnectorEntityId;
+    const OTHER_ID = "ce-other";
+    const write = (targetConnectorEntityId: string, column = "acreage") => ({
+      targetConnectorEntityId,
+      column,
+      valueFrom: { kind: "sql_alias" as const, alias: "acreage" },
+    });
+    const input = (
+      matchBy: Array<{ targetConnectorEntityId: string; column: string }>,
+      writes = [write(TARGET_ID)]
+    ) => ({
+      ...VALID_INPUT,
+      expression: { ...VALID_INPUT.expression, writes },
+      matchBy,
+    });
+    const metadata = () =>
+      mockEnqueueExclusive.mock.calls[0][1].metadata as Record<string, unknown>;
+
+    it("enqueues each entry with its column's type", async () => {
+      const result = (await exec(
+        input([{ targetConnectorEntityId: TARGET_ID, column: "c_id" }])
+      )) as { jobId?: string; code?: string };
+
+      expect(result.code).toBeUndefined();
+      expect(metadata().matchBy).toEqual([
+        { targetConnectorEntityId: TARGET_ID, column: "c_id", pgType: "text" },
+      ]);
+    });
+
+    it("leaves matchBy out of the metadata when it isn't given", async () => {
+      await exec();
+      expect(metadata()).not.toHaveProperty("matchBy");
+    });
+
+    it("enqueues a job filling one target by a number column and upserting another", async () => {
+      const result = (await exec(
+        input(
+          [{ targetConnectorEntityId: TARGET_ID, column: "c_diameter_km_min" }],
+          [write(TARGET_ID), write(OTHER_ID)]
+        )
+      )) as { jobId?: string; code?: string };
+
+      expect(result.code).toBeUndefined();
+      expect(metadata().matchBy).toEqual([
+        {
+          targetConnectorEntityId: TARGET_ID,
+          column: "c_diameter_km_min",
+          pgType: "numeric",
+        },
+      ]);
+    });
+
+    it("refuses an entry for the source entity", async () => {
+      const result = (await exec(
+        input(
+          [{ targetConnectorEntityId: SOURCE_ID, column: "c_id" }],
+          [write(SOURCE_ID), write(TARGET_ID)]
+        )
+      )) as { code: string; message: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_MATCH_TARGET_INVALID);
+      expect(result.message).toContain("filled by record id");
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("refuses an entry for a target no write uses", async () => {
+      const result = (await exec(
+        input([{ targetConnectorEntityId: OTHER_ID, column: "c_id" }])
+      )) as { code: string; message: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_MATCH_TARGET_INVALID);
+      expect(result.message).toContain(OTHER_ID);
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("refuses two entries for one target", async () => {
+      const result = (await exec(
+        input([
+          { targetConnectorEntityId: TARGET_ID, column: "c_id" },
+          { targetConnectorEntityId: TARGET_ID, column: "c_parcel_id" },
+        ])
+      )) as { code: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_MATCH_TARGET_INVALID);
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("refuses a column the target doesn't have, naming it", async () => {
+      const result = (await exec(
+        input([{ targetConnectorEntityId: TARGET_ID, column: "c_loan" }])
+      )) as { code: string; message: string; recommendation?: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_MATCH_COLUMN_INVALID);
+      expect(result.message).toContain("c_loan");
+      expect(result.recommendation).toBeDefined();
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("refuses a column that isn't text or a number, naming its type", async () => {
+      mockWideTableStatementCacheGet.mockResolvedValue({
+        columns: [
+          { columnName: "c_parcel_id", pgType: "text" },
+          { columnName: "c_opened", pgType: "date" },
+          { columnName: "acreage", pgType: "numeric" },
+        ],
+      });
+
+      const result = (await exec(
+        input([{ targetConnectorEntityId: TARGET_ID, column: "c_opened" }])
+      )) as { code: string; message: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_MATCH_COLUMN_TYPE);
+      expect(result.message).toContain("c_opened");
+      expect(result.message).toContain("date");
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("refuses a write to the column the target is matched on", async () => {
+      const result = (await exec(
+        input([{ targetConnectorEntityId: TARGET_ID, column: "acreage" }])
+      )) as { code: string; message: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_MATCH_COLUMN_WRITTEN);
+      expect(result.message).toContain("acreage");
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+  });
+
   it("threads portalId + organizationId + stationId + userId into the job metadata", async () => {
     await exec();
     const metadata = mockEnqueueExclusive.mock.calls[0][1].metadata as Record<
@@ -1197,6 +1326,12 @@ describe("TransformEntityRecordsTool — a keyed write adds records (#1422)", ()
       "it fills the record whose `source_id` equals the key, and adds a record for each key no record holds"
     );
     expect(description).toContain("`source_id`s like `row-2`");
+  });
+
+  it("says matchBy fills a target's records by its own column and never adds one (#1441)", () => {
+    const { description } = new TransformEntityRecordsTool();
+    expect(description).toContain("pass `matchBy`");
+    expect(description).toContain("never adds a record");
   });
 
   it("matches its mirror in the built-in toolpacks", async () => {

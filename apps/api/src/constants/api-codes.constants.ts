@@ -1029,6 +1029,16 @@ export enum ApiCode {
   BULK_JOB_EXPRESSION_INVALID = "BULK_JOB_EXPRESSION_INVALID",
   /** Agent's `keyField` doesn't match any wide-column on the source. 400. */
   BULK_JOB_KEY_FIELD_INVALID = "BULK_JOB_KEY_FIELD_INVALID",
+  /** #1441: a `matchBy` entry names the source entity, a target no write
+   *  uses, or a target another entry already names. 400. */
+  BULK_JOB_MATCH_TARGET_INVALID = "BULK_JOB_MATCH_TARGET_INVALID",
+  /** #1441: a `matchBy` column isn't a wide column on its target. 400. */
+  BULK_JOB_MATCH_COLUMN_INVALID = "BULK_JOB_MATCH_COLUMN_INVALID",
+  /** #1441: a `matchBy` column is neither text nor a number. 400. */
+  BULK_JOB_MATCH_COLUMN_TYPE = "BULK_JOB_MATCH_COLUMN_TYPE",
+  /** #1441: a write sets the column its target is matched on, which would
+   *  change which records later batches match. 400. */
+  BULK_JOB_MATCH_COLUMN_WRITTEN = "BULK_JOB_MATCH_COLUMN_WRITTEN",
   /** #1418: a write targets another entity and no `keyField` says which of
    *  its records each source row fills. 400. */
   BULK_JOB_KEY_FIELD_REQUIRED = "BULK_JOB_KEY_FIELD_REQUIRED",
@@ -1193,6 +1203,13 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
   [ApiCode.BULK_JOB_KEY_FIELD_REQUIRED]:
     "Pass the source column whose values match the other entity's records (its `source_id`).",
   [ApiCode.BULK_JOB_KEY_FIELD_NOT_ALLOWED]: "Leave out keyField.",
+  [ApiCode.BULK_JOB_MATCH_TARGET_INVALID]:
+    "Give one `matchBy` entry per target you write to, and none for the source entity.",
+  [ApiCode.BULK_JOB_MATCH_COLUMN_INVALID]:
+    "Use a wide-column name the target lists in `station_context` (e.g. `c_loan`).",
+  [ApiCode.BULK_JOB_MATCH_COLUMN_TYPE]: "Match by a text or number column.",
+  [ApiCode.BULK_JOB_MATCH_COLUMN_WRITTEN]:
+    "Match by a column you aren't writing, or leave that column out of the writes.",
   [ApiCode.BULK_JOB_MAX_RECORDS_EXCEEDED]:
     "Split the operation with a WHERE filter on the source.",
   [ApiCode.BULK_JOB_BATCH_TIMEOUT]:
