@@ -24,35 +24,33 @@
 - **A. Each of the three key-derivation sites** (two processor maps, the dispatcher) rejects a blank key. That's three copies, and it would also fail a row whose only write is an in-place fill of its own record, which needs no key.
 - **B. `fanOutBatch`'s key-matched branch** checks the key before `upsertSuccesses`. That is one seam shared by all three paths, and in-place writes are left alone.
 
-**Decision: B.** The three sites keep the raw key, and `null` stays distinguishable: `FanOutRecord.sourceKey` becomes `string | null`, so the SQL/staged maps pass `row["__src_key"] ?? null` and the dispatcher passes `null` for a missing value, not `""`. In `fanOutBatch`, on the bucket for a target that isn't the source, records whose key is `null` or trims to `""` are split out. Each one gets a failure `{ sourceKey: "", targetConnectorEntityId, column, error: { code: "BULK_TRANSFORM_KEY_MISSING", message } }` and its `recordId` goes into `unwrittenIds`. The rest go to `upsertSuccesses` as today. A record that also writes its own entity in place still gets that fill, and it counts as unwritten because it missed a target (the #1425 rule).
+**Decision: B.** The key stays a string. The SQL and staged maps read `__src_key` through `sourceKeyText`, which gives `""` for NULL, never `"null"`. The dispatcher already gives `""` for a missing value, so it's unchanged. In `fanOutBatch`, for a target that isn't the source, records whose key trims to `""` are split out. Each one gets a failure `{ sourceKey, targetConnectorEntityId, column, error: { code: "BULK_TRANSFORM_KEY_MISSING", message, recommendation } }` and its `recordId` goes into `unwrittenIds`. The rest go to `upsertSuccesses` as today, and a target whose whole batch is blank gets no upsert call. A record that also writes its own entity in place still gets that fill, and it counts as unwritten because it missed a target (the #1425 rule). The code is in `ApiCode` with a default recommendation.
 
-Message, in the user's terms: *"This record has no `<keyField>` value, so there's no record in `<target label>` to fill and none was added. Give it a value, then retry it."* `fanOutBatch` gains the `keyField` it needs for that message.
+The message doesn't name the key column, since `keyField` is a wide-column name (`c_ref`) and not a word the user knows: *"This record has no value in the column the transform matches by, so it matches no record in the other entity. Nothing was written for it, and no record was added."* The failure carries the target and the column, which the failures table shows.
 
-**The dedupe must not merge blank keys.** Both `DISTINCT ON` clauses switch to a group key that keeps every blank-key row on its own: `COALESCE(NULLIF(btrim(<key>::text), ''), 'rec:' || "entity_record_id"::text)`. Without this, five NULL-key rows reach the fan-out as one and the report shows 1 failure, not 5. The `'rec:'` prefix keeps a blank-key group from colliding with a real key that happens to equal a record id. A repeated real key still collapses, last one winning, as before.
+**The dedupe must not merge blank keys.** Both `DISTINCT ON` clauses group by `dedupeGroupSql`: `(COALESCE(btrim(key), '') = ''), CASE WHEN <blank> THEN <record id> ELSE <key> END`. Every blank-key row is its own group, and a real key is still matched exactly, so `"abc"` and `" abc"` stay two records, as the upsert writes them. The leading flag means a record id can never group with a real key. Without this, five NULL-key rows would reach the fan-out as one, and the report would show 1 failure, not 5.
 
 **Whitespace-only counts as blank.** A key of `"  "` would add a target record that no user can tell apart from an empty one. No legitimate `source_id` is whitespace only.
 
 ## Plan — one slice
 
 **Files**
-- Edit: `apps/api/src/queues/processors/bulk-transform.processor.ts`: `FanOutRecord.sourceKey: string | null`; the SQL and staged maps pass `?? null`; `fanOutBatch` takes `keyField`, splits out blank keys on key-matched targets, pushes `BULK_TRANSFORM_KEY_MISSING` failures, and adds them to `unwrittenIds`.
-- Edit: `apps/api/src/queues/processors/bulk-transform-tool.dispatcher.ts:117`: a missing key value gives `null`, not `""` (types follow through `DispatchSuccess`/`DispatchFailure`; failure entries serialize `null` as `""`).
-- Edit: `apps/api/src/services/bulk-transform.service.ts:525`, `:605`: the dedupe group key above.
-- Edit: `apps/api/src/tools/transform-entity-records.tool.ts` `keyField` description + the write-rules sentence: "a source record with no key value writes nothing to that entity and is reported as a failure"; the retry sentence adds that a `BULK_TRANSFORM_KEY_MISSING` failure isn't retried until the record has a key (its blank key can't scope a `sourceFilter`). Same wording in the hand-authored mirror, `packages/core/src/registries/builtin-toolpacks.ts:961` and its `keyField` at `:972`.
-- New: `packages/core/src/content/troubleshooting.util.ts` entry, next to #1422's: symptom "A transform to another entity reported records with no key as failed". The cause and fix name the missing key value and give the delete path for a keyless record an earlier run added (filter to the blank id, bulk delete; needs permission to edit the entity).
+- Edit: `apps/api/src/queues/processors/bulk-transform.processor.ts`: `sourceKeyText` + `isBlankKey`; the SQL and staged maps read keys through `sourceKeyText`; `fanOutBatch` splits out blank keys on key-matched targets, pushes `BULK_TRANSFORM_KEY_MISSING` failures and adds them to `unwrittenIds`.
+- Edit: `apps/api/src/constants/api-codes.constants.ts`: `BULK_TRANSFORM_KEY_MISSING` + its default recommendation.
+- Edit: `apps/api/src/services/bulk-transform.service.ts`: `dedupeGroupSql`, used by `runBatch` and `computeStaging`.
+- Edit: `apps/api/src/tools/transform-entity-records.tool.ts` `keyField` description + the retry sentence (a `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key); same wording in the mirror, `packages/core/src/registries/builtin-toolpacks.ts`.
+- New: `packages/core/src/content/troubleshooting.util.ts` entry after #1422's: "A transform to another entity reported records with no key as failed", with the delete path for a blank-id record an earlier run added.
 - New: `release-notes/unreleased/1443-keyed-transform-blank-key.md`, `kind: fix`.
 
-**Tests** (`npm run test:unit -- --testPathPattern …` / `npm run test:integration -- --testPathPattern …` in `apps/api`; `npm run test:unit` for the core content test)
-- `apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts`: fan-out with `null`, `""` and `"  "` keys on a key-matched target makes three `BULK_TRANSFORM_KEY_MISSING` failures and never calls `upsertSuccesses` for them. A blank-key record that also writes the source in place gets the fill plus one failure for the other target and counts as unwritten. A record with a real key in the same batch is still upserted.
-- `apps/api/src/__tests__/queues/processors/bulk-transform-tool.dispatcher.test.ts`: a row missing the key field yields `sourceKey: null`.
-- `apps/api/src/__tests__/__integration__/services/bulk-transform-writes-by-target.integration.test.ts`: the #1443 repro (one `""` and two NULL keys plus real keys) leaves no target record with `source_id` in `('', 'null')`, reports `recordsAdded` without them and `recordsFailed` = 3, and gives three failure entries.
-- `apps/api/src/__tests__/__integration__/services/bulk-transform-whole-source.integration.test.ts`: the same on the staged path (two NULL keys, both reported).
-- `type-check`, `lint` in api + core; `npm run lint:release-notes`.
+**Tests**
+- `apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts` ("a source record with no key (#1443)"): NULL, `""` and `"  "` keys on a key-matched target make three failures and never reach `upsertSuccesses`; an all-blank batch calls no upsert; a mixed job still fills the blank-key records in place and fails only the other target; the same on the whole-source and tool-kind paths. Three older fixtures that had no `__src_key` now carry one, as real rows do.
+- `apps/api/src/__tests__/__integration__/services/bulk-transform-whole-source.integration.test.ts`: with dedupe on, `computeStaging` and `runBatch` both keep two NULL, one empty and one spaces-only key as four rows (never keyed `"null"`), and still collapse a repeated real key.
+- `npm run test:unit` / `test:integration` (`--testPathPattern`), `type-check`, `lint` in api + core; `npm run lint:release-notes`.
 
 ## Smoke (manual, against your dev stack)
 
 1. In the e2e org, take a target entity `ledger` and a source `adv_keys` with a `ref` column. Post three records to `adv_keys`: `ref: ""`, one with no `ref`, and `ref: "  "`. Add two whose `ref` matches a `ledger` `source_id`.
-2. In a portal: "Use transform_entity_records to write each adv_keys record's amount into ledger's probe column, matching ledger records by adv_keys.ref." The report shows 2 filled, 0 added, and 3 failed. The failure table has three rows saying the record has no `ref` value.
+2. In a portal: "Use transform_entity_records to write each adv_keys record's amount into ledger's probe column, matching ledger records by adv_keys.ref." The report shows 2 filled, 0 added, and 3 failed. The failures table has three rows, each saying the record has no value in the column the transform matches by.
 3. The `ledger` records list has no record with a blank id, and none was created by the job.
 4. Run it again: still 2 filled, 0 added, 3 failed. Nothing folds into a keyless record.
 5. Write the same source to its own entity (no `keyField`): every record, blank `ref` included, gets filled, with no failures.

@@ -395,6 +395,66 @@ describe("whole-source transform staging (#1417)", () => {
     ).toEqual(new Set(ids.map((r) => `${r.k}:${r.id}`)));
   });
 
+  it("#1443: keeps every blank-key record apart when deduping by key", async () => {
+    const t = await seed();
+    // Ords 1-4 lose their key (two NULL, one empty, one spaces); 5-7 keep
+    // east, east, west, so the two easts still collapse to one.
+    const ids = (await db.execute(
+      sql.raw(
+        `SELECT "entity_record_id"::text AS id FROM "${t.table}" ORDER BY "${t.ord}" LIMIT 4`
+      )
+    )) as unknown as Array<{ id: string }>;
+    const blanks = ["NULL", "NULL", "''", "'  '"];
+    for (const [i, v] of blanks.entries()) {
+      await db.execute(
+        sql.raw(
+          `UPDATE "${t.table}" SET "${t.region}" = ${v} WHERE "entity_record_id" = '${ids[i]!.id}'`
+        )
+      );
+    }
+    const blankIds = new Set(ids.map((r) => r.id));
+    const expectKept = (rows: Array<Record<string, unknown>>) => {
+      expect(rows).toHaveLength(6);
+      // Each blank-key record survives on its own, its key never "null".
+      expect(
+        new Set(
+          rows
+            .filter((r) => blankIds.has(String(r["__cursor"])))
+            .map((r) => String(r["__cursor"]))
+        )
+      ).toEqual(blankIds);
+      expect(rows.map((r) => r["__src_key"])).not.toContain("null");
+      expect(
+        rows.filter((r) => r["__src_key"] === "east").map((r) => r["__cursor"])
+      ).toHaveLength(1);
+    };
+
+    const jobId = newJob();
+    const { stagedRows } = await BulkTransformService.computeStaging({
+      jobId,
+      sourceConnectorEntityId: t.entityId,
+      organizationId: t.organizationId,
+      expression: "count(*) OVER () AS n",
+      keyField: t.region,
+      dedupeByKey: true,
+    });
+    expect(stagedRows).toBe(6);
+    expectKept([...(await readAll(jobId)).values()]);
+
+    const { rows } = await BulkTransformService.runBatch({
+      sourceConnectorEntityId: t.entityId,
+      targetConnectorEntityId: t.entityId,
+      organizationId: t.organizationId,
+      expression: `"${t.amount}" AS doubled`,
+      keyField: t.region,
+      dedupeByKey: true,
+      batchSize: 100,
+      jobId: newJob(),
+      userId: t.userId,
+    });
+    expectKept(rows);
+  });
+
   it("drops the table, and a missing one is a no-op", async () => {
     const t = await seed();
     const jobId = newJob();

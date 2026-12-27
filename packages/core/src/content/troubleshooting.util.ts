@@ -1003,6 +1003,21 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "position-based ids",
     ],
   },
+  // #1443: a source record with no key value matches no target record.
+  {
+    symptom:
+      "A transform to another entity reported records with no key as failed",
+    cause:
+      "A transform that writes to another entity finds each record by a key column of yours. A record with nothing in that column, or only spaces, matches no record, so the transform writes nothing for it and lists it as failed. Before this was fixed, such records added one record with a blank id to the other entity, and each later one overwrote it.",
+    fix: "Fill in the key for those records, then ask the assistant to retry them. If an earlier transform added a record with a blank id to the other entity, delete it: it has only the transform's columns set. Editing records and deleting them each need permission to edit their entity.",
+    related: [{ surface: "glossary", title: "Bulk Action" }],
+    aliases: [
+      "transform failed records with no key",
+      "blank key transform",
+      "record with empty id",
+      "missing key value",
+    ],
+  },
   // #1370: Postgres's run-time refusals of a query's own values.
   {
     symptom:

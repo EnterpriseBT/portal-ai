@@ -139,6 +139,19 @@ function sourcePageSql(scope: SourceScope & { batchSize: number }): string {
 
 const logger = createLogger({ module: "bulk-transform-service" });
 
+/**
+ * #1443: what a keyed transform dedupes by, as a DISTINCT ON / ORDER BY list.
+ * A repeated key keeps its last record, matched exactly as the upsert matches
+ * it. A record with no key value (NULL, empty or only spaces) is its own
+ * group: DISTINCT ON treats NULLs as equal, and merging them would report one
+ * missing-key failure for many records. The leading flag keeps a record id
+ * from ever grouping with a real key.
+ */
+function dedupeGroupSql(keyText: string, recordIdText: string): string {
+  const blank = `(COALESCE(btrim(${keyText}), '') = '')`;
+  return `${blank}, CASE WHEN ${blank} THEN ${recordIdText} ELSE ${keyText} END`;
+}
+
 export interface BulkTransformBatchOptions {
   sourceConnectorEntityId: string;
   targetConnectorEntityId: string;
@@ -519,12 +532,16 @@ export class BulkTransformService {
 
     // #671: the batch is the filtered source page, checked standalone first.
     const batchSql = sourcePageSql(opts);
+    const runBatchGroup = dedupeGroupSql(
+      `${keyExpr}::text`,
+      `"entity_record_id"::text`
+    );
     const selectSql =
       `WITH batch AS (${batchSql}), ` +
       `batch_deduped AS (` +
       (opts.dedupeByKey
-        ? `  SELECT DISTINCT ON (${keyExpr}) * FROM batch ` +
-          `  ORDER BY ${keyExpr}, "entity_record_id" DESC`
+        ? `  SELECT DISTINCT ON (${runBatchGroup}) * FROM batch ` +
+          `  ORDER BY ${runBatchGroup}, "entity_record_id" DESC`
         : `  SELECT * FROM batch`) +
       `) ` +
       `SELECT ${keyExpr}::text AS "__src_key", ` +
@@ -601,9 +618,10 @@ export class BulkTransformService {
     );
     assertFramingAliasesOnce(parsePortalSql(selectSql));
     // The window has seen every row; only then keep the last row per key.
+    const stagedGroup = dedupeGroupSql(`"__src_key"`, `"__cursor"`);
     const stagedSql = opts.dedupeByKey
-      ? `SELECT DISTINCT ON ("__src_key") * FROM (${selectSql}) computed ` +
-        `ORDER BY "__src_key", "__cursor" DESC`
+      ? `SELECT DISTINCT ON (${stagedGroup}) * FROM (${selectSql}) computed ` +
+        `ORDER BY ${stagedGroup}, "__cursor" DESC`
       : selectSql;
 
     const staging = stagingRelation(opts.jobId);

@@ -20,6 +20,10 @@ import { classifyBatchOutcome } from "@portalai/core/models";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { createLogger } from "../../utils/logger.util.js";
 import {
+  ApiCode,
+  ApiCodeDefaultRecommendation,
+} from "../../constants/api-codes.constants.js";
+import {
   BATCH_ROW_PAYLOAD_LIMIT,
   BULK_TRANSFORM_CANCEL_POLL_MS,
 } from "@portalai/core/constants";
@@ -538,7 +542,7 @@ async function runSqlBatchLoop(
         // Strip the framing keys; the rest is the projection's aliases.
         const { __src_key, __source_row, __cursor, ...aliasValues } = row;
         return {
-          sourceKey: String(row["__src_key"]),
+          sourceKey: sourceKeyText(row["__src_key"]),
           // #671's cursor column is the row's entity_record_id (#1418).
           recordId: String(row["__cursor"]),
           toolResult: null as unknown,
@@ -735,7 +739,7 @@ async function runWholeSourceLoop(
             (row["__source_row"] as Record<string, unknown> | undefined) ?? {};
           const { __src_key, __source_row, __cursor, ...aliasValues } = row;
           return {
-            sourceKey: String(row["__src_key"]),
+            sourceKey: sourceKeyText(row["__src_key"]),
             recordId: String(row["__cursor"]),
             toolResult: null as unknown,
             sourceRow,
@@ -803,6 +807,19 @@ async function runWholeSourceLoop(
 }
 
 // ── Fan-out helper ──────────────────────────────────────────────────
+
+/**
+ * #1443: a projected `__src_key` as text. Postgres gives NULL for a record
+ * with no key value, and `String(null)` would make it the key `"null"`.
+ */
+function sourceKeyText(value: unknown): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/** #1443: NULL, empty and whitespace-only keys match no record. */
+function isBlankKey(sourceKey: string): boolean {
+  return sourceKey.trim() === "";
+}
 
 interface FanOutRecord {
   sourceKey: string;
@@ -899,7 +916,36 @@ async function fanOutBatch(args: {
   const unwrittenIds = new Set<string>();
   const writes = new Map<string, TargetMatch>();
 
-  for (const [targetId, successes] of perTarget) {
+  for (const [targetId, shapedForTarget] of perTarget) {
+    // #1443: a write to another entity matches its records by key, so a
+    // record with no key value has nothing to fill and must add nothing.
+    // It's a failure on this target; a write to its own record still runs.
+    let successes = shapedForTarget;
+    if (targetId !== args.sourceConnectorEntityId) {
+      const blank = shapedForTarget.filter((s) => isBlankKey(s.sourceKey));
+      if (blank.length > 0) {
+        successes = shapedForTarget.filter((s) => !isBlankKey(s.sourceKey));
+        const column = firstWriteColumnByTarget.get(targetId);
+        const recommendation =
+          ApiCodeDefaultRecommendation[ApiCode.BULK_TRANSFORM_KEY_MISSING];
+        for (const s of blank) {
+          unwrittenIds.add(s.recordId);
+          failures.push({
+            sourceKey: s.sourceKey,
+            targetConnectorEntityId: targetId,
+            ...(column !== undefined ? { column } : {}),
+            error: {
+              success: false,
+              code: ApiCode.BULK_TRANSFORM_KEY_MISSING,
+              message:
+                "This record has no value in the column the transform matches by, so it matches no record in the other entity. Nothing was written for it, and no record was added.",
+              ...(recommendation ? { recommendation } : {}),
+            },
+          });
+        }
+        if (successes.length === 0) continue;
+      }
+    }
     try {
       // #1418: the source entity is filled record by record; another target
       // is matched by key (and a key no record has is inserted).
