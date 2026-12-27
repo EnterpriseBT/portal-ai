@@ -13,7 +13,7 @@ You are the **execution** counterpart to `/smoke` and `/adversarial-review`. Tho
 
 This skill drives the browser through the **Playwright MCP** server (`mcp__playwright__*` tools, wired in repo-root `.mcp.json`). It depends on the `@portalai/e2e` harness (#304):
 
-- the dev stack is running (`npm run dev` — web on `:3000`, API on `:3001`);
+- the dev stack is running (`npm run dev` — web on `:3000`, API on `:3001`), ideally as `npm run dev:agent`, which also writes its output to `/tmp/portalai-dev.log`: read the log for startup, restarts and API errors. Turbo builds core before the servers start but doesn't watch it, so a core change made after the stack started needs a core rebuild first;
 - a reusable session exists (`packages/e2e/.auth/storageState.json`, from `npm run --workspace @portalai/e2e e2e:auth`);
 - the fixture org is seeded (`npm run --workspace @portalai/e2e e2e:seed`).
 

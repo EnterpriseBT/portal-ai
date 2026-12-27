@@ -6,6 +6,7 @@ The runbook for the **local inner-loop**: running the stack and standing up fake
 
 ```bash
 npm run dev          # all dev servers — web :3000, api :3001, site :3002
+npm run dev:agent    # the same, with all output also written to /tmp/portalai-dev.log
 ```
 `apps/api`'s `dev` runs the server (nodemon) **and** an ngrok tunnel concurrently (`concurrently --names server,tunnel`). To run just the API without the tunnel: `npm run dev:server` (from `apps/api`).
 
