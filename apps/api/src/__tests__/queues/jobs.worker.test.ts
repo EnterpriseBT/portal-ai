@@ -396,4 +396,28 @@ describe("jobs worker reports a bulk transform's per-target counts (#1422)", () 
       expect.objectContaining({ status: "completed", writesByTarget })
     );
   });
+
+  it("passes a key failure's source record id to the job report (#1441)", async () => {
+    const error = { success: false, code: "BULK_TRANSFORM_KEY_INVALID" };
+    createJobsWorker({
+      bulk_transform: async () => ({
+        recordsProcessed: 2,
+        recordsFailed: 2,
+        recordsSucceeded: 0,
+        durationMs: 1,
+        partialFailures: [
+          { sourceKey: "L2", sourceRecordId: "er-2", error },
+          { sourceKey: "row-7", error },
+        ],
+      }),
+    } as never);
+    await captured!({
+      data: { jobId: "job-1", type: "bulk_transform", portalId: "portal-1" },
+    } as unknown as BullJob);
+
+    expect(mockNotifyJobTerminal.mock.calls[0]![2].partialFailures).toEqual([
+      { sourceKey: "L2", sourceRecordId: "er-2", error },
+      { sourceKey: "row-7", error },
+    ]);
+  });
 });

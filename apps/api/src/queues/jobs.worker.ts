@@ -145,6 +145,11 @@ async function runBulkTransformTerminalHook(
       durationMs: result?.durationMs ?? 0,
       partialFailures: result?.partialFailures?.map((f) => ({
         sourceKey: f.sourceKey,
+        // #1441: a key failure's record, so the model's copy of the report
+        // can scope a retry by it once the key is fixed.
+        ...(f.sourceRecordId !== undefined && {
+          sourceRecordId: f.sourceRecordId,
+        }),
         error: f.error as Record<string, unknown>,
       })),
       // #1422: each target's filled and added counts, for the report.

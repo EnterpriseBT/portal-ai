@@ -1390,6 +1390,8 @@ export class PortalService {
       durationMs: number;
       partialFailures?: Array<{
         sourceKey: string;
+        /** #1441: set on a failure about the record's key. */
+        sourceRecordId?: string;
         error: Record<string, unknown>;
       }>;
       /** #1422: each target's filled and added counts. */
