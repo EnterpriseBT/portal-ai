@@ -1,3 +1,4 @@
+import { isEqual } from "lodash-es";
 import { z } from "zod";
 
 import { withCapabilities } from "./capabilities.contract.js";
@@ -117,9 +118,11 @@ export const EntityRecordImportRequestBodySchema = z
     records: z.array(EntityRecordImportRowSchema).min(1),
   })
   .strict()
-  // #1449: one request can't write a key twice. Postgres refuses the upsert,
-  // and only the caller knows which row it meant, so the request is a 400
-  // naming the key rather than a 500 or a silent pick.
+  // #1449: one request can't give a key two different rows. Postgres refuses
+  // the upsert, and only the caller knows which row it meant, so the request
+  // is a 400 naming the key rather than a 500 or a silent pick. An exact copy
+  // (same checksum, data and normalizedData) is no conflict: the route keeps
+  // the first and counts the key once.
   .superRefine((body, ctx) => {
     const firstIndex = new Map<string, number>();
     body.records.forEach((row, i) => {
@@ -128,10 +131,11 @@ export const EntityRecordImportRequestBodySchema = z
         firstIndex.set(row.sourceId, i);
         return;
       }
+      if (isEqual(row, body.records[first])) return;
       ctx.addIssue({
         code: "custom",
         path: ["records", i, "sourceId"],
-        message: `${JSON.stringify(row.sourceId)} repeats records.${first}`,
+        message: `${JSON.stringify(row.sourceId)} repeats records.${first} with different values`,
       });
     });
   });

@@ -45,3 +45,9 @@
 - REST sync's collapse behavior: it stays later-row-wins, since its rows come from a third party.
 - A size limit on the import body: separate concern, not raised by this bug.
 - Reporting a repeat across two separate import requests: that's an update, as designed.
+
+## Amendment after code review
+
+Refusing every repeat also refused repeats that used to import: rows identical to the stored record (skipped as unchanged, so they never reached the upsert) and copies more than one write chunk apart. Now an **exact copy** (same `sourceId`, `checksum`, `data` and `normalizedData`, compared with `isEqual`) is imported once and counted once: the route keeps the first row per key. Only a key given **different** rows is refused: `400 ENTITY_RECORD_INVALID_PAYLOAD`, `"<key>" repeats records.<n> with different values`. Rows that share a checksum but differ in data count as different. Smoke step 1 uses two different rows; an added step 5 imports an exact copy (→ `201`, the key counted once).
+
+5. Import `[{sourceId:"copy-1", …}, {sourceId:"copy-1", …same row…}]` twice → first `201 {created: 1}`, then `201 {unchanged: 1}`; one record keyed `copy-1`.

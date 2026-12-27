@@ -134,11 +134,11 @@ describe("EntityRecordCreateResponsePayloadSchema", () => {
 });
 
 describe("EntityRecordImportRequestBodySchema (#1449)", () => {
-  const row = (sourceId: string) => ({
-    data: { n: 1 },
-    normalizedData: { n: 1 },
+  const row = (sourceId: string, n = 1) => ({
+    data: { n },
+    normalizedData: { n },
     sourceId,
-    checksum: `c-${sourceId}`,
+    checksum: `c-${sourceId}-${n}`,
   });
 
   it("accepts distinct keys, including near-miss ones", () => {
@@ -148,26 +148,43 @@ describe("EntityRecordImportRequestBodySchema (#1449)", () => {
     expect(result.success).toBe(true);
   });
 
-  it("refuses a key repeated in one request, naming the key and both rows", () => {
+  it("accepts an exact copy of a row", () => {
     const result = EntityRecordImportRequestBodySchema.safeParse({
-      records: [row("dup-1"), row("b"), row("dup-1")],
+      records: [row("a"), row("b"), row("a")],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses a key given two different rows, naming the key and both rows", () => {
+    const result = EntityRecordImportRequestBodySchema.safeParse({
+      records: [row("dup-1", 1), row("b"), row("dup-1", 2)],
     });
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues).toHaveLength(1);
     expect(result.error.issues[0].path).toEqual(["records", 2, "sourceId"]);
-    expect(result.error.issues[0].message).toBe('"dup-1" repeats records.0');
+    expect(result.error.issues[0].message).toBe(
+      '"dup-1" repeats records.0 with different values'
+    );
   });
 
-  it("reports each repeat of a key", () => {
+  it("refuses rows that share a checksum but differ in data", () => {
+    const first = row("k");
     const result = EntityRecordImportRequestBodySchema.safeParse({
-      records: [row("k"), row("k"), row("k")],
+      records: [first, { ...first, normalizedData: { n: 9 } }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("reports each conflicting repeat, skipping exact copies", () => {
+    const result = EntityRecordImportRequestBodySchema.safeParse({
+      records: [row("k", 1), row("k", 1), row("k", 2), row("k", 3)],
     });
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues.map((i) => i.path)).toEqual([
-      ["records", 1, "sourceId"],
       ["records", 2, "sourceId"],
+      ["records", 3, "sourceId"],
     ]);
   });
 });

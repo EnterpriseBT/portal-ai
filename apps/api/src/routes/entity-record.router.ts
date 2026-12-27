@@ -911,7 +911,8 @@ entityRecordRouter.post(
  *       400:
  *         description: >
  *           Body failed schema validation (`ENTITY_RECORD_INVALID_PAYLOAD`),
- *           including two rows with the same `sourceId` (#1449), or a
+ *           including two different rows with the same `sourceId` (#1449;
+ *           an exact copy is imported once), or a
  *           row carries a geometry that can't be written
  *           (`GEOMETRY_INVALID_ON_IMPORT` / `GIS_SRID_UNSUPPORTED`, #757). The
  *           import is all-or-nothing: no row is written, and
@@ -973,8 +974,17 @@ entityRecordRouter.post(
       const now = Date.now();
       const factory = new EntityRecordModelFactory();
 
+      // #1449: the contract refuses a key given two different rows, so any
+      // other repeat is an exact copy; keep the first and count the key once.
+      const seenSourceIds = new Set<string>();
+      const rows = parsed.data.records.filter((r) => {
+        if (seenSourceIds.has(r.sourceId)) return false;
+        seenSourceIds.add(r.sourceId);
+        return true;
+      });
+
       // Look up existing records by sourceId for change detection
-      const sourceIds = parsed.data.records.map((r) => r.sourceId);
+      const sourceIds = rows.map((r) => r.sourceId);
       const existing = await DbService.repository.entityRecords.findBySourceIds(
         connectorEntityId,
         sourceIds
@@ -989,7 +999,7 @@ entityRecordRouter.post(
         ReturnType<EntityRecordModelFactory["create"]>["parse"]
       >[] = [];
 
-      const changed = parsed.data.records.filter((row) => {
+      const changed = rows.filter((row) => {
         const prev = existingMap.get(row.sourceId);
         if (prev && prev.checksum === row.checksum) {
           unchanged++;
