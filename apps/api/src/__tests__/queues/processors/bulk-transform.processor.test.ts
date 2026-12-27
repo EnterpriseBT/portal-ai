@@ -106,6 +106,7 @@ const mockDropStaging = jest
 
 // #1441: the fill-by-column primitives.
 interface FillByColumnArgs {
+  pass: string;
   targetConnectorEntityId: string;
   organizationId: string;
   jobId: string;
@@ -2312,7 +2313,9 @@ describe("bulkTransformProcessor — fill another entity by a column (#1441)", (
         sampleUnmatchedKeys: ["L9"],
       },
     ]);
-    expect(mockUnmatchedSummary).toHaveBeenCalledWith("job-bt-001", 0);
+    const pass = mockFillByColumn.mock.calls[0]![0].pass;
+    expect(pass).toMatch(/^[0-9a-f]{8}$/);
+    expect(mockUnmatchedSummary).toHaveBeenCalledWith("job-bt-001", 0, pass);
   });
 
   it("still fails a blank key on a planned target", async () => {
@@ -2368,11 +2371,18 @@ describe("bulkTransformProcessor — fill another entity by a column (#1441)", (
     await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
 
     expect(order).toEqual(["build", "fill", "drop"]);
-    expect(mockBuildMatchTables.mock.calls[0]![0]).toMatchObject({
+    const build = mockBuildMatchTables.mock.calls[0]![0];
+    expect(build).toMatchObject({
       jobId: "job-bt-001",
       organizationId: "org-1",
       matchBy: [loanMatch],
     });
+    // One pass's tables: built, filled and dropped under the same token, and
+    // the build is reachable by the cancel watchdog.
+    expect(mockFillByColumn.mock.calls[0]![0].pass).toBe(build.pass);
+    expect(mockDropMatchTables).toHaveBeenCalledWith("job-bt-001", build.pass);
+    expect(typeof build.onBackendPid).toBe("function");
+    expect(typeof build.wasCancelled).toBe("function");
   });
 
   it("drops the match tables when a batch throws", async () => {
@@ -2381,7 +2391,10 @@ describe("bulkTransformProcessor — fill another entity by a column (#1441)", (
     await expect(
       bulkTransformProcessor(sqlJob([write(SUMMARY)]))
     ).rejects.toThrow("boom");
-    expect(mockDropMatchTables).toHaveBeenCalledWith("job-bt-001");
+    expect(mockDropMatchTables).toHaveBeenCalledWith(
+      "job-bt-001",
+      expect.stringMatching(/^[0-9a-f]{8}$/)
+    );
   });
 
   it("fails the job before writing when the match tables can't be built", async () => {
@@ -2393,7 +2406,23 @@ describe("bulkTransformProcessor — fill another entity by a column (#1441)", (
     expect(mockRunBatch).not.toHaveBeenCalled();
     expect(mockFillByColumn).not.toHaveBeenCalled();
     expect(mockCommitCharge).not.toHaveBeenCalled();
-    expect(mockDropMatchTables).toHaveBeenCalledWith("job-bt-001");
+    expect(mockDropMatchTables).toHaveBeenCalledWith(
+      "job-bt-001",
+      expect.stringMatching(/^[0-9a-f]{8}$/)
+    );
+  });
+
+  it("stops uncharged when cancelled while the match tables build", async () => {
+    mockBuildMatchTables.mockRejectedValue(new MockCancelledError());
+
+    const result = await bulkTransformProcessor(sqlJob([write(SUMMARY)]));
+
+    expect(result).toMatchObject({ recordsProcessed: 0, recordsFailed: 0 });
+    expect(mockRunBatch).not.toHaveBeenCalled();
+    expect(mockFillByColumn).not.toHaveBeenCalled();
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+    expect(mockWatchdogStop).toHaveBeenCalled();
+    expect(mockDropMatchTables).toHaveBeenCalled();
   });
 
   it("builds nothing for a job without matchBy", async () => {
@@ -2487,7 +2516,10 @@ describe("bulkTransformProcessor — fill another entity by a column (#1441)", (
     expect(mockComputeStaging).toHaveBeenCalledTimes(1);
     expect(mockUpsertSuccesses).not.toHaveBeenCalled();
     expect(mockFillByColumn).toHaveBeenCalledTimes(1);
-    expect(mockDropMatchTables).toHaveBeenCalledWith("job-bt-001");
+    expect(mockDropMatchTables).toHaveBeenCalledWith(
+      "job-bt-001",
+      expect.stringMatching(/^[0-9a-f]{8}$/)
+    );
     expect(result.writesByTarget![0]!.matchedBy).toBe("column");
   });
 

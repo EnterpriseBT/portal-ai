@@ -7,6 +7,7 @@ import {
   type MatchByEntry,
 } from "../../services/bulk-transform.service.js";
 import { isNumericKey } from "../../utils/numeric-key.util.js";
+import { randomBytes } from "node:crypto";
 import { parseTransformProjection } from "../../services/portal-sql-parse.util.js";
 import {
   isJobCancelled,
@@ -108,16 +109,43 @@ export const bulkTransformProcessor: TypedJobProcessor<
   // #1417: a whole-source job the user cancelled, in either phase, isn't
   // charged.
   let charge = true;
+  // #1441: this pass's match tables carry its own token, so a stalled job's
+  // second pass never drops or rebuilds the first's.
+  const matchPass = matchBy ? randomBytes(4).toString("hex") : undefined;
   try {
     // #1441: the targets filled by a column are matched against a snapshot
     // taken here, before any batch; a failure fails the job with nothing
-    // written. The tables go however the job ends.
-    if (matchBy) {
-      await BulkTransformService.buildMatchTables({
+    // written, and a cancel stops it, uncharged. The tables go however the
+    // job ends.
+    if (matchBy && matchPass) {
+      const watchdog = startCancelWatchdog(
         jobId,
-        organizationId,
-        matchBy,
-      });
+        BULK_TRANSFORM_CANCEL_POLL_MS
+      );
+      try {
+        await BulkTransformService.buildMatchTables({
+          jobId,
+          pass: matchPass,
+          organizationId,
+          matchBy,
+          onBackendPid: (pid) => watchdog.setPid(pid),
+          wasCancelled: () => watchdog.fired(),
+        });
+      } catch (err) {
+        if (!(err instanceof BulkTransformCancelledError)) throw err;
+        logger.info(
+          { jobId },
+          "bulk_transform cancelled while reading the records to match; nothing written"
+        );
+        return {
+          recordsProcessed: 0,
+          recordsFailed: 0,
+          recordsSucceeded: 0,
+          durationMs: 0,
+        };
+      } finally {
+        watchdog.stop();
+      }
     }
     if (expression.kind === "tool") {
       result = await runToolDispatchLoop(bullJob, {
@@ -129,6 +157,7 @@ export const bulkTransformProcessor: TypedJobProcessor<
         writes: expression.writes,
         keyField,
         matchBy,
+        matchPass,
         batchSize,
         whereSqlFragment,
         userId,
@@ -143,6 +172,7 @@ export const bulkTransformProcessor: TypedJobProcessor<
         writes: expression.writes,
         keyField,
         matchBy,
+        matchPass,
         batchSize,
         userId,
         sourcePortalId,
@@ -157,7 +187,9 @@ export const bulkTransformProcessor: TypedJobProcessor<
       }
     }
   } finally {
-    if (matchBy) await BulkTransformService.dropMatchTables(jobId);
+    if (matchPass) {
+      await BulkTransformService.dropMatchTables(jobId, matchPass);
+    }
   }
 
   // #1425: a run the worker will classify as failed (nothing written, some
@@ -207,8 +239,10 @@ async function runToolDispatchLoop(
      *  out to every unique `targetConnectorEntityId` per batch. */
     writes: BulkTransformWrite[];
     keyField?: string;
-    /** #1441: targets filled by one of their columns. */
+    /** #1441: targets filled by one of their columns, and this pass's token
+     *  naming their tables. */
     matchBy?: MatchByEntry[];
+    matchPass?: string;
     batchSize: number;
     whereSqlFragment?: string;
     userId: string;
@@ -271,7 +305,7 @@ async function runToolDispatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
-  const writesAcc = new WritesAccumulator(opts.matchBy);
+  const writesAcc = new WritesAccumulator(opts.matchBy, opts.matchPass);
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   let nulStrippedValues = 0;
@@ -354,6 +388,7 @@ async function runToolDispatchLoop(
       userId: opts.userId,
       sourcePortalId: opts.sourcePortalId,
       matchBy: opts.matchBy,
+      matchPass: opts.matchPass,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
     writesAcc.absorb(fanOut.writes);
@@ -513,8 +548,10 @@ async function runSqlBatchLoop(
     expression: string;
     writes: BulkTransformWrite[];
     keyField?: string;
-    /** #1441: targets filled by one of their columns. */
+    /** #1441: targets filled by one of their columns, and this pass's token
+     *  naming their tables. */
     matchBy?: MatchByEntry[];
+    matchPass?: string;
     batchSize: number;
     userId: string;
     sourcePortalId: string | null;
@@ -548,7 +585,7 @@ async function runSqlBatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
-  const writesAcc = new WritesAccumulator(opts.matchBy);
+  const writesAcc = new WritesAccumulator(opts.matchBy, opts.matchPass);
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
@@ -609,6 +646,7 @@ async function runSqlBatchLoop(
       userId: opts.userId,
       sourcePortalId: opts.sourcePortalId,
       matchBy: opts.matchBy,
+      matchPass: opts.matchPass,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
     writesAcc.absorb(fanOut.writes);
@@ -759,7 +797,7 @@ async function runWholeSourceLoop(
     const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
       [];
     const droppedAcc = new DroppedAccumulator();
-    const writesAcc = new WritesAccumulator(opts.matchBy);
+    const writesAcc = new WritesAccumulator(opts.matchBy, opts.matchPass);
     let recordsSkipped = 0;
     let recordsUnwritten = 0;
     let cancelled = false;
@@ -806,6 +844,7 @@ async function runWholeSourceLoop(
         userId: opts.userId,
         sourcePortalId: opts.sourcePortalId,
         matchBy: opts.matchBy,
+        matchPass: opts.matchPass,
       });
       droppedAcc.absorb(fanOut.droppedByTarget);
       writesAcc.absorb(fanOut.writes);
@@ -1004,6 +1043,7 @@ async function fanOutBatch(args: {
   sourcePortalId: string | null;
   /** #1441: targets filled by one of their columns; never inserted into. */
   matchBy?: MatchByEntry[];
+  matchPass?: string;
 }): Promise<FanOutResult> {
   const plans = new Map(
     (args.matchBy ?? []).map((entry, index) => [
@@ -1123,6 +1163,7 @@ async function fanOutBatch(args: {
           organizationId: args.organizationId,
           jobId: args.jobId,
           matchIndex: plan.index,
+          pass: args.matchPass!,
           pgType: plan.entry.pgType,
           successes: successes.map((s) => ({
             sourceKey: s.sourceKey,
@@ -1289,7 +1330,10 @@ class WritesAccumulator {
   private byTarget = new Map<string, TargetMatch>();
 
   /** #1441: the job's `matchBy`, whose index names each target's tables. */
-  constructor(private readonly matchBy: MatchByEntry[] = []) {}
+  constructor(
+    private readonly matchBy: MatchByEntry[] = [],
+    private readonly matchPass?: string
+  ) {}
 
   absorb(batch: Map<string, TargetMatch>): void {
     for (const [targetId, matchedBy] of batch) {
@@ -1347,7 +1391,8 @@ class WritesAccumulator {
         try {
           const unmatched = await BulkTransformService.unmatchedSummary(
             jobId,
-            index
+            index,
+            this.matchPass!
           );
           return {
             ...column,

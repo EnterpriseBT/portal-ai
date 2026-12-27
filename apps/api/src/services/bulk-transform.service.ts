@@ -253,6 +253,8 @@ export interface MatchByEntry {
 
 export interface BuildMatchTablesOptions {
   jobId: string;
+  /** This pass's token (`matchTableName`). */
+  pass: string;
   organizationId: string;
   matchBy: MatchByEntry[];
   /** As `computeStaging`'s: the backend pid, then null before it closes. */
@@ -269,6 +271,8 @@ export interface FillByColumnOptions {
   jobId: string;
   /** The target's index in the job's `matchBy`, naming its tables. */
   matchIndex: number;
+  /** This pass's token (`matchTableName`). */
+  pass: string;
   pgType: "text" | "numeric";
   /** One per source record: its key and the values to write. */
   successes: Array<{ sourceKey: string; value: Record<string, unknown> }>;
@@ -391,15 +395,35 @@ function stagingRelation(jobId: string): string {
   )}`;
 }
 
-/** #1441: a `matchBy` target's match table: its live records' ids and match
- *  values, indexed on the value. */
-export function matchTableName(jobId: string, index: number): string {
-  return `${stagingTableName(jobId)}_m${Math.floor(index)}`;
+/** #1441: a job pass's token, 8 hex digits. A stalled job BullMQ delivers
+ *  again runs a second pass beside the first; each names its own tables, so
+ *  neither drops the other's. */
+const MATCH_PASS = /^[0-9a-f]{8}$/;
+
+function passSuffix(pass: string): string {
+  if (!MATCH_PASS.test(pass)) {
+    throw new Error("bulk_transform: a match pass is 8 hex digits");
+  }
+  return pass;
 }
 
-/** #1441: the keys sent to a `matchBy` target that matched no record. */
-export function unmatchedTableName(jobId: string, index: number): string {
-  return `${stagingTableName(jobId)}_u${Math.floor(index)}`;
+/** #1441: a `matchBy` target's match table for one pass: its live records'
+ *  ids and match values, indexed on the value. */
+export function matchTableName(
+  jobId: string,
+  index: number,
+  pass: string
+): string {
+  return `${stagingTableName(jobId)}_m${Math.floor(index)}_${passSuffix(pass)}`;
+}
+
+/** #1441: the keys a pass sent to a `matchBy` target that matched no record. */
+export function unmatchedTableName(
+  jobId: string,
+  index: number,
+  pass: string
+): string {
+  return `${stagingTableName(jobId)}_u${Math.floor(index)}_${passSuffix(pass)}`;
 }
 
 function stagingIdent(table: string): string {
@@ -1190,8 +1214,10 @@ export class BulkTransformService {
           `SET LOCAL application_name = '${computeApplicationName(opts.jobId)}'`
         );
         for (const [i, entry] of opts.matchBy.entries()) {
-          const match = stagingIdent(matchTableName(opts.jobId, i));
-          const unmatched = stagingIdent(unmatchedTableName(opts.jobId, i));
+          const match = stagingIdent(matchTableName(opts.jobId, i, opts.pass));
+          const unmatched = stagingIdent(
+            unmatchedTableName(opts.jobId, i, opts.pass)
+          );
           const col = quoteIdent(entry.column);
           const present =
             entry.pgType === "text"
@@ -1267,33 +1293,46 @@ export class BulkTransformService {
         opts.jobId
       );
 
-    const match = stagingIdent(matchTableName(opts.jobId, opts.matchIndex));
+    const match = stagingIdent(
+      matchTableName(opts.jobId, opts.matchIndex, opts.pass)
+    );
     const unmatched = stagingIdent(
-      unmatchedTableName(opts.jobId, opts.matchIndex)
+      unmatchedTableName(opts.jobId, opts.matchIndex, opts.pass)
     );
     const keyCmp = opts.pgType === "numeric" ? `ir."k"::numeric` : `ir."k"`;
-    const colAliases = ["k", ...cols.map((_, i) => `v_${i}`)];
+    const colAliases = ["o", "k", ...cols.map((_, i) => `v_${i}`)];
     const valuesTuples = [...byKey.entries()]
       .map(
-        ([k, v]) =>
-          `(${[valueLiteral(k), ...cols.map((c) => valueLiteral(v[c]))].join(", ")})`
+        ([k, v], o) =>
+          `(${[String(o), valueLiteral(k), ...cols.map((c) => valueLiteral(v[c]))].join(", ")})`
       )
       .join(", ");
+    // A number column's keys are compared, and kept as unmatched, by value:
+    // "7" and "7.0" are one key.
+    const unmatchedKey =
+      opts.pgType === "numeric"
+        ? `trim_scale(ir."k"::numeric)::text`
+        : `ir."k"`;
     const head =
       `WITH input_rows(${colAliases.map((a) => `"${a}"`).join(", ")}) AS (` +
       `  VALUES ${valuesTuples}` +
       `), ` +
-      `matched AS (` +
+      `joined AS (` +
       `  SELECT m."entity_record_id" AS "rid", ir.* FROM ${match} m ` +
       `  JOIN input_rows ir ON m."k" = ${keyCmp}` +
       `), ` +
+      // One row per record: two keys equal as numbers match the same record,
+      // and the last one sent wins, as a repeated key does.
+      `matched AS (` +
+      `  SELECT DISTINCT ON ("rid") * FROM joined ORDER BY "rid", "o" DESC` +
+      `), ` +
       `unmatched_keys AS (` +
       `  INSERT INTO ${unmatched} ("k") ` +
-      `  SELECT ir."k" FROM input_rows ir ` +
-      `  WHERE NOT EXISTS (SELECT 1 FROM matched mt WHERE mt."k" = ir."k") ` +
+      `  SELECT DISTINCT ${unmatchedKey} FROM input_rows ir ` +
+      `  WHERE NOT EXISTS (SELECT 1 FROM joined j WHERE j."k" = ir."k") ` +
       `  ON CONFLICT DO NOTHING` +
       `)`;
-    const counts = `SELECT (SELECT count(DISTINCT "k") FROM matched)::int AS "keys_matched"`;
+    const counts = `SELECT (SELECT count(DISTINCT "k") FROM joined)::int AS "keys_matched"`;
 
     if (cols.length === 0) {
       // Nothing to write, but the keys still matched or didn't.
@@ -1380,9 +1419,10 @@ export class BulkTransformService {
    *  matched no record, and the first ten in order. */
   static async unmatchedSummary(
     jobId: string,
-    index: number
+    index: number,
+    pass: string
   ): Promise<{ count: number; sample: string[] }> {
-    const unmatched = stagingIdent(unmatchedTableName(jobId, index));
+    const unmatched = stagingIdent(unmatchedTableName(jobId, index, pass));
     const [count] = (await db.execute(
       sql.raw(`SELECT count(*)::int AS "n" FROM ${unmatched}`)
     )) as unknown as Array<{ n: number }>;
@@ -1392,14 +1432,15 @@ export class BulkTransformService {
     return { count: Number(count?.n ?? 0), sample: sample.map((r) => r.k) };
   }
 
-  /** #1441: drop a job's match and unmatched tables. Never throws, as
-   *  `dropStaging`; the hourly sweep catches what this misses. */
-  static async dropMatchTables(jobId: string): Promise<void> {
+  /** #1441: drop one pass's match and unmatched tables, never another
+   *  pass's. Never throws, as `dropStaging`; the hourly sweep catches what
+   *  this misses. */
+  static async dropMatchTables(jobId: string, pass: string): Promise<void> {
     try {
       const tables = (await db.execute(sql`
         SELECT tablename::text AS "name" FROM pg_catalog.pg_tables
         WHERE schemaname = ${BULK_TRANSFORM_STAGING_SCHEMA}
-          AND tablename ~ ${`^${stagingTableName(jobId)}_[mu][0-9]+$`}
+          AND tablename ~ ${`^${stagingTableName(jobId)}_[mu][0-9]+_${passSuffix(pass)}$`}
       `)) as unknown as Array<{ name: string }>;
       if (tables.length === 0) return;
       await db.execute(

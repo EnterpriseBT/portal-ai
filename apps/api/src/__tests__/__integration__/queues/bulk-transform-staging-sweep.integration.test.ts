@@ -122,17 +122,17 @@ describe("bulk-transform staging sweep (#1417)", () => {
     const active = await job(organizationId, userId, "active");
     const completed = await job(organizationId, userId, "completed");
     for (const t of [active, completed]) {
-      await stage(`${t}_m0`);
-      await stage(`${t}_u0`);
+      await stage(`${t}_m0_0a1b2c3d`);
+      await stage(`${t}_u0_0a1b2c3d`);
     }
 
     const summary = await bulkTransformStagingSweepProcessor();
 
     expect(summary).toMatchObject({ scanned: 6, dropped: 3, failed: 0 });
-    expect(await exists(`${active}_m0`)).toBe(true);
-    expect(await exists(`${active}_u0`)).toBe(true);
-    expect(await exists(`${completed}_m0`)).toBe(false);
-    expect(await exists(`${completed}_u0`)).toBe(false);
+    expect(await exists(`${active}_m0_0a1b2c3d`)).toBe(true);
+    expect(await exists(`${active}_u0_0a1b2c3d`)).toBe(true);
+    expect(await exists(`${completed}_m0_0a1b2c3d`)).toBe(false);
+    expect(await exists(`${completed}_u0_0a1b2c3d`)).toBe(false);
   });
 
   it("drops a table whose job row is gone", async () => {

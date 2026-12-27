@@ -54,6 +54,8 @@ describe("bulk transform fill by column (#1441)", () => {
   let connection: ReturnType<typeof postgres>;
   let db: ReturnType<typeof drizzle>;
   const jobIds: string[] = [];
+  /** A pass token, as the processor draws per pass. */
+  const PASS = "0a1b2c3d";
 
   beforeAll(() => {
     connection = postgres(process.env.DATABASE_URL as string, { max: 1 });
@@ -61,7 +63,7 @@ describe("bulk transform fill by column (#1441)", () => {
   });
   afterEach(async () => {
     for (const id of jobIds.splice(0)) {
-      await BulkTransformService.dropMatchTables(id);
+      await BulkTransformService.dropMatchTables(id, PASS);
     }
     await teardownOrg(db);
   });
@@ -218,6 +220,7 @@ describe("bulk transform fill by column (#1441)", () => {
     jobIds.push(jobId);
     await BulkTransformService.buildMatchTables({
       jobId,
+      pass: PASS,
       organizationId: t.organizationId,
       matchBy: [
         { targetConnectorEntityId: t.entityId, column: t.loan, pgType: "text" },
@@ -242,6 +245,7 @@ describe("bulk transform fill by column (#1441)", () => {
       organizationId: t.organizationId,
       jobId,
       matchIndex: index,
+      pass: PASS,
       pgType: index === 0 ? "text" : "numeric",
       successes,
       userId: t.userId,
@@ -357,10 +361,12 @@ describe("bulk transform fill by column (#1441)", () => {
     expect(await records(t)).toHaveLength(6);
     const after = await wide(t);
     expect(after["row-3"]).toEqual(before["row-3"]);
-    expect(await BulkTransformService.unmatchedSummary(jobId, 0)).toEqual({
-      count: 2,
-      sample: ["L8", "L9"],
-    });
+    expect(await BulkTransformService.unmatchedSummary(jobId, 0, PASS)).toEqual(
+      {
+        count: 2,
+        sample: ["L8", "L9"],
+      }
+    );
   });
 
   it("keeps the last value of a key repeated in one batch", async () => {
@@ -401,6 +407,56 @@ describe("bulk transform fill by column (#1441)", () => {
     expect(w["row-3"]!.label).toBe("two");
   });
 
+  it("fills a record once when two keys in a batch are the same number", async () => {
+    const t = await seed();
+    const jobId = await build(t);
+
+    const result = await fill(
+      t,
+      jobId,
+      [
+        { sourceKey: "2", value: { [t.label]: "first" } },
+        { sourceKey: "2.0", value: { [t.label]: "last" } },
+        { sourceKey: "9", value: { [t.label]: "x" } },
+        { sourceKey: "9.00", value: { [t.label]: "x" } },
+      ],
+      1
+    );
+
+    expect(result).toMatchObject({ recordsUpdated: 1, keysMatched: 2 });
+    expect((await wide(t))["row-3"]!.label).toBe("last");
+    // 9 and 9.00 are one unmatched key.
+    expect(await BulkTransformService.unmatchedSummary(jobId, 1, PASS)).toEqual(
+      {
+        count: 1,
+        sample: ["9"],
+      }
+    );
+  });
+
+  it("keeps another pass's tables when one pass drops its own", async () => {
+    const t = await seed();
+    const jobId = await build(t);
+    const other = "ffff0000";
+    await BulkTransformService.buildMatchTables({
+      jobId,
+      pass: other,
+      organizationId: t.organizationId,
+      matchBy: [
+        { targetConnectorEntityId: t.entityId, column: t.loan, pgType: "text" },
+      ],
+    });
+    await fill(t, jobId, [{ sourceKey: "L9", value: { [t.label]: "x" } }]);
+
+    await BulkTransformService.dropMatchTables(jobId, other);
+
+    expect(await tableExists(matchTableName(jobId, 0, other))).toBe(false);
+    expect(await tableExists(matchTableName(jobId, 0, PASS))).toBe(true);
+    expect(
+      (await BulkTransformService.unmatchedSummary(jobId, 0, PASS)).sample
+    ).toEqual(["L9"]);
+  });
+
   it("refuses a key a number column can't compare", async () => {
     const t = await seed();
     const jobId = await build(t);
@@ -429,7 +485,7 @@ describe("bulk transform fill by column (#1441)", () => {
       droppedKeys: ["c_missing"],
     });
     expect(
-      (await BulkTransformService.unmatchedSummary(jobId, 0)).sample
+      (await BulkTransformService.unmatchedSummary(jobId, 0, PASS)).sample
     ).toEqual(["L7"]);
   });
 
@@ -447,7 +503,7 @@ describe("bulk transform fill by column (#1441)", () => {
       keys.reverse().map((k) => ({ sourceKey: k, value: { [t.label]: "x" } }))
     );
 
-    const summary = await BulkTransformService.unmatchedSummary(jobId, 0);
+    const summary = await BulkTransformService.unmatchedSummary(jobId, 0, PASS);
     expect(summary.count).toBe(12);
     expect(summary.sample).toEqual(keys.slice().sort().slice(0, 10));
   });
@@ -456,18 +512,18 @@ describe("bulk transform fill by column (#1441)", () => {
     const t = await seed();
     const jobId = await build(t);
     for (const name of [
-      matchTableName(jobId, 0),
-      unmatchedTableName(jobId, 0),
-      matchTableName(jobId, 1),
-      unmatchedTableName(jobId, 1),
+      matchTableName(jobId, 0, PASS),
+      unmatchedTableName(jobId, 0, PASS),
+      matchTableName(jobId, 1, PASS),
+      unmatchedTableName(jobId, 1, PASS),
     ]) {
       expect(await tableExists(name)).toBe(true);
     }
 
-    await BulkTransformService.dropMatchTables(jobId);
+    await BulkTransformService.dropMatchTables(jobId, PASS);
 
-    expect(await tableExists(matchTableName(jobId, 0))).toBe(false);
-    expect(await tableExists(unmatchedTableName(jobId, 1))).toBe(false);
+    expect(await tableExists(matchTableName(jobId, 0, PASS))).toBe(false);
+    expect(await tableExists(unmatchedTableName(jobId, 1, PASS))).toBe(false);
   });
 
   it("rebuilds the tables on a retry, emptying the unmatched keys", async () => {
@@ -477,15 +533,18 @@ describe("bulk transform fill by column (#1441)", () => {
 
     await BulkTransformService.buildMatchTables({
       jobId,
+      pass: PASS,
       organizationId: t.organizationId,
       matchBy: [
         { targetConnectorEntityId: t.entityId, column: t.loan, pgType: "text" },
       ],
     });
 
-    expect(await BulkTransformService.unmatchedSummary(jobId, 0)).toEqual({
-      count: 0,
-      sample: [],
-    });
+    expect(await BulkTransformService.unmatchedSummary(jobId, 0, PASS)).toEqual(
+      {
+        count: 0,
+        sample: [],
+      }
+    );
   });
 });
