@@ -994,13 +994,29 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "A transform to another entity added records instead of filling the ones it has",
     cause:
       "A transform that writes to another entity finds each record by its id, and a key that matches no record's id adds a new record. A file import that uses position-based ids gives its records ids like row-2, which no value in your data matches, so every key adds a record. The transform's report says, for each entity, how many records it filled and how many it added.",
-    fix: "Delete the added records: they have only the transform's columns set, so filter the records list to them and delete them in one bulk action. To fill records by a column's value, re-import the entity with that column as its Identity field, then run the transform again. Deleting records needs permission to edit the entity.",
+    fix: "Delete the added records: they have only the transform's columns set, so filter the records list to them and delete them in one bulk action. To fill records by a column's value, ask the assistant to fill them by that column: it matches your values against that column, fills every record that matches, never adds a record, and reports the values that matched none. Deleting records needs permission to edit the entity.",
     related: [{ surface: "glossary", title: "Bulk Action" }],
     aliases: [
       "transform added records to another entity",
       "key matched no records",
       "records added instead of matched",
       "position-based ids",
+      "fill records by a column",
+      "match records by a column",
+    ],
+  },
+  // #1441: filling by a number column compares numbers.
+  {
+    symptom:
+      "A transform filling records by a number column reported keys that aren't numbers as failed",
+    cause:
+      "When the assistant fills another entity's records by one of its number columns, it compares your values as numbers. A value that isn't a number can't match one, so the transform writes nothing for that record and lists it as failed. Values that are numbers but match no record aren't failures: the report counts them as matched no record.",
+    fix: "Each failure names its record. Correct those values to numbers, then ask the assistant to retry them, or ask it to fill the records by a text column instead. Editing records needs permission to edit their entity.",
+    related: [{ surface: "glossary", title: "Bulk Action" }],
+    aliases: [
+      "key isn't a number",
+      "number column match failed",
+      "keys matched no record",
     ],
   },
   // #1443: a source record with no key value matches no target record.

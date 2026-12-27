@@ -13,9 +13,12 @@ const {
 type TargetWrites = {
   targetConnectorEntityId: string;
   targetLabel: string;
-  matchedBy: "record" | "key";
+  matchedBy: "record" | "key" | "column";
   recordsFilled: number;
   recordsAdded: number;
+  matchColumn?: string;
+  keysUnmatched?: number;
+  sampleUnmatchedKeys?: string[];
 };
 
 type State = {
@@ -417,6 +420,46 @@ describe("per-target filled and added counts (#1422)", () => {
       "loan_summary: 2 filled, 1 added",
       "loans: 3 filled, 0 added",
     ]);
+  });
+
+  it("lists a target filled by a column with the keys that matched none (#1441)", async () => {
+    const byColumn: TargetWrites = {
+      ...summary,
+      matchedBy: "column",
+      recordsAdded: 0,
+      matchColumn: "loan",
+      keysUnmatched: 1,
+      sampleUnmatchedKeys: ["L9"],
+    };
+    const { container } = render(
+      <BulkJobProgressBlockUI
+        state={completed([
+          byColumn,
+          {
+            ...byColumn,
+            targetConnectorEntityId: "ce-2",
+            targetLabel: "other",
+            keysUnmatched: 3,
+          },
+          {
+            ...byColumn,
+            targetConnectorEntityId: "ce-3",
+            targetLabel: "all",
+            keysUnmatched: 0,
+          },
+        ])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(
+      [
+        "loan_summary: 2 filled, 1 key matched no record",
+        "other: 2 filled, 3 keys matched no record",
+        "all: 2 filled",
+      ]
+    );
+    await expectNoAxeViolations(container);
   });
 
   it("lists nothing for a job that wrote only its source, or one still running", () => {

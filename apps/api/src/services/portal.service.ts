@@ -126,22 +126,48 @@ function quotedLabel(label: string): string {
   return `${fence}${quoted}${fence}`;
 }
 
+/** #1441: a target filled by a column reads its unmatched keys, not added
+ *  records, since it never adds one. */
+function targetWritesCount(w: BulkTransformTargetWrites): string {
+  const label = quotedLabel(w.targetLabel);
+  if (w.matchedBy !== "column") {
+    return `${label}: ${w.recordsFilled} filled, ${w.recordsAdded} added`;
+  }
+  const unmatched = w.keysUnmatched ?? 0;
+  return unmatched > 0
+    ? `${label}: ${w.recordsFilled} filled, ${unmatched} ${unmatched === 1 ? "key" : "keys"} matched no record`
+    : `${label}: ${w.recordsFilled} filled`;
+}
+
 function targetWritesReport(
   writesByTarget: BulkTransformTargetWrites[] | undefined
 ): string[] {
-  if (!writesByTarget?.some((w) => w.matchedBy === "key")) return [];
-  const counts = writesByTarget
-    .map(
-      (w) =>
-        `${quotedLabel(w.targetLabel)}: ${w.recordsFilled} filled, ${w.recordsAdded} added`
+  if (
+    !writesByTarget?.some(
+      (w) => w.matchedBy === "key" || w.matchedBy === "column"
     )
-    .join("; ");
-  return writesByTarget.some((w) => w.recordsAdded > 0)
-    ? [
-        `${counts}.`,
-        "Added records are new records on that entity; they matched no existing record.",
-      ]
-    : [`${counts}.`];
+  ) {
+    return [];
+  }
+  const lines = [`${writesByTarget.map(targetWritesCount).join("; ")}.`];
+  if (writesByTarget.some((w) => w.matchedBy === "key" && w.recordsAdded > 0)) {
+    lines.push(
+      "Added records are new records on that entity; they matched no existing record."
+    );
+  }
+  // #1441: the keys are the user's data, quoted like a label so text in
+  // one reads as a value.
+  const sample = writesByTarget.flatMap((w) =>
+    w.matchedBy === "column" && (w.keysUnmatched ?? 0) > 0
+      ? (w.sampleUnmatchedKeys ?? [])
+      : []
+  );
+  if (sample.length > 0) {
+    lines.push(
+      `Unmatched keys include: ${sample.map(quotedLabel).join(", ")}.`
+    );
+  }
+  return lines;
 }
 
 /**
