@@ -20,6 +20,10 @@ import { classifyBatchOutcome } from "@portalai/core/models";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { createLogger } from "../../utils/logger.util.js";
 import {
+  ApiCode,
+  ApiCodeDefaultRecommendation,
+} from "../../constants/api-codes.constants.js";
+import {
   BATCH_ROW_PAYLOAD_LIMIT,
   BULK_TRANSFORM_CANCEL_POLL_MS,
 } from "@portalai/core/constants";
@@ -273,11 +277,39 @@ async function runToolDispatchLoop(
     });
     if (sourceBatch.length === 0) break;
 
+    // #1443: when every write matches another entity's records by key, a
+    // row with no key value can write nothing, so it fails here rather
+    // than spending a tool call whose result would be thrown away.
+    let toDispatch = sourceBatch;
+    if (dedupesByKey(opts)) {
+      const keyOf = (row: Record<string, unknown>) =>
+        sourceKeyText(row[opts.keyField!]);
+      const blankRows = sourceBatch.filter((row) => isBlankKey(keyOf(row)));
+      if (blankRows.length > 0) {
+        toDispatch = sourceBatch.filter((row) => !isBlankKey(keyOf(row)));
+        partialFailures.push(
+          ...(await missingKeyFailures({
+            records: blankRows.map((row) => ({
+              sourceKey: keyOf(row),
+              recordId: String(row["entity_record_id"] ?? ""),
+            })),
+            targetIds: [
+              ...new Set(opts.writes.map((w) => w.targetConnectorEntityId)),
+            ],
+            writes: opts.writes,
+            organizationId: opts.organizationId,
+          }))
+        );
+        recordsProcessed += blankRows.length;
+        recordsUnwritten += blankRows.length;
+      }
+    }
+
     const dispatched = await dispatchBatch({
       toolMetadata: lookup.metadata,
       staticArgs: opts.toolArgs,
       keyField: opts.keyField,
-      batch: sourceBatch,
+      batch: toDispatch,
       toolExecutor: lookup.executor,
     });
 
@@ -538,7 +570,7 @@ async function runSqlBatchLoop(
         // Strip the framing keys; the rest is the projection's aliases.
         const { __src_key, __source_row, __cursor, ...aliasValues } = row;
         return {
-          sourceKey: String(row["__src_key"]),
+          sourceKey: sourceKeyText(row["__src_key"]),
           // #671's cursor column is the row's entity_record_id (#1418).
           recordId: String(row["__cursor"]),
           toolResult: null as unknown,
@@ -735,7 +767,7 @@ async function runWholeSourceLoop(
             (row["__source_row"] as Record<string, unknown> | undefined) ?? {};
           const { __src_key, __source_row, __cursor, ...aliasValues } = row;
           return {
-            sourceKey: String(row["__src_key"]),
+            sourceKey: sourceKeyText(row["__src_key"]),
             recordId: String(row["__cursor"]),
             toolResult: null as unknown,
             sourceRow,
@@ -803,6 +835,63 @@ async function runWholeSourceLoop(
 }
 
 // ── Fan-out helper ──────────────────────────────────────────────────
+
+/**
+ * #1443: a projected `__src_key` as text. Postgres gives NULL for a record
+ * with no key value, and `String(null)` would make it the key `"null"`.
+ */
+function sourceKeyText(value: unknown): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/**
+ * #1443: NULL, empty and whitespace-only keys match no record. JS's `\s`
+ * (the set `trim` strips); the read's dedupe keeps every such key apart
+ * (`dedupeGroupSql`), so each one is reported.
+ */
+function isBlankKey(sourceKey: string): boolean {
+  return /^\s*$/.test(sourceKey);
+}
+
+/**
+ * #1443: one `BULK_TRANSFORM_KEY_MISSING` failure per record and target. The
+ * message names the record and the target, since the failures table shows
+ * only the key (blank here), the code and the message.
+ */
+async function missingKeyFailures(args: {
+  records: Array<{ sourceKey: string; recordId: string }>;
+  targetIds: string[];
+  writes: BulkTransformWrite[];
+  organizationId: string;
+}): Promise<NonNullable<BulkTransformResult["partialFailures"]>> {
+  const labels = await BulkTransformService.targetLabels(
+    args.organizationId,
+    args.targetIds
+  );
+  const recommendation =
+    ApiCodeDefaultRecommendation[ApiCode.BULK_TRANSFORM_KEY_MISSING];
+  const failures: NonNullable<BulkTransformResult["partialFailures"]> = [];
+  for (const targetId of args.targetIds) {
+    const target = labels.get(targetId) ?? "the other entity";
+    const column = args.writes.find(
+      (w) => w.targetConnectorEntityId === targetId
+    )?.column;
+    for (const r of args.records) {
+      failures.push({
+        sourceKey: r.sourceKey,
+        targetConnectorEntityId: targetId,
+        ...(column !== undefined ? { column } : {}),
+        error: {
+          success: false,
+          code: ApiCode.BULK_TRANSFORM_KEY_MISSING,
+          message: `Record ${r.recordId} has no value in the column the transform matches by, so it matches no record in ${target}. Nothing was written to ${target} for it, and no record was added.`,
+          ...(recommendation ? { recommendation } : {}),
+        },
+      });
+    }
+  }
+  return failures;
+}
 
 interface FanOutRecord {
   sourceKey: string;
@@ -899,7 +988,27 @@ async function fanOutBatch(args: {
   const unwrittenIds = new Set<string>();
   const writes = new Map<string, TargetMatch>();
 
-  for (const [targetId, successes] of perTarget) {
+  for (const [targetId, shapedForTarget] of perTarget) {
+    // #1443: a write to another entity matches its records by key, so a
+    // record with no key value has nothing to fill and must add nothing.
+    // It's a failure on this target; a write to its own record still runs.
+    let successes = shapedForTarget;
+    if (targetId !== args.sourceConnectorEntityId) {
+      const blank = shapedForTarget.filter((s) => isBlankKey(s.sourceKey));
+      if (blank.length > 0) {
+        successes = shapedForTarget.filter((s) => !isBlankKey(s.sourceKey));
+        for (const s of blank) unwrittenIds.add(s.recordId);
+        failures.push(
+          ...(await missingKeyFailures({
+            records: blank,
+            targetIds: [targetId],
+            writes: args.writes,
+            organizationId: args.organizationId,
+          }))
+        );
+        if (successes.length === 0) continue;
+      }
+    }
     try {
       // #1418: the source entity is filled record by record; another target
       // is matched by key (and a key no record has is inserted).

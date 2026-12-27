@@ -1043,6 +1043,10 @@ export enum ApiCode {
   BULK_JOB_CANCELLED = "BULK_JOB_CANCELLED",
   /** Some records failed validation/upsert; details in `partialFailures`. */
   BULK_JOB_PARTIAL_FAILURE = "BULK_JOB_PARTIAL_FAILURE",
+  /** #1443: a per-record failure in a transform's `partialFailures`. The
+   *  source record has no key value (NULL, empty or only spaces), so a
+   *  write to another entity matched by key wrote nothing for it. */
+  BULK_TRANSFORM_KEY_MISSING = "BULK_TRANSFORM_KEY_MISSING",
 
   // Large-data-ops — reads (#85)
   /** The query handle's cached data has expired from Redis (24h TTL). */
@@ -1196,6 +1200,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Fix the MapSpec and retry: 1–8 layers; polygons/lines need a geometryColumn (not a lat/lng pair); style values are literals or well-formed MapLibre expressions.",
   [ApiCode.BULK_JOB_PARTIAL_FAILURE]:
     "Inspect the failed records' source ids and retry, or accept the partial.",
+  [ApiCode.BULK_TRANSFORM_KEY_MISSING]:
+    "Give the record a key value, then retry it. Until then it can't be matched to a record in the other entity.",
   [ApiCode.READ_HANDLE_EXPIRED]:
     "Re-run the original query to refresh the chart's data.",
   [ApiCode.READ_STREAM_INTERRUPTED]: "Reload to refetch the cached snapshot.",

@@ -140,7 +140,9 @@ const InputSchema = z.object({
     .describe(
       "Only for writes to another entity: the source wide-column matched " +
         "against that entity's `source_id` (a key no record holds adds a " +
-        "record), e.g. `c_parcel_id`. Leave it out when every write " +
+        "record; a source record with no key value writes nothing there " +
+        "and fails as `BULK_TRANSFORM_KEY_MISSING`), e.g. `c_parcel_id`. " +
+        "Leave it out when every write " +
         "targets the source entity: those fill the source records themselves."
     ),
   batchSize: z
@@ -198,7 +200,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "**Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is " +
     "rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, " +
     "and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. " +
-    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. " +
+    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. A `BULK_TRANSFORM_KEY_MISSING` failure can't be retried until its record has a key. " +
     "Needs write permission on every target entity and read permission on the source.";
 
   get schema() {

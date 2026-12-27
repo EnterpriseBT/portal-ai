@@ -242,7 +242,10 @@ describe("bulkTransformProcessor — SQL path (Phase 2 slice 0)", () => {
   it("processes a 3-batch SQL job and emits 3 job:batch events with monotonic counters", async () => {
     mockCountSourceRows.mockResolvedValue(3_000);
     const smallRows = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ id: `r-${i}`, c_acreage: i }));
+      Array.from({ length: n }, (_, i) => ({
+        __src_key: `r-${i}`,
+        c_acreage: i,
+      }));
     mockRunBatch
       .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) })
       .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: smallRows(1_000) })
@@ -424,7 +427,7 @@ describe("bulkTransformProcessor — SQL path (Phase 2 slice 0)", () => {
     mockCountSourceRows.mockResolvedValue(1_000);
     mockRunBatch.mockResolvedValueOnce({
       rowsCommitted: 1_000,
-      rows: [{ id: "r-1", c_acreage: 3.7 }],
+      rows: [{ __src_key: "r-1", c_acreage: 3.7 }],
     });
 
     await bulkTransformProcessor(makeJob());
@@ -1003,7 +1006,10 @@ describe("bulkTransformProcessor reports recordsSucceeded (#410)", () => {
   it("reports committed rows as successes", async () => {
     mockCountSourceRows.mockResolvedValue(2_000);
     const rows = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ id: `r-${i}` }));
+      Array.from({ length: n }, (_, i) => ({
+        __src_key: `r-${i}`,
+        __cursor: `er-${i}`,
+      }));
     mockRunBatch
       .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: rows(1_000) })
       .mockResolvedValueOnce({ rowsCommitted: 1_000, rows: rows(1_000) });
@@ -1903,5 +1909,268 @@ describe("bulkTransformProcessor — per-target filled and added counts (#1422)"
     expect(result.writesByTarget).toBeUndefined();
     expect(mockTargetWriteCounts).not.toHaveBeenCalled();
     expect(mockTargetLabels).not.toHaveBeenCalled();
+  });
+});
+
+describe("bulkTransformProcessor — a source record with no key (#1443)", () => {
+  const SOURCE = "ce-source";
+  const OTHER = "ce-other";
+  const write = (target: string) => ({
+    targetConnectorEntityId: target,
+    column: "c_probe",
+    valueFrom: { kind: "sql_alias", alias: "c_probe" },
+  });
+  const sqlJob = (writes: ReturnType<typeof write>[]) =>
+    makeJob({
+      targetConnectorEntityIds: Array.from(
+        new Set(writes.map((w) => w.targetConnectorEntityId))
+      ).sort(),
+      expression: { kind: "sql", value: "7 AS c_probe", writes },
+      keyField: "c_ref",
+      userId: "user-1",
+    });
+  // NULL, empty and whitespace-only keys, then one real key.
+  const rows = [
+    { __src_key: null, __source_row: {}, __cursor: "er-1", c_probe: 1 },
+    { __src_key: "", __source_row: {}, __cursor: "er-2", c_probe: 2 },
+    { __src_key: "  ", __source_row: {}, __cursor: "er-3", c_probe: 3 },
+    { __src_key: "row-2", __source_row: {}, __cursor: "er-4", c_probe: 4 },
+  ];
+
+  beforeEach(() => {
+    mockCountSourceRows.mockReset().mockResolvedValue(rows.length);
+    mockRunBatch
+      .mockReset()
+      .mockResolvedValueOnce({
+        rowsCommitted: rows.length,
+        rows,
+        lastEntityRecordId: "er-4",
+      })
+      .mockResolvedValue({ rowsCommitted: 0, rows: [] });
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+    mockFetchSourceBatch.mockReset().mockResolvedValue([]);
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue(null);
+    mockUpdateInPlace.mockClear();
+    mockUpsertSuccesses.mockReset().mockImplementation(async (_o) => ({
+      droppedKeys: [],
+    }));
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockCommitCharge.mockReset().mockResolvedValue(undefined);
+    mockResolveCallCost.mockReset().mockResolvedValue(1);
+  });
+
+  it("writes no blank key to another entity and reports each as a failure", async () => {
+    const result = await bulkTransformProcessor(sqlJob([write(OTHER)]));
+
+    expect(mockUpsertSuccesses).toHaveBeenCalledTimes(1);
+    expect(
+      mockUpsertSuccesses.mock.calls[0]![0].successes.map((s) => s.sourceKey)
+    ).toEqual(["row-2"]);
+    expect(result.partialFailures).toHaveLength(3);
+    for (const f of result.partialFailures!) {
+      expect(f).toMatchObject({
+        sourceKey: expect.not.stringMatching(/\S/),
+        targetConnectorEntityId: OTHER,
+        column: "c_probe",
+        error: { code: "BULK_TRANSFORM_KEY_MISSING" },
+      });
+      expect(f.error.recommendation).toBeDefined();
+    }
+    // A NULL key is reported as blank, never as the text "null".
+    expect(result.partialFailures!.map((f) => f.sourceKey)).not.toContain(
+      "null"
+    );
+    expect(result).toMatchObject({
+      recordsFailed: 3,
+      recordsSucceeded: 1,
+    });
+  });
+
+  it("calls no upsert when every key in the batch is blank", async () => {
+    mockRunBatch.mockReset().mockResolvedValueOnce({
+      rowsCommitted: 3,
+      rows: rows.slice(0, 3),
+      lastEntityRecordId: "er-3",
+    });
+    mockCountSourceRows.mockResolvedValue(3);
+
+    const result = await bulkTransformProcessor(sqlJob([write(OTHER)]));
+
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ recordsFailed: 3, recordsSucceeded: 0 });
+    expect(result.writesByTarget).toBeUndefined();
+  });
+
+  it("still fills a blank-key record's own row, failing only the other target", async () => {
+    const result = await bulkTransformProcessor(
+      sqlJob([write(SOURCE), write(OTHER)])
+    );
+
+    expect(mockUpdateInPlace.mock.calls[0]![0].successes).toHaveLength(4);
+    expect(
+      mockUpsertSuccesses.mock.calls[0]![0].successes.map((s) => s.sourceKey)
+    ).toEqual(["row-2"]);
+    expect(result.partialFailures).toHaveLength(3);
+    // #1425: a record that missed a target wasn't written to every target.
+    expect(result).toMatchObject({ recordsFailed: 3, recordsSucceeded: 1 });
+  });
+
+  it("fails a blank key on the whole-source path too", async () => {
+    mockComputeStaging
+      .mockReset()
+      .mockResolvedValue({ stagedRows: rows.length, computeMs: 5 });
+    mockReadStagedPage
+      .mockReset()
+      .mockResolvedValueOnce({ rows, lastEntityRecordId: "er-4" })
+      .mockResolvedValue({ rows: [] });
+    mockDropStaging.mockReset().mockResolvedValue(undefined);
+    mockUpdateProgress.mockReset().mockResolvedValue(undefined);
+
+    const result = await bulkTransformProcessor(
+      makeJob({
+        targetConnectorEntityIds: [OTHER],
+        keyField: "c_ref",
+        userId: "user-1",
+        expression: {
+          kind: "sql",
+          value: 'sum("c_amount") OVER (ORDER BY "c_day") AS c_probe',
+          writes: [write(OTHER)],
+        },
+      })
+    );
+
+    expect(mockComputeStaging).toHaveBeenCalledTimes(1);
+    expect(
+      mockUpsertSuccesses.mock.calls[0]![0].successes.map((s) => s.sourceKey)
+    ).toEqual(["row-2"]);
+    expect(result.partialFailures!.map((f) => f.error.code)).toEqual([
+      "BULK_TRANSFORM_KEY_MISSING",
+      "BULK_TRANSFORM_KEY_MISSING",
+      "BULK_TRANSFORM_KEY_MISSING",
+    ]);
+  });
+
+  it("fails a tool-kind record with no key value without calling the tool", async () => {
+    mockCountSourceRows.mockResolvedValue(3);
+    mockFetchSourceBatch
+      .mockReset()
+      .mockResolvedValueOnce([
+        { entity_record_id: "er-1", c_ref: null },
+        { entity_record_id: "er-2", c_ref: "row-2" },
+        { entity_record_id: "er-3", c_ref: "\u00a0\t" },
+      ])
+      .mockResolvedValue([]);
+    const executor = jest.fn(async (_input: Record<string, unknown>) => ({
+      km: 5,
+    }));
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue({
+      executor,
+      metadata: { maxConcurrency: 2, timeoutMs: 5_000, idempotent: true },
+    });
+
+    const result = await bulkTransformProcessor({
+      data: {
+        jobId: "job-bt-1443",
+        type: "bulk_transform",
+        sourceConnectorEntityId: SOURCE,
+        targetConnectorEntityIds: [OTHER],
+        expression: {
+          kind: "tool",
+          ref: "compute_x",
+          writes: [
+            {
+              targetConnectorEntityId: OTHER,
+              column: "c_km",
+              valueFrom: { kind: "tool_path", path: "km" },
+            },
+          ],
+        },
+        keyField: "c_ref",
+        batchSize: 10,
+        organizationId: "org-1",
+        stationId: "station-001",
+        userId: "user-1",
+      },
+      getState: jest.fn<() => Promise<string>>().mockResolvedValue("active"),
+    } as unknown as BullJob);
+
+    expect(
+      mockUpsertSuccesses.mock.calls[0]![0].successes.map((s) => s.sourceKey)
+    ).toEqual(["row-2"]);
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(executor.mock.calls[0]![0]).toMatchObject({ c_ref: "row-2" });
+    expect(result.partialFailures).toEqual([
+      expect.objectContaining({
+        sourceKey: "",
+        targetConnectorEntityId: OTHER,
+        error: expect.objectContaining({ code: "BULK_TRANSFORM_KEY_MISSING" }),
+      }),
+      expect.objectContaining({
+        sourceKey: "\u00a0\t",
+        error: expect.objectContaining({ code: "BULK_TRANSFORM_KEY_MISSING" }),
+      }),
+    ]);
+    // The message names the record and the target: the table shows neither.
+    expect(result.partialFailures![0]!.error.message).toContain("er-1");
+    expect(result.partialFailures![0]!.error.message).toContain(
+      `Label ${OTHER}`
+    );
+    expect(result).toMatchObject({
+      recordsProcessed: 3,
+      recordsFailed: 2,
+      recordsSucceeded: 1,
+    });
+  });
+
+  it("still runs the tool for a blank-key record that also fills its own row", async () => {
+    mockCountSourceRows.mockResolvedValue(1);
+    mockFetchSourceBatch
+      .mockReset()
+      .mockResolvedValueOnce([{ entity_record_id: "er-1", c_ref: "" }])
+      .mockResolvedValue([]);
+    const executor = jest.fn(async (_input: Record<string, unknown>) => ({
+      km: 5,
+    }));
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue({
+      executor,
+      metadata: { maxConcurrency: 2, timeoutMs: 5_000, idempotent: true },
+    });
+    const writeKm = (target: string) => ({
+      targetConnectorEntityId: target,
+      column: "c_km",
+      valueFrom: { kind: "tool_path", path: "km" },
+    });
+
+    const result = await bulkTransformProcessor({
+      data: {
+        jobId: "job-bt-1443-mixed",
+        type: "bulk_transform",
+        sourceConnectorEntityId: SOURCE,
+        targetConnectorEntityIds: [OTHER, SOURCE],
+        expression: {
+          kind: "tool",
+          ref: "compute_x",
+          writes: [writeKm(SOURCE), writeKm(OTHER)],
+        },
+        keyField: "c_ref",
+        batchSize: 10,
+        organizationId: "org-1",
+        stationId: "station-001",
+        userId: "user-1",
+      },
+      getState: jest.fn<() => Promise<string>>().mockResolvedValue("active"),
+    } as unknown as BullJob);
+
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(mockUpdateInPlace.mock.calls[0]![0].successes).toEqual([
+      { recordId: "er-1", value: { c_km: 5 } },
+    ]);
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+    expect(result.partialFailures).toEqual([
+      expect.objectContaining({
+        targetConnectorEntityId: OTHER,
+        error: expect.objectContaining({ code: "BULK_TRANSFORM_KEY_MISSING" }),
+      }),
+    ]);
   });
 });
