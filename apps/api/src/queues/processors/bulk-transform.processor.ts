@@ -277,11 +277,39 @@ async function runToolDispatchLoop(
     });
     if (sourceBatch.length === 0) break;
 
+    // #1443: when every write matches another entity's records by key, a
+    // row with no key value can write nothing, so it fails here rather
+    // than spending a tool call whose result would be thrown away.
+    let toDispatch = sourceBatch;
+    if (dedupesByKey(opts)) {
+      const keyOf = (row: Record<string, unknown>) =>
+        sourceKeyText(row[opts.keyField!]);
+      const blankRows = sourceBatch.filter((row) => isBlankKey(keyOf(row)));
+      if (blankRows.length > 0) {
+        toDispatch = sourceBatch.filter((row) => !isBlankKey(keyOf(row)));
+        partialFailures.push(
+          ...(await missingKeyFailures({
+            records: blankRows.map((row) => ({
+              sourceKey: keyOf(row),
+              recordId: String(row["entity_record_id"] ?? ""),
+            })),
+            targetIds: [
+              ...new Set(opts.writes.map((w) => w.targetConnectorEntityId)),
+            ],
+            writes: opts.writes,
+            organizationId: opts.organizationId,
+          }))
+        );
+        recordsProcessed += blankRows.length;
+        recordsUnwritten += blankRows.length;
+      }
+    }
+
     const dispatched = await dispatchBatch({
       toolMetadata: lookup.metadata,
       staticArgs: opts.toolArgs,
       keyField: opts.keyField,
-      batch: sourceBatch,
+      batch: toDispatch,
       toolExecutor: lookup.executor,
     });
 
@@ -816,9 +844,53 @@ function sourceKeyText(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
-/** #1443: NULL, empty and whitespace-only keys match no record. */
+/**
+ * #1443: NULL, empty and whitespace-only keys match no record. JS's `\s`
+ * (the set `trim` strips); the read's dedupe keeps every such key apart
+ * (`dedupeGroupSql`), so each one is reported.
+ */
 function isBlankKey(sourceKey: string): boolean {
-  return sourceKey.trim() === "";
+  return /^\s*$/.test(sourceKey);
+}
+
+/**
+ * #1443: one `BULK_TRANSFORM_KEY_MISSING` failure per record and target. The
+ * message names the record and the target, since the failures table shows
+ * only the key (blank here), the code and the message.
+ */
+async function missingKeyFailures(args: {
+  records: Array<{ sourceKey: string; recordId: string }>;
+  targetIds: string[];
+  writes: BulkTransformWrite[];
+  organizationId: string;
+}): Promise<NonNullable<BulkTransformResult["partialFailures"]>> {
+  const labels = await BulkTransformService.targetLabels(
+    args.organizationId,
+    args.targetIds
+  );
+  const recommendation =
+    ApiCodeDefaultRecommendation[ApiCode.BULK_TRANSFORM_KEY_MISSING];
+  const failures: NonNullable<BulkTransformResult["partialFailures"]> = [];
+  for (const targetId of args.targetIds) {
+    const target = labels.get(targetId) ?? "the other entity";
+    const column = args.writes.find(
+      (w) => w.targetConnectorEntityId === targetId
+    )?.column;
+    for (const r of args.records) {
+      failures.push({
+        sourceKey: r.sourceKey,
+        targetConnectorEntityId: targetId,
+        ...(column !== undefined ? { column } : {}),
+        error: {
+          success: false,
+          code: ApiCode.BULK_TRANSFORM_KEY_MISSING,
+          message: `Record ${r.recordId} has no value in the column the transform matches by, so it matches no record in ${target}. Nothing was written to ${target} for it, and no record was added.`,
+          ...(recommendation ? { recommendation } : {}),
+        },
+      });
+    }
+  }
+  return failures;
 }
 
 interface FanOutRecord {
@@ -925,24 +997,15 @@ async function fanOutBatch(args: {
       const blank = shapedForTarget.filter((s) => isBlankKey(s.sourceKey));
       if (blank.length > 0) {
         successes = shapedForTarget.filter((s) => !isBlankKey(s.sourceKey));
-        const column = firstWriteColumnByTarget.get(targetId);
-        const recommendation =
-          ApiCodeDefaultRecommendation[ApiCode.BULK_TRANSFORM_KEY_MISSING];
-        for (const s of blank) {
-          unwrittenIds.add(s.recordId);
-          failures.push({
-            sourceKey: s.sourceKey,
-            targetConnectorEntityId: targetId,
-            ...(column !== undefined ? { column } : {}),
-            error: {
-              success: false,
-              code: ApiCode.BULK_TRANSFORM_KEY_MISSING,
-              message:
-                "This record has no value in the column the transform matches by, so it matches no record in the other entity. Nothing was written for it, and no record was added.",
-              ...(recommendation ? { recommendation } : {}),
-            },
-          });
-        }
+        for (const s of blank) unwrittenIds.add(s.recordId);
+        failures.push(
+          ...(await missingKeyFailures({
+            records: blank,
+            targetIds: [targetId],
+            writes: args.writes,
+            organizationId: args.organizationId,
+          }))
+        );
         if (successes.length === 0) continue;
       }
     }

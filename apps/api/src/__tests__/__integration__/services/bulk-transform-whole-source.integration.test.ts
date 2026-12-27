@@ -397,14 +397,15 @@ describe("whole-source transform staging (#1417)", () => {
 
   it("#1443: keeps every blank-key record apart when deduping by key", async () => {
     const t = await seed();
-    // Ords 1-4 lose their key (two NULL, one empty, one spaces); 5-7 keep
+    // Ords 1-4 lose their key (two NULL, a tab and spaces, a no-break space:
+    // blank to the processor's `\s`, not to `btrim`); 5-7 keep
     // east, east, west, so the two easts still collapse to one.
     const ids = (await db.execute(
       sql.raw(
         `SELECT "entity_record_id"::text AS id FROM "${t.table}" ORDER BY "${t.ord}" LIMIT 4`
       )
     )) as unknown as Array<{ id: string }>;
-    const blanks = ["NULL", "NULL", "''", "'  '"];
+    const blanks = ["NULL", "NULL", "chr(9) || '  '", "chr(160)"];
     for (const [i, v] of blanks.entries()) {
       await db.execute(
         sql.raw(

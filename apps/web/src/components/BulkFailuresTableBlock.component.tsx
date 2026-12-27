@@ -74,7 +74,11 @@ export const BulkFailuresTableBlockUI: React.FC<
     page * perPage + perPage
   );
 
-  const failedKeys = content.failures.map((f) => f.sourceKey);
+  // #1443: a record with no key can't be scoped by key, and isn't retried
+  // until it has one, so Retry leaves blank keys out.
+  const failedKeys = content.failures
+    .map((f) => f.sourceKey)
+    .filter((k) => k.trim() !== "");
 
   return (
     <Box
@@ -104,7 +108,7 @@ export const BulkFailuresTableBlockUI: React.FC<
         <GatedButton
           size="small"
           startIcon={<ReplayIcon />}
-          gate={content.failures.length === 0 ? { kind: "hide" } : retryGate}
+          gate={failedKeys.length === 0 ? { kind: "hide" } : retryGate}
           onClick={() => onRetryFailedOnly(failedKeys)}
           variant="outlined"
         >
@@ -136,7 +140,11 @@ export const BulkFailuresTableBlockUI: React.FC<
                       <IconButton
                         size="small"
                         // #794: a stable name; the state is aria-expanded.
-                        aria-label={`Details for ${f.sourceKey}`}
+                        aria-label={
+                          f.sourceKey.trim() === ""
+                            ? `Details for failure ${idx + 1} (no key)`
+                            : `Details for ${f.sourceKey}`
+                        }
                         aria-expanded={isOpen}
                         aria-controls={
                           isOpen ? `${baseId}-details-${idx}` : undefined

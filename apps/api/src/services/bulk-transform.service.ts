@@ -140,15 +140,23 @@ function sourcePageSql(scope: SourceScope & { batchSize: number }): string {
 const logger = createLogger({ module: "bulk-transform-service" });
 
 /**
+ * #1443: JS's `\s` (what the processor's `isBlankKey` tests), as a regex
+ * class: POSIX space plus Unicode's other space separators and the BOM.
+ */
+const BLANK_KEY_CLASS =
+  "[:space:]\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff";
+
+/**
  * #1443: what a keyed transform dedupes by, as a DISTINCT ON / ORDER BY list.
  * A repeated key keeps its last record, matched exactly as the upsert matches
- * it. A record with no key value (NULL, empty or only spaces) is its own
+ * it. A record with no key value (NULL, empty or only whitespace) is its own
  * group: DISTINCT ON treats NULLs as equal, and merging them would report one
- * missing-key failure for many records. The leading flag keeps a record id
- * from ever grouping with a real key.
+ * missing-key failure for many records. The class is at least as wide as the
+ * processor's, so no key it calls blank is merged here. The leading flag keeps
+ * a record id from ever grouping with a real key.
  */
 function dedupeGroupSql(keyText: string, recordIdText: string): string {
-  const blank = `(COALESCE(btrim(${keyText}), '') = '')`;
+  const blank = `(COALESCE(${keyText}, '') !~ '[^${BLANK_KEY_CLASS}]')`;
   return `${blank}, CASE WHEN ${blank} THEN ${recordIdText} ELSE ${keyText} END`;
 }
 

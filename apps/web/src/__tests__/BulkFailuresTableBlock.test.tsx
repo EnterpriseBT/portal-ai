@@ -105,6 +105,42 @@ describe("BulkFailuresTableBlockUI", () => {
     expect(onRetry).toHaveBeenCalledWith(["row-7"]);
   });
 
+  it("leaves blank keys out of Retry, and hides it when every key is blank", async () => {
+    const missing = {
+      sourceKey: "",
+      error: { code: "BULK_TRANSFORM_KEY_MISSING", message: "No key" },
+    };
+    const onRetry = jest.fn();
+    const { unmount } = render(
+      <BulkFailuresTableBlockUI
+        content={{ ...content, failures: [missing, ...content.failures] }}
+        onRetryFailedOnly={onRetry}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry failed only" })
+    );
+    expect(onRetry).toHaveBeenCalledWith(["row-7"]);
+    // A blank-key row's toggle still has a name of its own.
+    expect(
+      screen.getByRole("button", { name: "Details for failure 1 (no key)" })
+    ).toBeInTheDocument();
+    unmount();
+
+    render(
+      <BulkFailuresTableBlockUI
+        content={{ ...content, failures: [missing, { ...missing }] }}
+        onRetryFailedOnly={onRetry}
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry failed only" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Details for failure 2 (no key)" })
+    ).toBeInTheDocument();
+  });
+
   it("has no axe violations with the retry disabled", async () => {
     const { container } = render(
       <BulkFailuresTableBlockUI
