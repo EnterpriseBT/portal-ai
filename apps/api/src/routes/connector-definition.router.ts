@@ -22,7 +22,6 @@ const logger = createLogger({ module: "connector-definition" });
 
 export const connectorDefinitionRouter = Router();
 
-/** Map of sortable field names to their Drizzle columns. */
 // #756: keyed by the schema's `sortBy` enum, so every value the schema
 // accepts has a column and nothing else reaches the lookup.
 const SORTABLE_COLUMNS: Record<
@@ -132,7 +131,6 @@ connectorDefinitionRouter.get(
         search,
       } = parsedQuery.data;
 
-      // Build filter conditions
       const filters: SQL[] = [];
 
       if (category) {

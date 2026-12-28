@@ -82,7 +82,6 @@ async function loadReadableMapping(
   return mapping;
 }
 
-/** Map of sortable field names to their Drizzle columns. */
 // #756: keyed by the schema's `sortBy` enum, so every value the schema
 // accepts has a column and nothing else reaches the lookup.
 const SORTABLE_COLUMNS: Record<FieldMappingListRequestQuery["sortBy"], Column> =
@@ -510,7 +509,6 @@ fieldMappingRouter.post(
         );
       }
 
-      // Validate new fields
       FieldMappingValidationService.validateEnumValues(parsed.data.enumValues);
       FieldMappingValidationService.validateFormat(
         parsed.data.format,
@@ -729,7 +727,6 @@ fieldMappingRouter.patch(
         );
       }
 
-      // Validate enumValues and format if provided
       FieldMappingValidationService.validateEnumValues(parsed.data.enumValues);
 
       if (parsed.data.columnDefinitionId) {

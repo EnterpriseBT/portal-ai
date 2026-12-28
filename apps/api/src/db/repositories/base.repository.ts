@@ -57,13 +57,10 @@ export type DbClient = typeof db | DbTransaction;
 export interface TransactionClient {
   /** The Drizzle transaction object – pass this to repository methods. */
   tx: DbTransaction;
-  /** Commit the transaction. */
   commit: () => Promise<void>;
-  /** Roll back the transaction. */
   rollback: () => Promise<void>;
 }
 
-/** Options for list / findMany queries. */
 export interface ListOptions {
   search?: string;
   include?: string[];
@@ -114,7 +111,6 @@ export class Repository<
 
   // ── Internal helpers ───────────────────────────────────────────
 
-  /** Returns a `WHERE deleted IS NULL` filter. */
   protected notDeleted(): SQL {
     return isNull(this.cols.deleted);
   }
@@ -235,7 +231,6 @@ export class Repository<
 
   // ── CREATE ─────────────────────────────────────────────────────
 
-  /** Insert a single row and return it. */
   async create(data: TInsert, client: DbClient = db): Promise<TSelect> {
     const [row] = await (client as typeof db)
       .insert(this.table)
@@ -306,7 +301,6 @@ export class Repository<
 
   // ── UPDATE ─────────────────────────────────────────────────────
 
-  /** Update a single row by ID and return the updated row. */
   async update(
     id: string,
     data: Partial<TInsert>,
@@ -365,7 +359,6 @@ export class Repository<
 
   // ── SOFT DELETE ────────────────────────────────────────────────
 
-  /** Soft-delete a single row by ID. */
   async softDelete(
     id: string,
     deletedBy: string,

@@ -46,7 +46,7 @@ export const toolUsageLedger = pgTable(
     userId: text("user_id").notNull(),
   },
   (t) => [
-    // FULL unique — the atomic idempotency arbiter (stripe_events pattern).
+    // FULL unique — the atomic idempotency arbiter (commercial_events pattern).
     unique("tool_usage_ledger_tool_call_id_unique").on(t.toolCallId),
     // The list read's access path (org + billing period).
     index("tool_usage_ledger_org_period_idx").on(t.organizationId, t.periodId),

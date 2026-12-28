@@ -1,10 +1,3 @@
-/**
- * Repository for the `entity_groups` table.
- *
- * Extends the generic {@link Repository} with org-scoped group lookups
- * and a join through `entityGroupMembers` to find groups by entity.
- */
-
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -138,5 +131,4 @@ export class EntityGroupsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const entityGroupsRepo = new EntityGroupsRepository();

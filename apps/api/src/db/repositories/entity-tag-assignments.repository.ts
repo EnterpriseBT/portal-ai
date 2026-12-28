@@ -473,5 +473,4 @@ export class EntityTagAssignmentsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const entityTagAssignmentsRepo = new EntityTagAssignmentsRepository();

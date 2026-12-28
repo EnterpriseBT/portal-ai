@@ -133,5 +133,4 @@ export class TiersRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const tiersRepo = new TiersRepository();

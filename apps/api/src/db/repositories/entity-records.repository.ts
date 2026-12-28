@@ -33,13 +33,11 @@ import { wideTableStatementCache } from "../../services/wide-table-statement.cac
 import { EntityRecordCountCache } from "../../services/entity-record-count.cache.js";
 
 /**
- * Repository read shape after Phase 2: same transactional fields plus
- * a `normalizedData` blob rebuilt from the typed wide-table columns at
- * SELECT projection time.
+ * Repository read shape: the transactional fields plus a `normalizedData`
+ * blob rebuilt from the typed wide-table columns at SELECT projection time.
  *
- * After slice 6 drops `entity_records.normalized_data`, the Drizzle
- * inference no longer carries the field — the rehydration via the
- * wide-table JOIN is the only path.
+ * `entity_records` has no `normalized_data` column, so the rehydration via
+ * the wide-table JOIN is the only path.
  */
 export type EntityRecordHydrated = EntityRecordSelect & {
   normalizedData: Record<string, unknown>;
@@ -541,7 +539,7 @@ export class EntityRecordsRepository extends Repository<
    * each statement's lock rather than its parameter count.
    *
    * The `er__<id>` projection is reclaimed by the FK's `ON DELETE CASCADE`
-   * (`wide-table-reconciler.service.ts:186`) — there is no application-level
+   * (`wide-table-reconciler.service.ts`) — there is no application-level
    * cascade here because the schema already does it. That also means each
    * batch does wide-table work, which is what bounds the batch size.
    *
@@ -849,7 +847,7 @@ export class EntityRecordsRepository extends Repository<
       opts.normalizedDataProjection ??
       sql.raw(stmt.normalizedDataJsonbExpr("w"));
 
-    // Soft-delete guard on entity_records (the wide table has no `deleted` column).
+    // Soft-delete guard on entity_records.
     const filters = opts.where
       ? and(opts.where, this.notDeleted())
       : and(
@@ -870,9 +868,7 @@ export class EntityRecordsRepository extends Repository<
 
     // We build the SELECT manually because Drizzle's typed builder
     // doesn't model dynamically-named tables (the wide table is per
-    // entity). Explicit column list avoids `normalized_data` colliding
-    // with the rehydration alias while the legacy column still exists
-    // on `entity_records` (slice 6 drops it).
+    // entity).
     const orderByClause = opts.orderBy
       ? buildOrderByClause(opts.orderBy)
       : sql``;
@@ -1030,10 +1026,6 @@ export class EntityRecordsRepository extends Repository<
 }
 
 /**
- * Convert raw rows from `client.execute` (snake_case columns) into the
- * camelCased `EntityRecordHydrated` shape Drizzle returns elsewhere.
- */
-/**
  * Drop cached list totals for every entity a write touched (#433).
  *
  * Placed in the repository rather than at the ~15 call sites that write
@@ -1075,6 +1067,10 @@ function rowToListItem(
   };
 }
 
+/**
+ * Convert raw rows from `client.execute` (snake_case columns) into the
+ * camelCased `EntityRecordHydrated` shape Drizzle returns elsewhere.
+ */
 function rowsToHydrated(
   rows: Record<string, unknown>[]
 ): EntityRecordHydrated[] {
@@ -1084,31 +1080,6 @@ function rowsToHydrated(
   }));
 }
 
-/**
- * Build the list ORDER BY clause (#433).
- *
- * Two rules, both load-bearing:
- *
- * - **A unique trailing `id`.** `ORDER BY <key>` alone leaves ties in an
- *   undefined order, and paginating over an undefined order repeats and
- *   skips rows. Ties are routine here — a sync stamps thousands of rows with
- *   the same `synced_at`, and on app-dev that column has exactly one distinct
- *   value across 283K rows. The tiebreaker is also what lets a keyset cursor
- *   seek past a position it can uniquely identify.
- * - **`NULLS LAST` only when the column is nullable.** A plain btree serves
- *   `ASC NULLS LAST` and `DESC NULLS FIRST`, never `DESC NULLS LAST`. On a
- *   NOT NULL column the clause changes no rows and costs the index — 3,294ms
- *   vs 15.7ms for the same query on app-dev.
- *
- * Nullability is read off Drizzle `Column`s directly. A raw `SQL` expression
- * (a typed wide-table `c_*` column, via `buildSortExpression`) carries no
- * such metadata, so the caller declares it; the default is `true`, which
- * preserves the previous behavior for any caller that doesn't.
- *
- * Exported for unit test — rule 2 is invisible behaviorally on a NOT NULL
- * column, where both spellings return identical rows and only the plan
- * differs.
- */
 /**
  * Build the "seek past this row" predicate for keyset pagination (#433).
  *
@@ -1187,6 +1158,31 @@ export function buildKeysetPredicate(opts: {
   return sql`(${col} ${ahead} ${value} OR (${col} = ${value} AND ${tiebreak}) OR ${col} IS NULL)`;
 }
 
+/**
+ * Build the list ORDER BY clause (#433).
+ *
+ * Two rules, both load-bearing:
+ *
+ * - **A unique trailing `id`.** `ORDER BY <key>` alone leaves ties in an
+ *   undefined order, and paginating over an undefined order repeats and
+ *   skips rows. Ties are routine here — a sync stamps thousands of rows with
+ *   the same `synced_at`, and on app-dev that column has exactly one distinct
+ *   value across 283K rows. The tiebreaker is also what lets a keyset cursor
+ *   seek past a position it can uniquely identify.
+ * - **`NULLS LAST` only when the column is nullable.** A plain btree serves
+ *   `ASC NULLS LAST` and `DESC NULLS FIRST`, never `DESC NULLS LAST`. On a
+ *   NOT NULL column the clause changes no rows and costs the index — 3,294ms
+ *   vs 15.7ms for the same query on app-dev.
+ *
+ * Nullability is read off Drizzle `Column`s directly. A raw `SQL` expression
+ * (a typed wide-table `c_*` column, via `buildSortExpression`) carries no
+ * such metadata, so the caller declares it; the default is `true`, which
+ * preserves the previous behavior for any caller that doesn't.
+ *
+ * Exported for unit test — rule 2 is invisible behaviorally on a NOT NULL
+ * column, where both spellings return identical rows and only the plan
+ * differs.
+ */
 export function buildOrderByClause(opts: {
   column: Column | SQL;
   direction?: "asc" | "desc";
@@ -1238,5 +1234,4 @@ export function keysetOrdering(
   return { direction: sortOrder === "asc" ? "desc" : "asc", nulls: "first" };
 }
 
-/** Singleton instance. */
 export const entityRecordsRepo = new EntityRecordsRepository();

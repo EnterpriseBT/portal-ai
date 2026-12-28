@@ -546,7 +546,6 @@ export type PolicyAttachmentInsert = z.infer<
   typeof PolicyAttachmentInsertSchema
 >;
 
-/** Zod schema for a `permission_grants` row returned by SELECT (#621). */
 export const PermissionGrantSelectSchema = createSelectSchema(permissionGrants);
 export const PermissionGrantInsertSchema = createInsertSchema(permissionGrants);
 export type PermissionGrantSelect = z.infer<typeof PermissionGrantSelectSchema>;
@@ -557,7 +556,6 @@ export const RoleInsertSchema = createInsertSchema(roles);
 export type RoleSelect = z.infer<typeof RoleSelectSchema>;
 export type RoleInsert = z.infer<typeof RoleInsertSchema>;
 
-/** Zod schema for a `user_role` row returned by SELECT (#620). */
 export const UserRoleSelectSchema = createSelectSchema(userRole);
 export const UserRoleInsertSchema = createInsertSchema(userRole);
 export type UserRoleSelect = z.infer<typeof UserRoleSelectSchema>;
@@ -565,13 +563,11 @@ export type UserRoleInsert = z.infer<typeof UserRoleInsertSchema>;
 
 // ── Groups + membership (#622) ──────────────────────────────────────
 
-/** Zod schema for a `groups` row returned by SELECT (#622). */
 export const GroupSelectSchema = createSelectSchema(groups);
 export const GroupInsertSchema = createInsertSchema(groups);
 export type GroupSelect = z.infer<typeof GroupSelectSchema>;
 export type GroupInsert = z.infer<typeof GroupInsertSchema>;
 
-/** Zod schema for a `user_group` row returned by SELECT (#622). */
 export const UserGroupSelectSchema = createSelectSchema(userGroup);
 export const UserGroupInsertSchema = createInsertSchema(userGroup);
 export type UserGroupSelect = z.infer<typeof UserGroupSelectSchema>;

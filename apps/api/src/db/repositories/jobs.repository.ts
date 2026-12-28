@@ -1,10 +1,3 @@
-/**
- * Repository for the `jobs` table.
- *
- * Extends the generic {@link Repository} with job-specific queries
- * such as lookup by organization, status, and BullMQ job ID.
- */
-
 import { eq, and, arrayOverlaps, inArray, notInArray, sql } from "drizzle-orm";
 import { TERMINAL_JOB_STATUSES, jobTypesLocking } from "@portalai/core/models";
 import { jobs } from "../schema/index.js";
@@ -50,7 +43,6 @@ export class JobsRepository extends Repository<
     return this.findMany(eq(jobs.status, status), options, client);
   }
 
-  /** Find a job by its BullMQ job ID. */
   async findByBullJobId(
     bullJobId: string,
     client: DbClient = db
@@ -123,8 +115,8 @@ export class JobsRepository extends Repository<
    * while any of these jobs are running, the portal's input is
    * disabled at the UI layer.
    *
-   * Today only `bulk_transform` carries `metadata.portalId`; future
-   * job types that should lock the chat extend the type filter.
+   * The type filter is every job type that `JOB_LOCK_KEYS` gives a
+   * `portalId` lock.
    */
   async findRunningByPortalId(
     portalId: string,
@@ -186,18 +178,6 @@ export class JobsRepository extends Repository<
       )) as JobSelect[];
   }
 
-  /**
-   * Find the upload-session id that backed the most recent
-   * `layout_plan_commit` job for `connectorInstanceId`. Returns
-   * `undefined` if no prior commit job referenced an upload session
-   * (i.e., the connector was never an `uploadSession`-source path).
-   *
-   * Used by the edit-context endpoint to recover the file-upload
-   * source for an existing connector — the `file_uploads` table has no
-   * back-reference to `connector_instances`, so we walk job history
-   * instead. Order is `created DESC` so the most recent commit wins
-   * (covers the case where a connector was committed multiple times).
-   */
   /** #743: has a layout-plan commit into `connectorInstanceId` ever read
    *  `uploadSessionId`? Any status: the recommit check accepts every session
    *  the instance was committed from, not only the latest. */
@@ -224,6 +204,18 @@ export class JobsRepository extends Repository<
     return row !== undefined;
   }
 
+  /**
+   * Find the upload-session id that backed the most recent
+   * `layout_plan_commit` job for `connectorInstanceId`. Returns
+   * `undefined` if no prior commit job referenced an upload session
+   * (i.e., the connector was never an `uploadSession`-source path).
+   *
+   * Used by the edit-context endpoint to recover the file-upload
+   * source for an existing connector — the `file_uploads` table has no
+   * back-reference to `connector_instances`, so we walk job history
+   * instead. Order is `created DESC` so the most recent commit wins
+   * (covers the case where a connector was committed multiple times).
+   */
   async findLatestUploadSessionIdForConnectorInstance(
     connectorInstanceId: string,
     organizationId: string,
@@ -338,5 +330,4 @@ export class JobsRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in route handlers / services. */
 export const jobsRepo = new JobsRepository();

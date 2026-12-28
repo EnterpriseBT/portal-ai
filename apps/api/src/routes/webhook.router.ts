@@ -22,11 +22,6 @@ const logger = createLogger({ module: "webhook-router" });
 
 export const webhookRouter = Router();
 
-// The Auth0 post-login sync webhook (`POST /api/webhooks/auth0/sync`) was
-// removed in #577: on-first-token provisioning (metadata.middleware +
-// ApplicationService.ensureProvisioned) makes it redundant and drops the
-// Auth0-Action dependency. The Stripe + AWS-marketplace webhooks below stay.
-
 /** Subscription lifecycle events the tier writer handles (#176 D3); every
  *  other verified type is recorded as `ignored`. */
 /** The event types this endpoint acts on. Exported (#385) so

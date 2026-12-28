@@ -1,9 +1,3 @@
-/**
- * Repository for the `organizations` table.
- *
- * Extends the generic {@link Repository} with organization-specific queries.
- */
-
 import { eq, and } from "drizzle-orm";
 import { organizations } from "../schema/index.js";
 import { db } from "../client.js";
@@ -87,5 +81,4 @@ export class OrganizationsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const organizationsRepo = new OrganizationsRepository();

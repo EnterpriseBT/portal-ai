@@ -95,5 +95,4 @@ export class PortalMessagesRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const portalMessagesRepo = new PortalMessagesRepository();

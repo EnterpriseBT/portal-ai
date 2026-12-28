@@ -131,5 +131,4 @@ export class ToolUsageLedgerRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const toolUsageLedgerRepo = new ToolUsageLedgerRepository();

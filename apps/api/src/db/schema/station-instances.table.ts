@@ -4,10 +4,6 @@ import { baseColumns } from "./base.columns.js";
 import { stations } from "./stations.table.js";
 import { connectorInstances } from "./connector-instances.table.js";
 
-/**
- * Station instances join table.
- * Links stations to their assigned connector instances.
- */
 export const stationInstances = pgTable(
   "station_instances",
   {

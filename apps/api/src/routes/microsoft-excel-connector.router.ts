@@ -1,6 +1,7 @@
 import type { Request } from "../types/request.js";
 /**
- * Microsoft 365 Excel connector — OAuth2 dance routes (Phase A).
+ * Microsoft 365 Excel connector — OAuth2 dance, workbook search and
+ * selection, and sheet-slice routes.
  *
  * Authorize is JWT-protected (the user is logged into Portals AI when
  * they trigger the popup). Callback is JWT-unprotected — Microsoft's

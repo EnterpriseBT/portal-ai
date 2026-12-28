@@ -1,10 +1,3 @@
-/**
- * Repository for the `organization_users` join table.
- *
- * Extends the generic {@link Repository} with queries for the
- * many-to-many relationship between organizations and users.
- */
-
 import { eq, and, asc, isNull, or } from "drizzle-orm";
 import { organizationUsers, users } from "../schema/index.js";
 import { ilikeContains } from "../../utils/filter-sql.util.js";
@@ -24,7 +17,6 @@ export class OrganizationUsersRepository extends Repository<
     super(organizationUsers);
   }
 
-  /** List all membership rows for a given organization. */
   async findByOrganizationId(
     organizationId: string,
     client: DbClient = db
@@ -36,7 +28,6 @@ export class OrganizationUsersRepository extends Repository<
     );
   }
 
-  /** List all membership rows for a given user. */
   async findByUserId(
     userId: string,
     client: DbClient = db
@@ -146,5 +137,4 @@ export class OrganizationUsersRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const organizationUsersRepo = new OrganizationUsersRepository();

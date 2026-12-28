@@ -296,8 +296,8 @@ export class WideTableRepository {
   }
 
   /**
-   * Read every row from the entity's wide table. Used by analytics
-   * loaders and reconciler self-tests; not a hot path. Returns rows
+   * Read every row from the entity's wide table. Used by the
+   * integration tests; not a hot path. Returns rows
    * keyed by Postgres column name (metadata columns + `c_*`).
    */
   async selectAll(
@@ -314,17 +314,14 @@ export class WideTableRepository {
   /**
    * Project a subset of typed columns from `er__<connector_entity_id>`
    * keyed by `normalizedKey`, scoped to the organization and live
-   * (non-soft-deleted) rows. Used by Phase 3's math methods to pull
-   * exactly the columns they need without loading the whole table.
+   * (non-soft-deleted) rows. Bulk geocoding uses it to pull exactly the
+   * column it needs without loading the whole table.
    *
    * `columns` are field-mapping `normalized_key` strings; the helper
    * resolves them to the underlying `c_*` columns via the statement
-   * cache. Unknown keys throw a focused error so the math layer can
-   * surface a clear message to the LLM.
+   * cache. Unknown keys throw an error that names them.
    *
-   * Returned rows are keyed by `normalizedKey` (not `columnName`) so
-   * math callers can use their existing `row.amount` / `row.age` etc.
-   * accessors unchanged.
+   * Returned rows are keyed by `normalizedKey` (not `columnName`).
    */
   async fetchProjectedRows(
     connectorEntityId: string,
@@ -875,36 +872,6 @@ export class WideTableRepository {
     return rejected;
   }
 
-  /**
-   * Hard-delete rows from the wide table by `entity_record_id`.
-   *
-   * The wide-table side has no `deleted` column — soft-deletes on
-   * `entity_records` are represented by absence on the wide side. The
-   * `entity_records → er__<id>` FK is `ON DELETE CASCADE`; if the
-   * transactional row is hard-deleted, the wide row goes with it. This
-   * method is for the watermark-sweep path where the transactional row
-   * stays (soft-deleted) but the wide row should disappear so analytic
-   * SELECTs no longer see it.
-   *
-   * Caller is expected to hold the per-entity advisory lock.
-   */
-  /**
-   * Delete the wide rows for the given `entity_records` ids — the #327
-   * cascade, since soft-deleting a record is an UPDATE and never fires
-   * `ON DELETE CASCADE`.
-   *
-   * Chunked at `WIDE_TABLE_CHUNK_SIZE` (#436). `sql.join` allocates
-   * one AST node per id and Drizzle flattens that chain recursively when the
-   * statement is serialised, so a single unbounded `IN (…)` overflows the V8
-   * stack — a 317,000-id reap did exactly that, *after* the `entity_records`
-   * half had committed, stranding 317,000 orphaned wide rows.
-   *
-   * The chunks run on whatever client is passed and are deliberately NOT
-   * wrapped in a new transaction: `softDeleteBeforeWatermark` has already
-   * committed by the time a reap caller gets here, so atomicity across the
-   * two was never available. A partial cascade leaves orphans the next reap
-   * re-attempts, matching this mirror's documented best-effort posture.
-   */
   /**
    * Of the given `entity_records` ids, which have **no** row in `er__<id>`
    * (#440).

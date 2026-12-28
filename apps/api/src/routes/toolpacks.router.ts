@@ -471,7 +471,7 @@ toolpacksRouter.post(
       const signingSecret =
         parsed.data.signingSecret ?? generateSigningSecret();
 
-      // #1163: every endpoint on port 80 or 443, before any request.
+      // #1163: every endpoint on an allowed port, before any request.
       assertEndpointPorts(endpoints);
 
       // Fetch + validate schema.
@@ -638,7 +638,7 @@ toolpacksRouter.patch(
 
       // Re-fetch schema if endpoints changed.
       if (endpoints !== undefined) {
-        // #1163: every endpoint on port 80 or 443, before any request.
+        // #1163: every endpoint on an allowed port, before any request.
         assertEndpointPorts(endpoints);
         const effectiveAuth = authHeaders ?? existing.authHeaders ?? undefined;
         const tools = await ToolpackRegistrationService.fetchSchema(

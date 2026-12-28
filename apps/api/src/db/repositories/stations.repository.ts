@@ -1,9 +1,3 @@
-/**
- * Repository for the `stations` table.
- *
- * Extends the generic {@link Repository} with org-scoped station lookups.
- */
-
 import { eq } from "drizzle-orm";
 
 import { stations } from "../schema/index.js";
@@ -38,5 +32,4 @@ export class StationsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const stationsRepo = new StationsRepository();

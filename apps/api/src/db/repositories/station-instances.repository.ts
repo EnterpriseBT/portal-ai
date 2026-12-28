@@ -1,9 +1,3 @@
-/**
- * Repository for the `station_instances` join table.
- *
- * Links stations to connector instances.
- */
-
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { stationInstances, connectorInstances } from "../schema/index.js";
@@ -24,7 +18,6 @@ export class StationInstancesRepository extends Repository<
     super(stationInstances);
   }
 
-  /** Return all instances linked to a station. */
   async findByStationId(
     stationId: string,
     opts: { include?: string[] } = {},
@@ -141,5 +134,4 @@ export class StationInstancesRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const stationInstancesRepo = new StationInstancesRepository();

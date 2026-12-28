@@ -88,7 +88,6 @@ jobEventsRouter.get(
     try {
       const jobId = req.params.id;
 
-      // Verify job exists
       const job = await JobsService.findById(jobId).catch((error) => {
         if (error instanceof ApiError) throw error;
         throw new ApiError(

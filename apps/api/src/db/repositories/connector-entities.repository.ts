@@ -1,10 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
-/**
- * Repository for the `connector_entities` table.
- *
- * Extends the generic {@link Repository} with connector-instance-scoped
- * queries and key-based lookups.
- */
 
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -130,7 +124,6 @@ export class ConnectorEntitiesRepository extends Repository<
     })) as ConnectorEntitySelect[];
   }
 
-  /** Find all entities for a given connector instance. */
   async findByConnectorInstanceId(
     connectorInstanceId: string,
     client: DbClient = db
@@ -170,7 +163,6 @@ export class ConnectorEntitiesRepository extends Repository<
     return row as ConnectorEntitySelect | undefined;
   }
 
-  /** Find a single entity by connector instance + key. */
   async findByKey(
     connectorInstanceId: string,
     key: string,
@@ -354,5 +346,4 @@ export class ConnectorEntitiesRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const connectorEntitiesRepo = new ConnectorEntitiesRepository();

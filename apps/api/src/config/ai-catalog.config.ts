@@ -672,7 +672,6 @@ export function roleEntry(
   return config.catalog.find((e) => e.id === id)!;
 }
 
-/** The connection serving `entry`. */
 export function entryConnection(
   entry: AiCatalogEntry,
   config: AiConfig = getAiConfig()

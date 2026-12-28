@@ -79,7 +79,6 @@ connectorInstanceRouter.use(
   createTagAssignmentRouter("connector_instance", "connectorInstanceId")
 );
 
-/** Map of sortable field names to their Drizzle columns. */
 // #756: keyed by the schema's `sortBy` enum, so every value the schema
 // accepts has a column and nothing else reaches the lookup.
 const SORTABLE_COLUMNS: Record<
@@ -874,7 +873,7 @@ connectorInstanceRouter.post(
       }
       await ConnectorInstanceAccessService.assertCanCreate(caller);
 
-      // #1163: a REST base URL is a URL on port 80 or 443, refused before the
+      // #1163: a REST base URL is a URL on an allowed port, refused before the
       // instance is written. Other connectors carry no baseUrl. The port rule
       // skips a URL it can't parse, so the URL itself is checked first: one
       // that isn't a URL would otherwise be stored and fail every sync.
@@ -897,7 +896,6 @@ connectorInstanceRouter.post(
         );
       }
 
-      // Verify the connector definition exists
       const definition = await DbService.repository.connectorDefinitions
         .findById(connectorDefinitionId)
         .catch((error) => {
@@ -1113,7 +1111,7 @@ connectorInstanceRouter.post(
           parsed.error
         );
       }
-      // #1163: the draft's base URL uses port 80 or 443, before any fetch.
+      // #1163: the draft's base URL uses an allowed port, before any fetch.
       assertAllowedPort(
         parsed.data.baseUrl,
         ApiCode.REST_API_URL_PORT_NOT_ALLOWED
@@ -1216,7 +1214,7 @@ connectorInstanceRouter.post(
           parsed.error
         );
       }
-      // #1163: the draft's base URL uses port 80 or 443, before any fetch.
+      // #1163: the draft's base URL uses an allowed port, before any fetch.
       assertAllowedPort(
         parsed.data.baseUrl,
         ApiCode.REST_API_URL_PORT_NOT_ALLOWED
@@ -1621,7 +1619,6 @@ connectorInstanceRouter.delete(
             );
           }
 
-          // Hard-delete station_instances join rows (unlink from stations)
           await DbService.repository.stationInstances.hardDeleteByConnectorInstanceId(
             id,
             tx

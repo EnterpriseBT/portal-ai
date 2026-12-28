@@ -113,5 +113,4 @@ export class UsageRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const usageRepo = new UsageRepository();

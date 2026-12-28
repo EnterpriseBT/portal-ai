@@ -305,7 +305,6 @@ portalEventsRouter.get(
         // the member can't see, saved into the member's portal.
         const turnUserId = last.createdBy ?? caller.userId;
 
-        // Load station data (re-populates in-memory AlaSQL tables)
         const station = await DbService.repository.stations.findById(
           portal.stationId
         );

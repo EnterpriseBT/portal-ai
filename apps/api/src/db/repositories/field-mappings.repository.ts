@@ -1,10 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
-/**
- * Repository for the `field_mappings` table.
- *
- * Extends the generic {@link Repository} with entity-scoped and
- * column-definition-scoped queries and composite-key upserts.
- */
 
 import {
   eq,
@@ -109,7 +103,6 @@ export class FieldMappingsRepository extends Repository<
     return row as FieldMappingSelect | undefined;
   }
 
-  /** Find all field mappings for a given connector entity. */
   async findByConnectorEntityId(
     connectorEntityId: string,
     client: DbClient = db
@@ -447,5 +440,4 @@ export class FieldMappingsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const fieldMappingsRepo = new FieldMappingsRepository();

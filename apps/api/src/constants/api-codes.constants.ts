@@ -146,7 +146,6 @@ export enum ApiCode {
   AI_CREDENTIAL_CHANGED = "AI_CREDENTIAL_CHANGED",
   /** Saving or deleting a credential failed server-side. 500. */
   AI_CREDENTIAL_WRITE_FAILED = "AI_CREDENTIAL_WRITE_FAILED",
-  // Period sets (#1350)
   // #1349: an organization's units.
   UNIT_INVALID_PAYLOAD = "UNIT_INVALID_PAYLOAD",
   UNIT_INVALID_QUERY = "UNIT_INVALID_QUERY",
@@ -156,6 +155,7 @@ export enum ApiCode {
   UNIT_LIMIT_REACHED = "UNIT_LIMIT_REACHED",
   UNIT_IN_USE = "UNIT_IN_USE",
   UNIT_WRITE_FAILED = "UNIT_WRITE_FAILED",
+  // Period sets (#1350)
   PERIOD_SET_INVALID_PAYLOAD = "PERIOD_SET_INVALID_PAYLOAD",
   PERIOD_SET_INVALID_QUERY = "PERIOD_SET_INVALID_QUERY",
   PERIOD_SET_NOT_FOUND = "PERIOD_SET_NOT_FOUND",
@@ -710,9 +710,8 @@ export enum ApiCode {
   // Wide-table reconciler
   /**
    * The reconciler detected that a `field_mapping`'s column-definition type
-   * differs from the type already applied to its wide-table column. Phase 1
-   * refuses these; phase 5 introduces the staged add-new → backfill → swap
-   * → retire flow.
+   * differs from the type already applied to its wide-table column. It
+   * refuses these.
    */
   WIDE_TABLE_TYPE_CHANGE_UNSUPPORTED = "WIDE_TABLE_TYPE_CHANGE_UNSUPPORTED",
   /** The reconciler raised any non-type-change error while applying DDL. */
@@ -903,7 +902,7 @@ export enum ApiCode {
    */
   REST_API_TRANSFORM_FAILED = "REST_API_TRANSFORM_FAILED",
   /**
-   * Haiku-backed JSONata transform suggester failed irrecoverably —
+   * The JSONata transform suggester failed irrecoverably —
    * model timeout, network error, or a response that didn't conform to
    * the `{ expression: string }` schema. Mapped to HTTP 502 on the
    * `/api/connector-instances/suggest-transform` route. The
@@ -1083,8 +1082,6 @@ export enum ApiCode {
   VIZ_WIDGET_INVALID_PAYLOAD = "VIZ_WIDGET_INVALID_PAYLOAD",
   /** The per-org widget-refresh rate limit tripped (#270 abuse backstop). */
   VIZ_REFRESH_RATE_LIMITED = "VIZ_REFRESH_RATE_LIMITED",
-  // PORTAL_SQL_TIMEOUT already declared above (portal SQL surface); reused
-  // by the reads track without re-declaration.
 
   // Large-data-ops — tool dispatch (#85, Phase 4)
   /** Tool exists but didn't declare `bulkDispatch` metadata. */

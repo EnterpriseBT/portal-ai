@@ -1,7 +1,3 @@
-/**
- * Repository for the `roles` table (#598).
- */
-
 import { and, eq, isNull, inArray } from "drizzle-orm";
 
 import { roles } from "../schema/index.js";

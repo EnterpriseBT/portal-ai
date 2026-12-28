@@ -1,9 +1,3 @@
-/**
- * Repository for the `entity_tags` table.
- *
- * Extends the generic {@link Repository} with org-scoped tag lookups.
- */
-
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 
 import { entityTags } from "../schema/index.js";
@@ -78,5 +72,4 @@ export class EntityTagsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const entityTagsRepo = new EntityTagsRepository();

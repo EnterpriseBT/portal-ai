@@ -11,10 +11,6 @@ export const portalMessageRoleEnum = pgEnum("portal_message_role", [
   "assistant",
 ]);
 
-/**
- * Portal messages table.
- * Stores individual messages in a portal chat session.
- */
 export const portalMessages = pgTable("portal_messages", {
   ...baseColumns,
   portalId: text("portal_id")

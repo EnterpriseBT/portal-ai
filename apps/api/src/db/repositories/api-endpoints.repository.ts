@@ -5,9 +5,6 @@
  * instance. The repository exposes the joined read path used by every
  * REST API connector route and the helpers that keep the entity row +
  * config row in lockstep (created together, soft-deleted together).
- *
- * Phase 1: GET / POST only, pagination = 'none'. Phase 3 widens both via
- * the CHECK constraint relaxation and the Zod pagination union.
  */
 
 import { eq, and, inArray, isNull } from "drizzle-orm";

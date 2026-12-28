@@ -1,7 +1,6 @@
 /**
  * Repository for the `user_group` table (#622) — group membership backing the
- * `group` principal. `findGroupIdsByUser` is the `loadSet` gather; the
- * set-the-set membership writers land in #622 slice 5.
+ * `group` principal. `findGroupIdsByUser` is the `loadSet` gather.
  */
 
 import { and, asc, eq, isNull, sql } from "drizzle-orm";

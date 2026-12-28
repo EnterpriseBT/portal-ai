@@ -37,10 +37,8 @@ const logger = createLogger({ module: "entity-group" });
 
 export const entityGroupRouter = Router();
 
-// Mount nested member router
 entityGroupRouter.use("/:entityGroupId/members", entityGroupMemberRouter);
 
-/** Map of sortable field names to their Drizzle columns. */
 // #756: keyed by the schema's `sortBy` enum, so every value the schema
 // accepts has a column and nothing else reaches the lookup.
 const SORTABLE_COLUMNS: Record<EntityGroupListRequestQuery["sortBy"], Column> =

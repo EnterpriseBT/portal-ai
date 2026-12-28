@@ -7,8 +7,8 @@ import { organizations } from "./organizations.table.js";
 /**
  * RBAC roles (#598) — a named policy-attachment principal. Seeded per org as
  * the three immutable system roles (`owner`/`admin`/`member`); `custom` roles
- * are org-defined (#622). For #598 the single role assignment stays on
- * `organization_users.role`; the `user_role` multi-role join is #620.
+ * are org-defined (#622). Assignments live in the `user_role`
+ * join (#620).
  */
 export const roles = pgTable(
   "roles",
