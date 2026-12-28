@@ -19,12 +19,6 @@ export interface FAQEntryAccordionProps {
   registerEntryRef?: (slug: string, el: HTMLElement | null) => void;
 }
 
-/**
- * One FAQ question. Lifted out of `FAQList.component.tsx` when #365 gave it
- * expansion state and a scroll ref — a JSX fragment worth naming gets its own
- * file (CLAUDE.md → Component File Policy), and it was an inline helper the
- * policy already disallowed.
- */
 export const FAQEntryAccordion: React.FC<FAQEntryAccordionProps> = ({
   entry,
   expanded,

@@ -60,7 +60,6 @@ const CreateForm: React.FC<{
   };
 
   const handleSubmit = () => {
-    // Mark all fields as touched
     const allTouched: Record<string, boolean> = {};
     for (const col of columns) allTouched[col.normalizedKey] = true;
     setTouched(allTouched);

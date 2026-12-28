@@ -14,7 +14,6 @@ import { RouterLink } from "./RouterLink.component";
 /** #1081: a tile's body is at most this tall; taller content scrolls. */
 export const PIN_TILE_BODY_MAX_HEIGHT = 320;
 
-/** Whether a tile's content has loaded. */
 export type PinTileStatus = "loading" | "error" | "ready";
 
 export interface PinTileUIProps {

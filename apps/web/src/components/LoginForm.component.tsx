@@ -215,8 +215,8 @@ export const LoginForm = () => {
     setSsoMode(false);
   };
 
-  // Dev/test-only sign-in for the E2E harness (#304). The app's normal login
-  // is Google-only, which a headless test user can't drive; this guarded
+  // Dev/test-only sign-in for the E2E harness (#304). The app's normal logins
+  // are Google and SSO, which a headless test user can't drive; this guarded
   // affordance triggers Auth0 Universal Login (no pinned connection) so a
   // Database-connection test user can authenticate. Guarded twice: only in dev
   // builds (`import.meta.env.DEV` — stripped from production bundles) AND only

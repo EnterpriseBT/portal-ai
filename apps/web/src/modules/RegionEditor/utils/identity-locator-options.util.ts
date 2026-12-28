@@ -5,8 +5,7 @@
  * a live walk of the workbook's cached cells; the IdentityPanel renders
  * the flag as a tag (`unique` / `may have duplicates` / `all blank`).
  *
- * Live compute, not pre-compute (see `RECORD_IDENTITY_REVIEW.spec.md` §9 Q3
- * and the Phase D plan §D.3): the editor already holds the workbook in
+ * Live compute, not pre-compute: the editor already holds the workbook in
  * memory, so a per-render walk is cheaper than persisting a `uniqueness`
  * map on the plan and invalidating it on every cell edit. Memoize the
  * result on `region.bounds + region.id` at the call site if the option
@@ -29,7 +28,7 @@ import type {
  * verdict: at least one row in the range isn't loaded into
  * `sheet.cells` yet, so we can't tell. The commit-time drift gate is
  * the authoritative check in that case — see
- * `assertDriftAllowsCommit` / `LAYOUT_PLAN_DRIFT_IDENTITY_CHANGED`.
+ * `assertDriftSeverityAllowsCommit` / `LAYOUT_PLAN_DRIFT_IDENTITY_CHANGED`.
  */
 export type LocatorUniqueness =
   | "unique"

@@ -227,7 +227,6 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
         )}
       </Box>
 
-      {/* Conditions */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
         {group.conditions.map((item, index) => {
           if ("combinator" in item) {
@@ -261,7 +260,6 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
         })}
       </Box>
 
-      {/* Add buttons */}
       <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
         <Button
           variant="text"
@@ -315,7 +313,6 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
   const operators =
     OPERATORS_BY_COLUMN_TYPE[colType] ?? OPERATORS_BY_COLUMN_TYPE.string;
 
-  // Reset operator and value when field changes
   const handleFieldChange = (field: string) => {
     const newColDef = columnDefinitions.find((c) => c.normalizedKey === field);
     const newType: ColumnDataType = newColDef?.type ?? "string";
@@ -352,7 +349,6 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
       aria-label={`Condition ${position}`}
       sx={{ display: "flex", alignItems: "center", gap: 1 }}
     >
-      {/* Column select */}
       <FormControl size="small" sx={{ minWidth: 130 }}>
         <Select
           value={condition.field}
@@ -368,7 +364,6 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
         </Select>
       </FormControl>
 
-      {/* Operator select */}
       <FormControl size="small" sx={{ minWidth: 120 }}>
         <Select
           value={condition.operator}
@@ -385,7 +380,6 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
         </Select>
       </FormControl>
 
-      {/* Value input */}
       {needsValue && (
         <Box sx={{ flex: 1, minWidth: 100 }}>
           <FilterValueInput
@@ -399,7 +393,6 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
         </Box>
       )}
 
-      {/* Remove */}
       <IconButton
         size="small"
         onClick={onRemove}

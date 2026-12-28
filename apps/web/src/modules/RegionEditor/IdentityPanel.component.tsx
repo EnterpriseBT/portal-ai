@@ -88,8 +88,6 @@ function findOption(
  * through `onIdentityChange`. The container translates the change into
  * a draft patch (`regionDraftsToHints` then propagates it as a
  * user-locked identity to the next interpret pass).
- *
- * See `RECORD_IDENTITY_REVIEW.spec.md` §5.1 / Phase D §D.5 step 2.
  */
 export const IdentityPanelUI: React.FC<IdentityPanelUIProps> = ({
   regionId,

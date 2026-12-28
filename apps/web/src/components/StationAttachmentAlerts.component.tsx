@@ -7,9 +7,7 @@ import type { StationDataSetup } from "@portalai/core/registries";
 import { UpgradeLink } from "./UpgradeLink.component";
 
 export interface StationAttachmentAlertsUIProps {
-  /** How many curated views are attached to the station. */
   viewCount: number;
-  /** How many connector instances are attached to the station. */
   connectorCount: number;
   /**
    * #1055: how the station stands with entity data (`stationDataSetupFor`).

@@ -15,7 +15,6 @@ import { sdk } from "../api/sdk";
 import { useViewerTimeZone } from "../utils/time-zone.util";
 import { RouterLink } from "./RouterLink.component";
 
-/** A job that needs the caller's attention. */
 export interface AttentionJob {
   id: string;
   type: JobType;

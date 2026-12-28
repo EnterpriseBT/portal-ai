@@ -4,7 +4,6 @@ import { Icon, IconName, Tooltip } from "@portalai/core/ui";
 export interface SectionHelpUIProps {
   /** Tooltip body — rendered inside the MUI Tooltip. */
   title: React.ReactNode;
-  /** aria-label for the icon trigger (screen readers). */
   ariaLabel: string;
 }
 

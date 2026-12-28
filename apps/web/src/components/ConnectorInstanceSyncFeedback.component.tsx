@@ -55,7 +55,6 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
    * told to.
    */
   showReconnect?: boolean;
-  /** Click handler for the inline Reconnect button. */
   onReconnect?: () => void;
   /** Reconnect popup in flight. */
   isReconnecting?: boolean;
@@ -76,26 +75,21 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
 }
 
 /**
- * Closeable toast for the post-trigger feedback of the connector-instance
+ * Post-trigger feedback for the connector-instance sync flow.
+ *
  * NOT a toast, deliberately (#293): this is *progress through phases*, a
  * status display that happens to be rendered in a Snackbar, not the outcome of
  * a single action. A recorded exception, not a precedent — see CLAUDE.md →
  * "Toast Pattern (apps/web)".
  *
- * sync flow. Renders three phases inside a single MUI `Snackbar` anchored
- * bottom-right:
+ * Renders three phases inside a single MUI `Snackbar` anchored bottom-right:
  *   - while a job is active: a progress bar with the live percent
  *   - on success: a tally of added/updated/unchanged/removed records
  *   - on failure: the error message, plus an optional Reconnect button
  *
- * The toast opens automatically when there's something to show and closes
+ * It opens automatically when there's something to show and closes
  * via the user clicking the Alert's X (terminal phases only — the live
  * phase has no close affordance because the job is still running).
- *
- * Convention: any UI action that triggers a backend job should surface
- * progress + result + error feedback through a closeable toast like
- * this one rather than as an inline view panel. Keeps the page surface
- * uncluttered while the job runs.
  *
  * Paired with `ConnectorInstanceSyncButtonUI` (the trigger). State is
  * owned upstream via `useConnectorInstanceSync` so trigger + feedback

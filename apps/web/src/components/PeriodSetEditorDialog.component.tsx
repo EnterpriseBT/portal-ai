@@ -90,7 +90,6 @@ const WEEKS_PATTERN_OPTIONS = [
   ...WEEKS_PATTERNS.map((p) => ({ value: p.value, label: p.label })),
   { value: "custom", label: "Custom…" },
 ];
-/** The dates a calendar offers: the years periods are generated for. */
 const MONTH_OPTIONS = MONTH_LABELS.map((label, i) => ({
   value: String(i + 1),
   label,

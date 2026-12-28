@@ -91,7 +91,6 @@ const EditForm: React.FC<{
       if (!dirty[key]) setDirty((prev) => ({ ...prev, [key]: true }));
       if (cleared[key]) setCleared((prev) => ({ ...prev, [key]: false }));
     }
-    // Clear error on change
     if (errors[key]) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -125,7 +124,6 @@ const EditForm: React.FC<{
   };
 
   const handleSubmit = () => {
-    // Mark all fields as touched
     const allTouched: Record<string, boolean> = {};
     for (const col of columns) allTouched[col.normalizedKey] = true;
     setTouched(allTouched);

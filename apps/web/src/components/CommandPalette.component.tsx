@@ -53,7 +53,6 @@ export interface CommandPaletteUIProps {
    * for a `#tag` query).
    */
   groups: PaletteGroup[];
-  /** A search is in flight. */
   loading?: boolean;
   /**
    * #1076: a search that failed. Shown above the rows, which still offer
