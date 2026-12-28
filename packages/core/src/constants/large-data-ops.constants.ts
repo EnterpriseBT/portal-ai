@@ -12,9 +12,6 @@ export const MAX_BULK_RECORDS = 1_000_000;
 /** Default batch size for bulk transforms (per-batch UPSERT count). */
 export const DEFAULT_BULK_BATCH = 1_000;
 
-/** Max concurrent non-terminal bulk jobs per organization. */
-export const MAX_CONCURRENT_BULK_PER_ORG = 2;
-
 /** Max bytes of serialized row payload per `job:batch` SSE event. */
 export const BATCH_ROW_PAYLOAD_LIMIT = 256 * 1024;
 

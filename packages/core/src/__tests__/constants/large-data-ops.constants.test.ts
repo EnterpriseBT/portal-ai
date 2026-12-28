@@ -1,7 +1,6 @@
 import {
   MAX_BULK_RECORDS,
   DEFAULT_BULK_BATCH,
-  MAX_CONCURRENT_BULK_PER_ORG,
   BATCH_ROW_PAYLOAD_LIMIT,
   READ_HANDLE_TTL_MS,
   STATEMENT_TIMEOUT_MS,
@@ -25,7 +24,6 @@ describe("large-data-ops constants", () => {
   it("exports the resource-limit constants with the documented values", () => {
     expect(MAX_BULK_RECORDS).toBe(1_000_000);
     expect(DEFAULT_BULK_BATCH).toBe(1_000);
-    expect(MAX_CONCURRENT_BULK_PER_ORG).toBe(2);
     expect(BATCH_ROW_PAYLOAD_LIMIT).toBe(256 * 1024);
     expect(READ_HANDLE_TTL_MS).toBe(24 * 60 * 60 * 1000);
     expect(STATEMENT_TIMEOUT_MS).toBe(30_000);
