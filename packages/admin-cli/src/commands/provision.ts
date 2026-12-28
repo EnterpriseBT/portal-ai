@@ -20,11 +20,7 @@ import type { EnvironmentDefinition } from "@portalai/cli-env";
 import { audit, beginMutation, type MutateFlags } from "./common.js";
 import { appEmailEnv } from "./email-env.js";
 
-export {
-  npmSpawner,
-  type SpawnResult,
-  type WorkspaceSpawner,
-} from "@portalai/cli-env";
+export { npmSpawner, type WorkspaceSpawner } from "@portalai/cli-env";
 
 function isLogRecord(value: unknown): boolean {
   return (

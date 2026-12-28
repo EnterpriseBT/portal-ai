@@ -40,6 +40,11 @@
         ],
       },
     },
+    // Library-first by design: every command is an importable function, for the
+    // customer CLI that would extend them. So their index is an entry, and what
+    // it exports isn't checked.
+    "packages/admin-cli": {},
+    "packages/devops-cli": {},
     "packages/e2e": {
       // Playwright's setup project loads these by pattern.
       "entry": ["src/setup/*.ts"],
