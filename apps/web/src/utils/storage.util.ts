@@ -15,9 +15,6 @@ export interface UseStorageResult<T> {
   removeValue: () => void;
 }
 
-/**
- * Get the storage object based on storage type
- */
 const getStorage = (type: StorageType): Storage | null => {
   if (typeof window === "undefined") return null;
   return type === "local" ? window.localStorage : window.sessionStorage;
@@ -46,7 +43,6 @@ export const useStorage = <T>({
 
       const parsed = JSON.parse(stored);
 
-      // If validator is provided, use it to validate the stored value
       if (validator && !validator(parsed)) {
         console.warn(
           `Invalid stored value for key "${key}", using default value`
@@ -62,7 +58,6 @@ export const useStorage = <T>({
   });
 
   useEffect(() => {
-    // Skip saving if we're in the process of removing
     if (isRemoving.current) {
       isRemoving.current = false;
       return;

@@ -166,9 +166,6 @@ const EMPTY_FILE_UPLOAD_STAGE: FileUploadStageState = {
  * with the upload-specific pre-stage (file list, progress, parseFile).
  * Once parse succeeds the wrapper hands control to the shared core via
  * `core.setWorkbook(...)`.
- *
- * The external API is unchanged from the pre-refactor shape so
- * `FileUploadConnectorWorkflow.component.tsx` consumers don't move.
  */
 export function useFileUploadWorkflow(
   callbacks: FileUploadWorkflowCallbacks

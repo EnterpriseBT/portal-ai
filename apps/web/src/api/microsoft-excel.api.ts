@@ -8,7 +8,7 @@
  *     workbook server-side.
  *   - `sheetSlice` — imperative GET for cell rectangles on big sheets;
  *     plugged into RegionEditor's `loadSlice` callback at the workflow
- *     level (per `feedback_sdk_helpers_for_api`, never via `fetch`).
+ *     level (never via `fetch`).
  */
 
 import type {

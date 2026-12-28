@@ -1,9 +1,9 @@
 /**
  * Step 1 — Basics. Name + base URL + auth mode + per-mode credentials.
  *
- * Phase 2 lights up all four auth modes (none / apiKey / bearer /
- * basic). When the user picks a non-`none` mode, a small per-mode
- * credentials sub-form renders below the dropdown. Credentials live in
+ * Four auth modes: none / apiKey / bearer / basic. When the user picks a
+ * non-`none` mode, a small per-mode credentials sub-form renders below
+ * the dropdown. Credentials live in
  * the workflow container's state until commit; the API encrypts the
  * payload on `POST /api/connector-instances`.
  *

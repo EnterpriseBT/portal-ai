@@ -495,8 +495,7 @@ export const FileUploadConnectorWorkflow: React.FC<
       );
 
       // 4) Enqueue parse — returns 202 with `{ uploadSessionId, jobId }`.
-      //    The actual parse runs out-of-band on the async-jobs queue
-      //    (see docs/LARGE_FILE_PARSE_STREAMING.plan.md §Phase 3).
+      //    The actual parse runs out-of-band on the async-jobs queue.
       const parseEnqueue = await parseMutate({
         uploadIds: presignPayload.uploads.map((u) => u.uploadId),
       });

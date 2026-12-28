@@ -134,10 +134,8 @@ export interface EntityDetailViewUIProps {
   isTypeActive?: boolean;
   /** Called when user confirms entity deletion. */
   onDelete?: () => void;
-  /** Whether the delete mutation is in progress. */
   isDeleting?: boolean;
   deleteServerError?: ServerError | null;
-  /** Impact data for deletion. */
   deleteImpact?: ConnectorEntityImpactResponsePayload | null;
   isLoadingDeleteImpact?: boolean;
   deleteDialogOpen?: boolean;
@@ -381,7 +379,6 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
           onNavigate={(href) => navigate({ to: href })}
         />
 
-        {/* Bidirectional consistency warnings */}
         {bidirectionalFieldMappings &&
           bidirectionalFieldMappings.length > 0 && (
             <Stack spacing={1}>
@@ -404,7 +401,6 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
           />
         )}
 
-        {/* Data table */}
         <PageSection
           title="Records"
           icon={<Icon name={IconName.DataObject} />}

@@ -38,7 +38,6 @@ export function useAppVersion(
   const [latestRelease, setLatestRelease] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
-  // Capture the version at mount time
   useEffect(() => {
     fetchVersion().then((stamp) => {
       if (stamp) setInitialVersion(stamp.version);

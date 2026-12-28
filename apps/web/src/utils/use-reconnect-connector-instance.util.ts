@@ -13,7 +13,6 @@ export interface ConnectorInstanceReconnectState {
   errorMessage: string | null;
   /** Click handler — opens the OAuth popup. */
   onReconnect: () => void;
-  /** Dismisses the error alert. */
   onDismissError: () => void;
 }
 

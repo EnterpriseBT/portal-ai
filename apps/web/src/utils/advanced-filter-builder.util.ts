@@ -152,7 +152,6 @@ export function createEmptyGroup(): FilterGroup {
 
 // ── Summarization ───────────────────────────────────────────────────
 
-/** Human-readable operator labels. */
 const OPERATOR_LABELS: Record<string, string> = {
   eq: "is",
   neq: "is not",

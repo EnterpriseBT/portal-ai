@@ -4,9 +4,9 @@
  * Shared by every connector whose import flow ends in a `Workbook` →
  * `RegionEditor` → `LayoutPlan` pipeline:
  *
- *   - `useFileUploadWorkflow`    (FileUpload, .csv/.xlsx)
- *   - `useGoogleSheetsWorkflow`  (GoogleSheets)
- *   - `useExcelCloudWorkflow`    (Microsoft Excel cloud — next)
+ *   - `useFileUploadWorkflow`      (FileUpload, .csv/.xlsx)
+ *   - `useGoogleSheetsWorkflow`    (GoogleSheets)
+ *   - `useMicrosoftExcelWorkflow`  (Microsoft Excel cloud)
  *
  * The shared core owns the post-workbook lifecycle:
  *

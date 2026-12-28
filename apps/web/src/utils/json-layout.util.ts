@@ -3,7 +3,7 @@
  * between tokens changes: every string, number and key stays exactly as
  * written. A `JSON.parse` / `JSON.stringify` round trip would round large
  * integers (12345678901234567890 → 12345678901234567000), rewrite `1.0` as
- * `1` and `"é"` as `"é"`, and drop duplicate keys, which a Format must
+ * `1` and `"\u00e9"` as `"é"`, and drop duplicate keys, which a Format must
  * never do.
  *
  * It validates as it goes, so an error carries its own line and column in

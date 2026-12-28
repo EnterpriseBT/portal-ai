@@ -2,11 +2,9 @@
  * JSONata transform editor — the textarea + a one-line help caption.
  *
  * Live preview (raw response on the left, transformed records on the
- * right, plus inline parse / runtime / empty-result warnings) is now
+ * right, plus inline parse / runtime / empty-result warnings) is
  * owned by `PreviewPaneUI` rendered just below this component in the
- * Add-endpoint form. Earlier versions duplicated those panes here;
- * they were removed once the Preview button + pane covered the same
- * UX with richer feedback.
+ * Add-endpoint form.
  *
  * Pure UI by Component File Policy: receives `value` + `onChange` and
  * an optional `serverError` for surfacing prior server-side

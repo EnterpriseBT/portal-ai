@@ -1,7 +1,6 @@
 /**
  * Step 2 — Endpoints. Renders the current list + an "Add endpoint"
- * button that opens `ApiEndpointForm` in a modal. Phase 4 will
- * decorate each row with a probe-driven column-preview chip.
+ * button that opens `ApiEndpointForm` in a modal.
  *
  * There is no Test button here (#780): the workflow only creates the
  * connector at Commit, so a saved endpoint never exists in this step.

@@ -138,7 +138,7 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
     id: string;
     name: string;
   } | null>(null);
-  // #690: through the SDK, bound to the current target (was a raw fetch).
+  // #690: through the SDK, bound to the current target.
   const {
     mutate: deletePortal,
     isPending: deletePortalPending,
@@ -366,7 +366,6 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
                       />
                     </PageHeader>
 
-                    {/* Portals Section */}
                     <PageSection
                       title="Portals"
                       icon={<Icon name={IconName.Portal} />}

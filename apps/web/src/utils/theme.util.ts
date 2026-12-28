@@ -6,9 +6,6 @@ import { ThemeName, THEME_MAP, useTheme } from "@portalai/core/ui";
 
 import { useStorage } from "./storage.util";
 
-/**
- * Type guard to validate if a value is a valid ThemeName
- */
 const isValidThemeName = (value: unknown): value is ThemeName => {
   return typeof value === "string" && value in THEME_MAP;
 };
@@ -26,7 +23,6 @@ export interface UsePersistedThemeResult {
  * @returns The current theme and a setter function from ThemeProvider
  */
 export const usePersistedTheme = (): UsePersistedThemeResult => {
-  // Get theme from ThemeProvider
   const { themeName, setThemeName, theme } = useTheme();
 
   const { setValue: setPersistedTheme } = useStorage<ThemeName>({
@@ -36,7 +32,6 @@ export const usePersistedTheme = (): UsePersistedThemeResult => {
     validator: isValidThemeName,
   });
 
-  // Sync provider theme to localStorage
   useEffect(() => {
     setPersistedTheme(themeName);
   }, [themeName, setPersistedTheme]);

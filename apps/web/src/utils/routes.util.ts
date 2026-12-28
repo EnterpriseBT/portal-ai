@@ -35,8 +35,7 @@ export enum ApplicationRoute {
 // General tab is not an upgrade path — so the tab becomes addressable
 // via `?tab=`.
 //
-// `Activity` (#596) is the owner-only audit-log view; it is rendered last
-// and only when the caller is the org owner, but it keeps a stable index
+// A permission-gated tab (Members, Activity, Access) keeps a stable index
 // here so a deep link resolves the same whether or not the tab is shown.
 
 export enum SettingsTab {

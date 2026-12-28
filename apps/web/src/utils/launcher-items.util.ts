@@ -7,8 +7,7 @@ import { TAG_TARGET_NOUNS } from "./tag-usage.util";
 /**
  * Display types for the launcher's components (#1122): what the palette,
  * the Launch Portal menu and the sidebar Favorites group render. They aren't
- * data contracts; the wiring tickets (#1075, #1076, #1077) map their data
- * onto them.
+ * data contracts; the containers map their data onto them.
  */
 
 /** The object types the launcher lists: every searchable type (#1076). */

@@ -1,7 +1,6 @@
 /**
  * Step-2 sub-form for adding or editing a single endpoint. Lives in a
- * modal opened from `EndpointsStep`. Phase 1 surfaces path / method /
- * recordsPath / idField; phase 3 widens it with pagination + body.
+ * modal opened from `EndpointsStep`.
  */
 
 import React, { useState, useEffect } from "react";
@@ -51,9 +50,8 @@ export interface EndpointDraft {
   path: string;
   method: "GET" | "POST" | "GRAPHQL";
   recordsPath: string;
-  /** JSONata transform expression (slice 8 wires the editor; slice 7
-   *  already invalidates the probe hash on changes). Mutually exclusive
-   *  with `recordsPath` — see ApiEndpointConfigSchema's refinement. */
+  /** JSONata transform expression. Mutually exclusive with `recordsPath`
+   *  — see ApiEndpointConfigSchema's refinement. */
   transform?: string;
   idField: string;
   bodyTemplate: string;
@@ -115,8 +113,8 @@ export interface ApiEndpointFormUIProps {
   extractionMode: ExtractionMode;
   /** Switching modes clears the inactive field on the container side. */
   onExtractionModeChange: (next: ExtractionMode) => void;
-  /** Last raw HTTP probe response for the live transform preview
-   *  (slice 8). Optional — when null the preview shows a hint. */
+  /** Passed to `TransformEditorUI`, which ignores it: the live preview is
+   *  `PreviewPaneUI`'s, from `previewResponse`. */
   lastProbeResponse?: unknown | null;
   /** Last server-side transform-failed details so the editor can
    *  surface "your last expression errored at the server" inline. */
@@ -132,7 +130,6 @@ export interface ApiEndpointFormUIProps {
    *  credentials without prop-drilling them through the form. */
   onPreview: () => void;
 
-  /** Current value of the AI-suggest prompt-hint textarea. */
   promptHint: string;
   onPromptHintChange: (value: string) => void;
   /** Fires the suggest-transform SDK call. Container-owned for the
@@ -141,8 +138,8 @@ export interface ApiEndpointFormUIProps {
   isSuggesting: boolean;
   /** ServerError from the suggest mutation; renders a FormAlert when set. */
   suggestServerError: ServerError | null;
-  /** Validation warning from the route — populated when both Haiku
-   *  attempts produced an expression that failed the strict
+  /** Validation warning from the route — populated when both of the
+   *  model's attempts produced an expression that failed the strict
    *  array-of-objects check. Surfaced via `TransformEditorUI`'s
    *  existing serverError-style Alert. */
   suggestionWarning: { kind: "validation-failed"; message: string } | null;

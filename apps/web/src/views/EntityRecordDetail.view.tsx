@@ -89,7 +89,6 @@ const RelatedRecordsGroupPanel: React.FC<RelatedRecordsGroupPanelProps> = ({
     { enabled: !!linkValue }
   );
 
-  // Filter out the current record from the resolved results
   const filteredResults = (resolveResult.data?.results ?? [])
     .map((result) => ({
       ...result,
@@ -359,7 +358,6 @@ export const EntityRecordDetailViewUI: React.FC<
         )}
 
         <PageGrid columns={{ xs: 1, md: 2 }}>
-          {/* Metadata */}
           <PageGridItem>
             <PageSection title="Metadata" variant="outlined">
               <EntityRecordMetadata record={record} zone={zone} />
@@ -395,7 +393,6 @@ export const EntityRecordDetailViewUI: React.FC<
             </PageSection>
           </PageGridItem>
 
-          {/* Fields */}
           <PageGridItem span={{ xs: 1, md: 2 }}>
             <PageSection title="Fields" variant="outlined">
               <MetadataList
@@ -425,7 +422,6 @@ export const EntityRecordDetailViewUI: React.FC<
             </PageSection>
           </PageGridItem>
 
-          {/* Related Records */}
           <PageGridItem span={{ xs: 1, md: 2 }}>
             <RelatedRecordsSection
               groups={groups}

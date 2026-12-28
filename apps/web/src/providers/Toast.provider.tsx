@@ -133,7 +133,6 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children }) => {
     }
   }, [visible, dismiss, held]);
 
-  // Clear every timer on unmount.
   useEffect(() => {
     const live = timers.current;
     return () => {

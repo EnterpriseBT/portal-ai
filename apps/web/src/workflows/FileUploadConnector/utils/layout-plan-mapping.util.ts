@@ -667,7 +667,7 @@ function boundsToBackend(
  * `LayoutPlan.regions[*].columnBindings[*].sourceLocator`.
  *
  * Throws on malformed input rather than guessing — `draftsToRegions`
- * surfaces any failure to the caller (the Save Draft toast) instead of
+ * surfaces any failure to the caller (Edit layout's toast) instead of
  * silently shipping a wrong locator to PATCH.
  */
 function deserializeLocator(serialized: string): BackendLocator {
@@ -706,7 +706,7 @@ function bindingDraftToBinding(
   const prior = priorByLocator.get(draft.sourceLocator);
   // `confidence` and `rationale` are LLM-emitted metadata on the prior
   // region — they're informational, not user-edited. Carry them across
-  // a Save Draft so the next interpret pass and the review-step copy
+  // a save so the next interpret pass and the review-step copy
   // stay coherent. For freshly-drawn bindings with no prior, fall back
   // to defaults that won't make the LayoutPlanSchema choke.
   const out: BackendBinding = {
@@ -814,14 +814,14 @@ function resolveIdentityStrategy(
  *
  * Fields the editor doesn't surface (drift knobs, header strategies,
  * region-level confidence breakdown, warnings) are carried over from
- * the matching region in `originalPlan` (by `id`) so a Save Draft only
+ * the matching region in `originalPlan` (by `id`) so a save only
  * changes the bits the user actually touched. Newly-drawn regions
  * with no prior fall back to minimal defaults; if those don't satisfy
  * the backend's `LayoutPlanSchema`, the route's 400 surfaces to the
  * caller through the normal error path.
  *
  * Throws on a draft without a `targetEntityDefinitionId` (the editor
- * lets the user defer the entity assignment while drawing; Save Draft
+ * lets the user defer the entity assignment while drawing; saving
  * refuses to ship an unbound region — PATCH would reject it anyway).
  */
 export function draftsToRegions(

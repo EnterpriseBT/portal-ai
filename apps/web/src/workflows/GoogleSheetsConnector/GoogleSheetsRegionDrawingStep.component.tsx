@@ -12,11 +12,7 @@ import type { ServerError } from "../../utils/api.util";
  * Google Sheets pipeline. Identical shape to FileUploadRegionDrawingStep
  * — the only difference is the `loadSlice` callback the workflow
  * container provides, which closes over `connectorInstanceId` instead
- * of `uploadSessionId`. RegionEditor itself is workbook-shape-agnostic
- * (Phase A audit confirmed; see Phase C plan §What already exists).
- *
- * If a third workflow surfaces the same shell, promote to a shared
- * `<RegionDrawingStepWithErrorUI>` in the module.
+ * of `uploadSessionId`. RegionEditor itself is workbook-shape-agnostic.
  */
 export interface GoogleSheetsRegionDrawingStepUIProps extends RegionDrawingStepUIProps {
   serverError: ServerError | null;

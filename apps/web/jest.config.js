@@ -7,15 +7,12 @@ export default {
   // absorbs the contention without masking a genuine hang.
   testTimeout: 15_000,
 
-  // Set test environment to jsdom for React
   testEnvironment: "jest-environment-jsdom",
 
-  // Specify root directory
   rootDir: ".",
 
   modulePaths: ["<rootDir>/src"],
 
-  // File extensions Jest should look for
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json"],
 
   transform: {
@@ -30,7 +27,6 @@ export default {
 
   extensionsToTreatAsEsm: [".ts", ".tsx"],
 
-  // Module name mapper for path aliases and static assets
   moduleNameMapper: {
     // The chart sandbox document's URL (#1285), emitted by vite.config.ts's
     // chartSandbox() plugin.
@@ -67,13 +63,10 @@ export default {
     "^remark-gfm$": "<rootDir>/src/__tests__/__mocks__/emptyMock.js",
   },
 
-  // Setup files to run after Jest is initialized
   setupFilesAfterEnv: ["<rootDir>/src/__tests__/setup.ts"],
 
-  // Test match patterns
   testMatch: ["**/__tests__/**/*.test.ts?(x)", "**/?(*.)+(spec|test).ts?(x)"],
 
-  // Coverage configuration
   collectCoverageFrom: [
     "src/**/*.{ts,tsx}",
     "!src/**/*.d.ts",
@@ -98,9 +91,7 @@ export default {
   // changes anything when `--shard` is passed (WEB_UNIT_SHARD, see test:unit).
   testSequencer: "<rootDir>/jest.unit.sequencer.mjs",
 
-  // Clear mocks between tests
   clearMocks: true,
 
-  // Verbose output
   verbose: true,
 };

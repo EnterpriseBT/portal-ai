@@ -26,9 +26,7 @@ const PROMPT_PLACEHOLDER =
   'Describe what records you want (optional) — e.g. "one row per order line item"';
 
 export interface TransformSuggesterUIProps {
-  /** Current value of the prompt-hint textarea. */
   promptHint: string;
-  /** Fires when the user types in the textarea. */
   onPromptHintChange: (value: string) => void;
   /** Fires when the user clicks Suggest. The container owns the SDK call. */
   onSuggest: () => void;
