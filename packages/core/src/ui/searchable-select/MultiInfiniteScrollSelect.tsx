@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import MuiAutocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 
@@ -9,6 +9,7 @@ import type {
   FetchPageResult,
 } from "./types.js";
 import { selectOptionKey } from "./option-key.js";
+import { useInfiniteOptions } from "./useInfiniteOptions.js";
 import {
   InfiniteListboxComponent,
   SentinelRefContext,
@@ -42,108 +43,26 @@ export const MultiInfiniteScrollSelect: React.FC<
   fullWidth,
   inputRef,
 }) => {
-  const [options, setOptions] = useState<SelectOption[]>([]);
   const [selectedOptions, setSelectedOptions] = useState<SelectOption[]>([]);
-  const [inputValue, setInputValue] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-
-  const searchRef = useRef("");
-  const pageRef = useRef(0);
-  const hasMoreRef = useRef(true);
-  const loadingRef = useRef(false);
-  const observerRef = useRef<IntersectionObserver | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollTopRef = useRef(0);
-  const initialFetchDone = useRef(false);
+  const {
+    options,
+    loading,
+    open,
+    setOpen,
+    inputValue,
+    setInputValue,
+    scrollTopRef,
+    setSentinelRef,
+  } = useInfiniteOptions({ fetchPage, pageSize, debounceMs });
 
   // Keep selected options in sync with external value prop
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- deriving this in render would bring back a removed value's chip when it's re-added
     setSelectedOptions((prev) => {
       if (value.length === 0) return [];
       return prev.filter((o) => value.includes(String(o.value)));
     });
   }, [value]);
-
-  const doFetch = useCallback(
-    async (search: string, pg: number, reset: boolean) => {
-      if (loadingRef.current) return;
-      loadingRef.current = true;
-      setLoading(true);
-      try {
-        const result = await fetchPage({ search, page: pg, pageSize });
-        hasMoreRef.current = result.hasMore;
-        setOptions((prev) =>
-          reset ? result.options : [...prev, ...result.options]
-        );
-        pageRef.current = pg;
-      } finally {
-        loadingRef.current = false;
-        setLoading(false);
-      }
-    },
-    [fetchPage, pageSize]
-  );
-
-  useEffect(() => {
-    if (open && !initialFetchDone.current) {
-      initialFetchDone.current = true;
-      doFetch("", 0, true);
-    }
-  }, [open, doFetch]);
-
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-
-    debounceRef.current = setTimeout(() => {
-      if (searchRef.current === inputValue) return;
-      searchRef.current = inputValue;
-      setOptions([]);
-      pageRef.current = 0;
-      hasMoreRef.current = true;
-      scrollTopRef.current = 0;
-      initialFetchDone.current = true;
-      doFetch(inputValue, 0, true);
-    }, debounceMs);
-
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [inputValue, debounceMs, doFetch]);
-
-  const setSentinelRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-        observerRef.current = null;
-      }
-      if (!el) return;
-
-      observerRef.current = new IntersectionObserver(
-        (entries) => {
-          const entry = entries[0];
-          if (
-            entry?.isIntersecting &&
-            hasMoreRef.current &&
-            !loadingRef.current
-          ) {
-            const nextPage = pageRef.current + 1;
-            doFetch(searchRef.current, nextPage, false);
-          }
-        },
-        { threshold: 0.1 }
-      );
-      observerRef.current.observe(el);
-    },
-    [doFetch]
-  );
-
-  useEffect(() => {
-    return () => {
-      if (observerRef.current) observerRef.current.disconnect();
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, []);
 
   // Merge fetched options with selected options so chips always resolve
   const mergedOptions = [
