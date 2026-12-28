@@ -50,9 +50,9 @@ The check, the comment-only check, the skill's two modes, the one-time cleanup, 
 | `apps/site` | `scripts/*.mjs` |
 | `packages/core` | `src/__tests__/environments/*.cjs` |
 | `packages/e2e` | `src/setup/*.ts` |
-| `packages/demo-toolpack` | its Lambda handler |
 
-- Each value in `ignoreDependencies` or `ignoreFiles` has a `//` comment on its line saying why. `big.js` in `apps/api` is the first: the API image has no copy of core's nested `node_modules`.
+- `packages/demo-toolpack` needs no entry: its Lambda handler is exported from `src/index.ts` and carries a `@keep`.
+- Each value under an `ignore…` key has a `//` comment on its line saying why. `big.js` in `apps/api` is the first: the API image has no copy of core's nested `node_modules`.
 
 A prototype of this config cut reported unused files from 13 to 5, with no known false alarm among the 5. It reports 15 dependencies and 295 exports and types.
 
@@ -81,7 +81,7 @@ export function findViolations({ config, baseline, baseBaseline, sources }) {}
 | 2 | The baseline holds a finding the merge base's doesn't. Matched on finding type and symbol (a file by its basename), counting repeats, so a rename only needs its entry moved. Skipped when the merge base has no baseline |
 | 3 | A `@keep` tag has no reason |
 | 4 | `@public`, `@beta`, `@internal` or `@alias` is used. Knip treats these as exemptions, and they carry no reason |
-| 5 | An `ignoreDependencies` or `ignoreFiles` value has no comment on its line |
+| 5 | A value under any `ignore…` key has no comment on its line |
 
 It then runs Knip once and passes its output through:
 
@@ -113,7 +113,7 @@ An added or deleted file, or any other file type, fails with "review by hand". I
 | Script | Runs |
 |---|---|
 | `lint:unused` | `node scripts/check-unused.mjs` |
-| `unused:test-only` | `knip --production --include exports,types --no-exit-code`. Advisory: it over-reports |
+| `unused:test-only` | `knip --production --exclude files,dependencies --no-exit-code`. Advisory: it over-reports |
 | `check:comments-only` | `node scripts/check-comments-only.mjs` |
 
 `knip` joins the root `devDependencies`.
@@ -222,7 +222,7 @@ The two scripts test themselves with embedded fixtures, as the other check scrip
 
 ## Files touched
 
-**New:** `knip.jsonc`, `.knip-suppressions.json`, `scripts/check-unused.mjs`, `scripts/check-comments-only.mjs`, `.claude/skills/maid/SKILL.md`, `release-notes/unreleased/1451-maid-skill.md` (`kind: none`).
+**New:** `knip.jsonc`, `.knip-suppressions.json`, `scripts/check-unused.mjs`, `scripts/check-comments-only.mjs`, `scripts/source-comments.lib.mjs` (comment parsing both scripts share), `.claude/skills/maid/SKILL.md`, `release-notes/unreleased/1451-maid-skill.md` (`kind: none`).
 
 **Edited:** root `package.json` and `package-lock.json`, `.gitignore`, `.github/workflows/static-checks.yml`, `CLAUDE.md`, `docs/CI.md`, `docs/ISSUE_PR_WORKFLOW.md`, the `plan` and `release` skills, and the source, `package.json` and doc files the cleanup touches.
 

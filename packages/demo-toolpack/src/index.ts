@@ -6,6 +6,7 @@
  * the same definitions the endpoint serves.
  */
 
+/** @keep the Lambda handler, named in infra/cloudformation/demo-toolpack.yml */
 export { handler } from "./handler.js";
 export type { FunctionUrlEvent, FunctionUrlResult } from "./handler.js";
 export { signingSecrets } from "./handler.js";

@@ -1,0 +1,44 @@
+// Unused-code detection (#1451): what `npm run lint:unused` reports and what it
+// must not. `scripts/check-unused.mjs` runs Knip over this file and adds the
+// rules Knip lacks; see docs/CI.md → "Unused code".
+//
+// `entry` is for code reached by something Knip can't follow (a string, a glob,
+// a doc, a hook). Every value under an `ignore…` key says why on its own line.
+// A trailing `!` also counts the entry as shipped code in `unused:test-only`.
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  "ignoreExportsUsedInFile": true,
+  "include": ["files", "dependencies", "exports", "types"],
+  "tags": ["-keep"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs", ".claude/hooks/*.mjs"],
+    },
+    "apps/api": {
+      // Scripts are spawned by tests, named by string from the CLIs, ECS and
+      // Helm, or run by hand from a doc. Drizzle loads the schema by glob.
+      "entry": ["src/scripts/*.ts!", "src/db/schema/*.table.ts!"],
+      "ignoreDependencies": [
+        "big.js", // core imports it, and the API image has no copy of core's nested node_modules
+      ],
+    },
+    "apps/site": {
+      "entry": ["scripts/*.mjs"],
+    },
+    // Nothing publishes the packages below, so an export nobody in the repo
+    // imports is unused (`includeEntryExports`).
+    "packages/*": {
+      "includeEntryExports": true,
+    },
+    "packages/core": {
+      // Named by a @jest-environment docblock.
+      "entry": ["src/__tests__/environments/*.cjs"],
+      "includeEntryExports": true,
+    },
+    "packages/e2e": {
+      // Playwright's setup project loads these by pattern.
+      "entry": ["src/setup/*.ts"],
+      "includeEntryExports": true,
+    },
+  },
+}

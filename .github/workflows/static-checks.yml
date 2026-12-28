@@ -57,8 +57,12 @@ jobs:
     runs-on: ubuntu-26.04
 
     steps:
+      # Full history: lint:unused compares its baseline with the merge base's
+      # (#1451).
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup
         uses: ./.github/actions/setup
@@ -77,6 +81,12 @@ jobs:
       # step, not a job: rule 8 of lint:ci-cache caps concurrent jobs.
       - name: Web bundle budget
         run: npm run lint:web-bundle
+
+      # Unused exports, files and dependencies (#1451): fails on a new one, by
+      # name. After Build, since packages' `exports` point at dist. A step, not
+      # a job, for the same reason as the budget above.
+      - name: Unused code
+        run: npm run lint:unused
 
       # Web's build regenerates the route tree and fails on a route file the
       # generator rejects (#899). This catches the other half: a tree, or a

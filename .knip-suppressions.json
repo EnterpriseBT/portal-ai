@@ -1,0 +1,1196 @@
+{
+  "version": 1,
+  "suppressions": {
+    "apps/api/package.json": {
+      "dependencies": {
+        "arquero": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "devDependencies": {
+        "@types/chardet": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/__tests__/helpers/ai-mock-model.util.ts": {
+      "exports": {
+        "promptsOf": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/adapters/index.ts": {
+      "files": {
+        "apps/api/src/adapters/index.ts": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/adapters/rest-api/pagination/index.ts": {
+      "exports": {
+        "MAX_PAGES": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "cursorIterator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "linkBodyIterator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "linkHeaderIterator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "noneIterator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "pageOffsetIterator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "parseLinkHeader": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "relayIterator": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "FetchedPage": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "PageBudgetOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "PageContext": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/services/analytics.service.ts": {
+      "types": {
+        "DescribeColumnResult": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/services/mailer.service.ts": {
+      "types": {
+        "EmailKind": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/services/workbook-adapters/xlsx.adapter.ts": {
+      "types": {
+        "CellValue": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/utils/request-context.util.ts": {
+      "exports": {
+        "getDbCancelReason": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/api/src/utils/workbook-preview.util.ts": {
+      "exports": {
+        "findSheetById": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "inflateSheetPreview": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "sliceWorkbookRectangle": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/site/package.json": {
+      "dependencies": {
+        "@mui/icons-material": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "cookie": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "zod": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "devDependencies": {
+        "eslint-plugin-jsx-a11y": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "prettier-plugin-astro": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/site/src/lib/use-cases.ts": {
+      "exports": {
+        "useCaseBySlug": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/package.json": {
+      "devDependencies": {
+        "@storybook/blocks": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/api/api-connector.api.ts": {
+      "types": {
+        "ApiAuthConfig": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/components/BulkJobProgressBlock.component.tsx": {
+      "types": {
+        "BulkJobProgressState": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/components/ConnectorInstance.component.tsx": {
+      "exports": {
+        "ConnectorInstanceDataList": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/components/HealthCheck.component.tsx": {
+      "exports": {
+        "default": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/components/Job.component.tsx": {
+      "types": {
+        "JobDetailContentProps": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/AccessAuthoring/index.ts": {
+      "exports": {
+        "AccessAuthoringUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "StatementEditorUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "rowsToStatements": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "statementsToRows": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "AccessAuthoringUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "StatementEditorUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "StatementRow": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/D3Widget/index.ts": {
+      "files": {
+        "apps/web/src/modules/D3Widget/index.ts": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/D3Widget/utils/bridge.util.ts": {
+      "types": {
+        "SandboxOutMessage": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/MapWidget/index.ts": {
+      "files": {
+        "apps/web/src/modules/MapWidget/index.ts": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/RegionEditor/ToggleRow.component.tsx": {
+      "files": {
+        "apps/web/src/modules/RegionEditor/ToggleRow.component.tsx": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/RegionEditor/index.ts": {
+      "exports": {
+        "DECORATION_LABEL": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DriftBannerUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ENTITY_SLOT_COUNT": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EntityLegendUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "IdentityPanelUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionConfigurationPanelUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SheetCanvasUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "activeDecorationKinds": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "colIndexToLetter": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "computeRegionDecorations": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "confidenceBand": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "coordInBounds": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "entitySlot": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "formatCell": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "hasAnyBindingErrors": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "letterToColIndex": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "normalizeBounds": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "validateBindingDraft": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "validateRegion": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "validateRegionBindings": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "AxisMember": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BindingErrors": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BindingValidationContext": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "CellCoord": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "CellValueField": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ConfidenceBand": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DecorationKind": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DriftBannerUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DriftReportPreview": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EntityLegendEntry": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EntityLegendUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "HeaderStrategyKind": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "IdentityChange": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "IdentityPanelUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "IdentityStrategyKind": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RecordsAxisName": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionBindingErrors": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionConfigurationPanelUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionDecoration": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionDriftState": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionEditorStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionEditorUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionErrors": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RegionWarning": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "Segment": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SheetCanvasUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SkipRule": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "Terminator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "WarningCode": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "WarningSeverity": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/RegionEditor/utils/adjust-segments-for-bounds.util.ts": {
+      "exports": {
+        "mergeRegionUpdate": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/RegionEditor/utils/region-editor-validation.util.ts": {
+      "exports": {
+        "hasAnyBindingErrors": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/RegionEditor/utils/region-editor.types.ts": {
+      "types": {
+        "ConfidenceBand": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RecordsAxisName": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/modules/TableWidget/index.ts": {
+      "exports": {
+        "TableWidget": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TableWidgetGate": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TableWidgetPlaceholderUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TableWidgetUI": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "TableWidgetGateProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TableWidgetPlaceholderUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TableWidgetProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TableWidgetUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/routes/__root.tsx": {
+      "types": {
+        "RouterContext": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/utils/key-value-rows.util.ts": {
+      "exports": {
+        "recordToKeyValueRows": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/FileUploadConnector/index.ts": {
+      "exports": {
+        "FILE_UPLOAD_WORKFLOW_STEPS": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "FileUploadConnectorWorkflowUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "useFileUploadWorkflow": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "FileUploadConnectorWorkflowUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "FileUploadWorkflowCallbacks": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "UseFileUploadWorkflowReturn": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/FileUploadConnector/utils/file-upload-workflow.util.ts": {
+      "exports": {
+        "mintRegionId": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "UploadPhase": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/GoogleSheetsConnector/index.ts": {
+      "exports": {
+        "GOOGLE_SHEETS_WORKFLOW_STEPS": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "GoogleSheetsRegionDrawingStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "GoogleSheetsReviewStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SelectSheetStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "selectSheetResponseToWorkbook": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "useGoogleSheetsWorkflow": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "GoogleSheetsRegionDrawingStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "GoogleSheetsReviewStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SelectSheetStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/MicrosoftExcelConnector/index.ts": {
+      "exports": {
+        "MICROSOFT_EXCEL_WORKFLOW_STEPS": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "MicrosoftExcelRegionDrawingStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "MicrosoftExcelReviewStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SelectWorkbookStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "selectWorkbookResponseToWorkbook": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "useMicrosoftExcelWorkflow": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "MicrosoftExcelRegionDrawingStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "MicrosoftExcelReviewStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SelectWorkbookStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/RestApiConnector/index.ts": {
+      "exports": {
+        "ApiEndpointForm": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ApiEndpointFormUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ApiKeyCredentialsFormUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BasicCredentialsFormUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BasicsStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BasicsStepUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BearerCredentialsFormUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BodyTemplateFieldUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DegradationBannerUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EMPTY_DRAFT": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointColumnReviewUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointsStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointsStepUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "InferredColumnsTableUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "LOW_CONFIDENCE_THRESHOLD": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "PaginationFieldsUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ProbeReviewStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ProbeReviewStepUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RestApiConnectorWorkflowUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ReviewStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ReviewStepUI": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SuggestionChipUI": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "ApiEndpointFormUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ApiKeyCredentialsFormUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ApiKeyPlacement": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BasicCredentialsFormUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BasicsStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BearerCredentialsFormUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "BodyTemplateFieldUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DegradationBannerUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointColumnReviewUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointDraft": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointReviewState": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EndpointsStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "InferredColumnsTableUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "PaginationFieldsUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ProbeReviewStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "RestApiConnectorWorkflowUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ReviewStepUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SuggestionChipUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/RestApiConnector/utils/rest-api-validation.util.ts": {
+      "exports": {
+        "GRAPHQL_VARIABLE_PLACEHOLDER": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "apps/web/src/workflows/SandboxConnector/index.ts": {
+      "exports": {
+        "SandboxConnectorWorkflowUI": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "SandboxConnectorWorkflowUIProps": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "package.json": {
+      "devDependencies": {
+        "drizzle-orm": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "zod": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/admin-cli/package.json": {
+      "dependencies": {
+        "zod": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/admin-cli/src/commands/provision.ts": {
+      "exports": {
+        "npmSpawner": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "SpawnResult": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/admin-cli/src/index.ts": {
+      "exports": {
+        "AdminCliError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "AdminConflictError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "AdminNotFoundError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EXIT_CODES": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "authLogin": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "authLogout": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "beginMutation": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "createAdminStore": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "createDbAdminStore": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "decodeSub": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "exitCodeFor": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "jsonError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "memberAdd": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "memberRemove": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "memberSwitch": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "npmSpawner": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgCreate": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgDelete": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgGet": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgList": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgReset": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgSetTier": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "orgUpdate": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "organizationUsers": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "organizations": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "printBanner": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "requireMutationOperator": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "seedOrg": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "tiers": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "userGet": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "userList": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "users": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "withStore": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "AdminCliErrorCode": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "AdminStore": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ListOrgsOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ListUsersOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "MutateFlags": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "WorkspaceSpawner": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/cli-env/src/index.ts": {
+      "exports": {
+        "CliEnvError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EnvDestructiveBlockedError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EnvKindSchema": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EnvironmentDefinitionSchema": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TUNNEL_READY_MARKER": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "bastionExportName": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "getSecretByArn": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "loadEnvironments": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "openDbTunnel": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "portalaiDir": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "resolveExport": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "scriptErrorLines": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "ApiTaskSpec": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "AuditEntry": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "CliEnvErrorCode": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ComposeDatabaseUrlOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ComposedDatabaseUrl": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DbHandle": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EnvConnection": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EnvKind": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "OpenDbTunnelOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "OperationGuardOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SpawnResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TaskLogLocation": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "Tunnel": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/core/package.json": {
+      "devDependencies": {
+        "@storybook/blocks": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "@types/uuid": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/core/src/__tests__/environments/new-york-jsdom.environment.cjs": {
+      "exports": {
+        "default": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/core/src/contracts/job-events.contract.ts": {
+      "types": {
+        "JobBatchEvent": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/core/src/ui/MarkdownCodeBlock.tsx": {
+      "exports": {
+        "default": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/core/src/ui/MarkdownLink.tsx": {
+      "exports": {
+        "default": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/demo-toolpack/src/index.ts": {
+      "exports": {
+        "METADATA": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "TOOLS": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ToolInputError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "creditCheck": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "dispatchTool": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "quoteShippingRate": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "sign": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "signingPayload": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "signingSecrets": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "verifySignature": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "CreditResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DispatchResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "FunctionUrlEvent": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "FunctionUrlResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ShippingQuote": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SignatureFailure": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SignatureResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ToolDefinition": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "VerifyInput": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/devops-cli/package.json": {
+      "dependencies": {
+        "zod": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/devops-cli/src/index.ts": {
+      "exports": {
+        "CATALOG": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "E2E_FIXTURE_ORG_NAME": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "EXIT_CODES": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "applyVars": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "describeVars": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "exitCodeFor": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "getVar": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "jsonError": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "listVars": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "localProvision": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "lookupKey": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "mask": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "pathFor": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "printBanner": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "setVar": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "templateVars": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "CatalogEntry": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "CatalogKind": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DescribeEntry": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "DescribeResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ListEntry": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "LocalProvisionDeps": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "LocalProvisionOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "LocalProvisionResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "MutateOptions": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ProvisionStep": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ProvisionStepName": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "SetResult": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/spreadsheet-parsing/src/interpret/deps.ts": {
+      "types": {
+        "AxisNameRecommenderResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ClassifierResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "LlmUsage": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/spreadsheet-parsing/src/interpret/index.ts": {
+      "types": {
+        "AxisNameRecommenderResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ClassifierResult": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "LlmUsage": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "ParserLogger": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/spreadsheet-parsing/src/interpret/stages/pivoted.util.ts": {
+      "exports": {
+        "fieldNamesAxis": {
+          "reason": "cleanup backlog (#1451)"
+        },
+        "isPivoted": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/spreadsheet-parsing/src/warnings/index.ts": {
+      "files": {
+        "packages/spreadsheet-parsing/src/warnings/index.ts": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    },
+    "packages/spreadsheet-parsing/src/workbook/index.ts": {
+      "exports": {
+        "WorkbookFingerprintSchema": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      },
+      "types": {
+        "WorkbookFingerprint": {
+          "reason": "cleanup backlog (#1451)"
+        }
+      }
+    }
+  }
+}
