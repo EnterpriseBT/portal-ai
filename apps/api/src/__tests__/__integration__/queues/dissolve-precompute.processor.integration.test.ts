@@ -355,9 +355,7 @@ describe("dissolve-precompute processor (#472)", () => {
     }
 
     // #599: the dissolve precompute reads the station's data through curated
-    // views (org-wide `buildSessionViews`, → #643), so the entity must be
-    // exposed via a `station_views` attachment. Attach-only — the org-wide
-    // path ignores grants.
+    // views, so the entity must be exposed via a `station_views` attachment.
     parcelsViewId = await attachCuratedView(dbTyped, {
       stationId,
       organizationId: orgId,

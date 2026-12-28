@@ -5,9 +5,8 @@
  *   1. seed org + user + rest-api connector definition + instance
  *   2. POST a new endpoint via the slice-4 route
  *   3. stub globalThis.fetch with two successive payloads
- *   4. call restApiAdapter.syncInstance directly (slice 7 will register
- *      it in ConnectorAdapterRegistry; we call it directly here so the
- *      test stays focused on adapter behavior, not queue dispatch)
+ *   4. call restApiAdapter.syncInstance directly, so the test stays focused
+ *      on adapter behavior, not queue dispatch
  *   5. assert entity_records populate with correct sourceIds + checksums
  *   6. re-sync with a modified payload and assert created/updated/
  *      deleted counts.

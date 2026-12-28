@@ -176,8 +176,6 @@ describe("BillingService.deriveTierFromSubscription", () => {
   });
 });
 
-// ── #311 slice 4: price events fan out to a site rebuild ─────────────
-
 // #939: which of a customer's subscriptions governs the org's plan.
 describe("BillingService.selectGoverningSubscription", () => {
   const sub = (id: string, status: string, created: number) =>

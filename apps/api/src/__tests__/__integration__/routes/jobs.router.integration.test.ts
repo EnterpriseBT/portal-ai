@@ -71,8 +71,6 @@ function createJob(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Jobs Router — GET /api/jobs", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;

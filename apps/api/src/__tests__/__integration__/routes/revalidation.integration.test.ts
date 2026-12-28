@@ -282,8 +282,6 @@ async function seedFullStack(db: ReturnType<typeof drizzle>) {
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Revalidation — POST /revalidate endpoint", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;

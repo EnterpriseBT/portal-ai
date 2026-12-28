@@ -134,8 +134,6 @@ function createConnectorEntity(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Entity Tag Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -153,8 +151,6 @@ describe("Entity Tag Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── GET /api/entity-tags ──────────────────────────────────────────
 
   describe("GET /api/entity-tags", () => {
     it("should return paginated list scoped to org", async () => {
@@ -223,8 +219,6 @@ describe("Entity Tag Router", () => {
     });
   });
 
-  // ── GET /api/entity-tags/:id ──────────────────────────────────────
-
   describe("GET /api/entity-tags/:id", () => {
     it("should return 200 for a valid ID", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -259,8 +253,6 @@ describe("Entity Tag Router", () => {
       expect(res.body.code).toBe(ApiCode.ENTITY_TAG_NOT_FOUND);
     });
   });
-
-  // ── POST /api/entity-tags ─────────────────────────────────────────
 
   describe("POST /api/entity-tags", () => {
     it("should create a tag and return 201", async () => {
@@ -319,8 +311,6 @@ describe("Entity Tag Router", () => {
       expect(res.body.details.issues[0].path).toEqual(["name"]);
     });
   });
-
-  // ── PATCH /api/entity-tags/:id ────────────────────────────────────
 
   describe("PATCH /api/entity-tags/:id", () => {
     it("should update fields and return 200", async () => {
@@ -402,8 +392,6 @@ describe("Entity Tag Router", () => {
       expect(res.body.code).toBe(ApiCode.ENTITY_TAG_NOT_FOUND);
     });
   });
-
-  // ── DELETE /api/entity-tags/:id ───────────────────────────────────
 
   describe("DELETE /api/entity-tags/:id", () => {
     it("should soft-delete the tag and its assignments, return 200", async () => {

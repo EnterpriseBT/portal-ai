@@ -31,8 +31,6 @@ function makeOkResponse(expression: string) {
   };
 }
 
-// ── Happy path ───────────────────────────────────────────────────────
-
 describe("createDefaultJsonataSuggester — happy path", () => {
   it("returns the expression from the model response", async () => {
     const gen = jest
@@ -126,8 +124,6 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     );
   });
 });
-
-// ── Error paths ──────────────────────────────────────────────────────
 
 describe("createDefaultJsonataSuggester — error paths", () => {
   it("throws JsonataSuggestError('malformed-response') when the model response fails schema validation", async () => {

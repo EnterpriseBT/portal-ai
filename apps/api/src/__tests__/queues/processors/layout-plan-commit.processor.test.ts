@@ -140,10 +140,6 @@ beforeEach(() => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Cases
-// ---------------------------------------------------------------------------
-
 describe("layoutPlanCommitProcessor under the sync lock (#461)", () => {
   it("runs the commit inside the instance lock, keyed and budgeted correctly", async () => {
     lockFree();

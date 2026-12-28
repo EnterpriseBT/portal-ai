@@ -1,6 +1,5 @@
 /**
- * Memory smoke test for the row-async refactor — case 6 from
- * `docs/SPREADSHEET_PARSER_ROW_ASYNC.spec.md` §Tests.
+ * Memory smoke test for the row-async workbook read path.
  *
  * Spawns `src/scripts/row-async-memory-smoke.ts` as a child Node
  * process with `NODE_OPTIONS=--max-old-space-size=512`. The child

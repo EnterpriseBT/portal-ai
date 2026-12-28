@@ -56,10 +56,6 @@ beforeEach(() => {
   mockFindProjection.mockResolvedValue([]);
 });
 
-// ---------------------------------------------------------------------------
-// findViewsUsingMappings
-// ---------------------------------------------------------------------------
-
 describe("CuratedViewDependencyService.findViewsUsingMappings", () => {
   it("finds a view that projects the mapping", async () => {
     mockFindViews.mockResolvedValue([view("cv-1", "ce-1")]);
@@ -137,10 +133,6 @@ describe("CuratedViewDependencyService.findViewsUsingMappings", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// assertMappingsNotInViews
-// ---------------------------------------------------------------------------
-
 describe("CuratedViewDependencyService.assertMappingsNotInViews", () => {
   it("throws 409 FIELD_MAPPING_DELETE_IN_VIEW, naming no view", async () => {
     mockFindViews.mockResolvedValue([view("cv-1", "ce-1")]);
@@ -192,10 +184,6 @@ describe("CuratedViewDependencyService.assertMappingsNotInViews", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// assertKeyRenameKeepsViews
-// ---------------------------------------------------------------------------
 
 describe("CuratedViewDependencyService.assertKeyRenameKeepsViews", () => {
   const MAPPING = { ...EMAIL, sourceField: "Email" };

@@ -78,8 +78,6 @@ describe("ColumnDefinitionsRepository Integration Tests", () => {
     } as ColumnDefinitionInsert;
   }
 
-  // ── CRUD lifecycle ──────────────────────────────────────────────
-
   describe("CRUD lifecycle", () => {
     it("should create, read, update, and soft-delete a column definition", async () => {
       const data = makeColumnDef();
@@ -103,8 +101,6 @@ describe("ColumnDefinitionsRepository Integration Tests", () => {
       expect(afterDelete).toBeUndefined();
     });
   });
-
-  // ── findByOrganizationId ────────────────────────────────────────
 
   describe("findByOrganizationId", () => {
     it("should return only column definitions for the given org", async () => {
@@ -131,8 +127,6 @@ describe("ColumnDefinitionsRepository Integration Tests", () => {
     });
   });
 
-  // ── findByKey ──────────────────────────────────────────────────
-
   describe("findByKey", () => {
     it("should return the column definition matching org + key", async () => {
       const data = makeColumnDef({ key: "email" });
@@ -157,8 +151,6 @@ describe("ColumnDefinitionsRepository Integration Tests", () => {
       expect(found).toBeUndefined();
     });
   });
-
-  // ── upsertByKey ────────────────────────────────────────────────
 
   describe("upsertByKey", () => {
     it("should insert on first call", async () => {
@@ -250,8 +242,6 @@ describe("ColumnDefinitionsRepository Integration Tests", () => {
     });
   });
 
-  // ── Unique constraint ──────────────────────────────────────────
-
   describe("unique constraint", () => {
     it("should reject duplicate org_id + key via create", async () => {
       const data = makeColumnDef({ key: "email" });
@@ -261,8 +251,6 @@ describe("ColumnDefinitionsRepository Integration Tests", () => {
       await expect(repo.create(duplicate, db)).rejects.toThrow();
     });
   });
-
-  // ── FK constraint ──────────────────────────────────────────────
 
   describe("FK constraint", () => {
     it("should reject invalid organization_id", async () => {

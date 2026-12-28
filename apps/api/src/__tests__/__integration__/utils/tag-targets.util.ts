@@ -94,7 +94,6 @@ export async function seedTagTargets(
   };
 }
 
-/** A tag in `orgId`, created by `createdBy`. */
 export async function seedTag(
   db: Db,
   orgId: string,

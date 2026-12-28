@@ -80,10 +80,10 @@ describe("ApplicationService Integration Tests", () => {
     };
   }
 
-  // Exercises the create-user + provision flow (formerly the webhook-only
-  // ApplicationService.setupOrganization, now the provisionTestOrg helper built
-  // on the public provisioning core). First-login idempotency/concurrency is
-  // covered by the ensureProvisioned integration tests.
+  // Exercises the create-user + provision flow through the provisionTestOrg
+  // helper, built on the public provisioning core. First-login
+  // idempotency/concurrency is covered by the ensureProvisioned integration
+  // tests.
   describe("provisionTestOrg (create user + provision)", () => {
     it("should create a user row in the database", async () => {
       const owner = createOwner();

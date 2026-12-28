@@ -2,8 +2,7 @@
  * Integration tests for the StationToolpacksRepository.
  *
  * Tests run against a real PostgreSQL database spun up by the
- * integration-test setup. Mirrors the pattern used by the legacy
- * `station-tools` repo tests that this file replaces.
+ * integration-test setup.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
@@ -54,7 +53,7 @@ describe("StationToolpacksRepository Integration Tests", () => {
       organizationId: org.id,
       name: "Test Station",
       description: null,
-      toolPacks: ["data_query"], // legacy column still present in this slice
+      toolPacks: ["data_query"],
       created: now,
       createdBy: "SYSTEM_TEST",
       updated: null,
@@ -396,13 +395,6 @@ describe("StationToolpacksRepository Integration Tests", () => {
 
   // Case 26
   it("replaceForStation rolls back inserts when a constraint violation occurs", async () => {
-    // Pre-seed a live row that will conflict with one of the inserts the
-    // repo's diff path attempts. We do this by inserting a row with the
-    // same composite key the next replace call will try to add: the repo
-    // sees `liveSlugs = {"data_query"}` and `nextSlugs = {"data_query",
-    // "regression", "statistics"}`, then inserts "regression" (succeeds)
-    // and "statistics" (succeeds). To force a violation we instead seed
-    // a hidden duplicate using a soft-delete-bypassing manual insert.
     await repo.replaceForStation(
       stationId,
       { builtinSlugs: ["data_query"] },
@@ -410,24 +402,9 @@ describe("StationToolpacksRepository Integration Tests", () => {
       db
     );
 
-    // Manually insert a live "regression" row OUTSIDE replaceForStation
-    // so its diff path doesn't see it as live (we'll re-create the same
-    // (stationId, "regression") via the repo, which will hit the unique
-    // index because the row IS already live).
-    //
-    // To avoid replaceForStation reading it, run the manual insert in a
-    // separate connection that the diff query won't see... actually, the
-    // simpler route: use a transaction that inserts then immediately
-    // commits, then call replaceForStation in a fresh transaction. The
-    // diff will see the regression row and skip inserting it — defeating
-    // the test. So instead test atomicity by mocking the model factory.
-    //
-    // Pragmatic alternative: assert that replaceForStation soft-deletes
-    // a missing slug AND inserts new ones in one observable step (i.e.
-    // findByStationId mid-call doesn't see a partial state). We approx-
-    // imate by verifying post-state matches the target exactly — soft-
-    // deleting the seeded `data_query` row would never happen if the
-    // transaction had committed without inserting `regression`.
+    // No violation is forced here: the diff path skips any slug it already
+    // sees live. This checks instead that the soft-delete of `data_query` and
+    // the insert of `regression` land together.
     await repo.replaceForStation(
       stationId,
       { builtinSlugs: ["regression"] },

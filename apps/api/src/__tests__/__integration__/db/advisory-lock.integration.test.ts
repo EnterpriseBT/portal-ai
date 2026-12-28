@@ -123,8 +123,6 @@ describe("Advisory lock — withEntityLock + entityLockKey", () => {
     expect(elapsed).toBeLessThan(100);
   });
 
-  // ── entityLockKey is deterministic ──────────────────────────────
-
   it("entityLockKey is deterministic and fits a signed 64-bit int", () => {
     const k1 = entityLockKey("entity-abc");
     const k2 = entityLockKey("entity-abc");

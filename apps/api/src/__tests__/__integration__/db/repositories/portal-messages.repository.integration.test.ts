@@ -106,8 +106,6 @@ describe("PortalMessagesRepository Integration Tests", () => {
     } as PortalMessageInsert;
   }
 
-  // ── create ─────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert a message with blocks and return the full row", async () => {
       const blocks = [{ type: "text", text: "What are my top customers?" }];
@@ -121,8 +119,6 @@ describe("PortalMessagesRepository Integration Tests", () => {
       expect(created.blocks).toEqual(blocks);
     });
   });
-
-  // ── findByPortal ───────────────────────────────────────────────
 
   describe("findByPortal", () => {
     it("should return messages ordered by created ascending", async () => {
@@ -163,8 +159,6 @@ describe("PortalMessagesRepository Integration Tests", () => {
     });
   });
 
-  // ── deleteByPortal ────────────────────────────────────────────
-
   describe("deleteByPortal", () => {
     it("should delete all messages for a portal and return the count", async () => {
       const baseTime = Date.now();
@@ -185,7 +179,6 @@ describe("PortalMessagesRepository Integration Tests", () => {
     });
 
     it("should not delete messages from other portals", async () => {
-      // Create a second portal
       const otherPortalId = generateId();
       await (db as ReturnType<typeof drizzle>).insert(schema.portals).values({
         id: otherPortalId,

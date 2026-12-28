@@ -16,11 +16,11 @@ import { sql } from "drizzle-orm";
  * needs: it streams in the query's semantic order (`order_col`, e.g. a
  * timestamp, which may have ties) with a unique tiebreaker (`id`). Keying on
  * the unique id alone would page stably but in the WRONG order; keying on
- * `order_col` alone would skip/dup within ties. The composite is the design
- * `resolveSortKey` must produce.
+ * `order_col` alone would skip/dup within ties. The composite is what
+ * the cursor must sort by.
  *
- * If this fails, STOP — mechanism A needs rework before `streamHandle` is
- * built on it.
+ * If this fails, STOP — mechanism A, which `streamHandle` is built on, needs
+ * rework.
  */
 
 type Row = { order_col: number; id: number; data: string };

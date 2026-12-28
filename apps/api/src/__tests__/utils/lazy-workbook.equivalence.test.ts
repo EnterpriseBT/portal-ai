@@ -1,8 +1,7 @@
 /**
- * Equivalence test for the row-async refactor — case 5 from
- * `docs/SPREADSHEET_PARSER_ROW_ASYNC.spec.md` §Tests, scoped down to
- * exercise the production `makeLazyWorkbookFromCache` factory through
- * the parser's `replay()` pipeline. The assertion: a fixed
+ * Equivalence test for the lazy workbook: exercises the production
+ * `makeLazyWorkbookFromCache` factory through the parser's `replay()`
+ * pipeline. The assertion: a fixed
  * `LayoutPlan` replayed against the lazy workbook produces the same
  * records as the eager `makeWorkbook(WorkbookData)` workbook over the
  * same underlying data.

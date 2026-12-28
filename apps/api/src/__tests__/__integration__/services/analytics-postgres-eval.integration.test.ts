@@ -261,7 +261,7 @@ if (SQL_FIXTURES.length !== 25) {
 // ─────────────────────────────────────────────────────────────────────────
 // Numeric tolerance baselines for case 79.
 //
-// 10 fixed-seed math runs. Each entry pins the expected output to a
+// Fixed-seed math runs. Each entry pins the expected output to a
 // precision bound. The baselines were computed once against the seeded
 // dataset below (a 12-row "contacts" table) using the same math kernels
 // the production code paths invoke. A regression that drifts the math
@@ -283,8 +283,6 @@ function expectClose(actual: number, expected: number, message?: string): void {
     throw new Error(`NaN comparison: ${message ?? ""}`);
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────
 
 describe("Analytics Postgres-eval regression suite", () => {
   let connection!: ReturnType<typeof postgres>;

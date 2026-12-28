@@ -118,9 +118,7 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   },
 }));
 
-// The chunked-session API `selectSheet` writes through. `set`/`get`/`delete`
-// predate it and are kept for the callers that still use them; the session
-// members were missing until #408 needed a selectSheet path under test.
+// The chunked-session API `selectSheet` writes through.
 // `getSessionMeta` returns a workbook with no sheets so the preview loop is
 // a no-op — these tests are about the fetch, not about inflation.
 jest.unstable_mockModule("../../services/workbook-cache.service.js", () => ({
@@ -155,8 +153,6 @@ function mockFetchResponse({ status = 200, body = {} }: MockResponseInit) {
     text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
   } as unknown as Response;
 }
-
-// ── fetchWorkbookForSync (Phase D Slice 3) ─────────────────────────
 
 describe("GoogleSheetsConnectorService.fetchWorkbookForSync", () => {
   beforeEach(() => {

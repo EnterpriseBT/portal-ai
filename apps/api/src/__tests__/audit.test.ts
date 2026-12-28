@@ -7,14 +7,10 @@
  *
  *   1. Multiple definitions of `RegionDraft` — it must only live at
  *      `apps/web/src/modules/RegionEditor/utils/region-editor.types.ts`.
- *   2. A named `hasHeader` export from `csv-parser.util.ts` — that heuristic
- *      moved into `@portalai/spreadsheet-parsing/interpret/stages/detect-headers`.
- *
- * The `Orientation` union was removed from the canonical parser module in the
- * PR-1 schema collapse. The RegionEditor's frontend-only `OrientationDraft`
- * union stays in `region-editor.types.ts` as a stopgap until PR-4 reworks
- * the editor; no canonical audit is possible for a union that no longer
- * exists.
+ *   2. The deleted legacy upload and CSV/XLSX parsing files coming back, or
+ *      references to them.
+ *   3. API-side redeclarations of the parser module's types, or of its
+ *      removed `Orientation` union.
  */
 
 import fs from "node:fs";

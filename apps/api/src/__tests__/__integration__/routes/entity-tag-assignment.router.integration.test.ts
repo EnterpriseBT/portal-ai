@@ -170,8 +170,6 @@ async function seedConnectorInstance(
   return instance.id;
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Entity Tag Assignment Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -189,8 +187,6 @@ describe("Entity Tag Assignment Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── GET /api/connector-entities/:id/tags ──────────────────────────
 
   describe("GET /api/connector-entities/:id/tags", () => {
     it("should return assigned tags for a connector entity", async () => {
@@ -251,8 +247,6 @@ describe("Entity Tag Assignment Router", () => {
       expect(res.body.payload.tags).toEqual([]);
     });
   });
-
-  // ── POST /api/connector-entities/:id/tags ─────────────────────────
 
   describe("POST /api/connector-entities/:id/tags", () => {
     it("should assign a tag to a connector entity and return 201", async () => {
@@ -373,8 +367,6 @@ describe("Entity Tag Assignment Router", () => {
     });
   });
 
-  // ── DELETE /api/connector-entities/:id/tags/:assignmentId ─────────
-
   describe("DELETE /api/connector-entities/:id/tags/:assignmentId", () => {
     it("should remove the assignment and return 200", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -439,8 +431,6 @@ describe("Entity Tag Assignment Router", () => {
     });
   });
 
-  // ── GET /api/connector-entities?include=tags ───────────────────────
-
   describe("GET /api/connector-entities?include=tags", () => {
     it("should return entities with tags array populated", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -500,8 +490,6 @@ describe("Entity Tag Assignment Router", () => {
       expect(res.body.payload.connectorEntities[0].tags).toEqual([]);
     });
   });
-
-  // ── GET /api/connector-entities?tagIds=... ────────────────────────
 
   describe("GET /api/connector-entities?tagIds=...", () => {
     it("should return only entities assigned to the given tag IDs", async () => {

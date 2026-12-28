@@ -23,8 +23,6 @@ import {
   waitForJobState,
 } from "./queue.util.js";
 
-// ── Tests ────────────────────────────────────────────────────────────────
-
 describe("system_check Processor Integration Tests", () => {
   const cleanupQueues: Queue[] = [];
   const cleanupWorkers: Worker[] = [];
@@ -135,7 +133,6 @@ describe("system_check Processor Integration Tests", () => {
     // Allow progress events to propagate
     await new Promise((r) => setTimeout(r, 500));
 
-    // Should have received all 10 progress updates
     expect(progressValues.length).toBe(10);
     expect(progressValues).toContain(10);
     expect(progressValues).toContain(50);

@@ -357,8 +357,6 @@ describe("Organization seats routes (#584)", () => {
     expect(res.body.code).toBe(ApiCode.LAST_OWNER_REMOVAL);
   });
 
-  // ── #1184: invitation email ───────────────────────────────────────────
-
   describe("invitation email (#1184)", () => {
     const fakeTransport = () => ({
       provider: "ses" as const,

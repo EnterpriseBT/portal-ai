@@ -71,8 +71,6 @@ describe("EntityTagsRepository Integration Tests", () => {
     } as EntityTagInsert;
   }
 
-  // ── create ───────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert and return the full row", async () => {
       const data = makeTag({
@@ -89,8 +87,6 @@ describe("EntityTagsRepository Integration Tests", () => {
       expect(created.organizationId).toBe(orgId);
     });
   });
-
-  // ── findByOrganizationId ─────────────────────────────────────────
 
   describe("findByOrganizationId", () => {
     it("should return tags scoped to the organization", async () => {
@@ -118,8 +114,6 @@ describe("EntityTagsRepository Integration Tests", () => {
     });
   });
 
-  // ── findByName ───────────────────────────────────────────────────
-
   describe("findByName", () => {
     it("should return the tag on exact name match within org", async () => {
       const data = makeTag({ name: "exact-name" });
@@ -144,8 +138,6 @@ describe("EntityTagsRepository Integration Tests", () => {
     });
   });
 
-  // ── update ───────────────────────────────────────────────────────
-
   describe("update", () => {
     it("should modify fields and return updated row", async () => {
       const tag = await repo.create(
@@ -163,8 +155,6 @@ describe("EntityTagsRepository Integration Tests", () => {
       expect(updated?.color).toBe("#00ff00");
     });
   });
-
-  // ── softDelete ───────────────────────────────────────────────────
 
   describe("softDelete", () => {
     it("should set deleted timestamp and exclude row from subsequent reads", async () => {

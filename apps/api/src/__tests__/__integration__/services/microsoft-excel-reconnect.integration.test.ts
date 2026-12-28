@@ -5,8 +5,8 @@
  * Spans:
  *   1. The access-token cache flipping `status: error` on
  *      `invalid_grant`.
- *   2. The OAuth callback finding the existing instance by
- *      `(org, tenantId, upn)` and resetting `status: active` +
+ *   2. The OAuth callback finding the existing instance by the
+ *      `connectorInstanceId` signed into state and resetting `status: active` +
  *      clearing `lastErrorMessage`.
  *
  * Mocks the network seam (MicrosoftAuthService.refreshAccessToken,

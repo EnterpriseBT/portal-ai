@@ -652,8 +652,7 @@ describe("Toolpacks Router", () => {
     // Case 99
     it("404s on cross-org id", async () => {
       const id = await registerSeed();
-      // Switch the auth-mock to a fresh user/org in a fresh DB run? Easier:
-      // probe with a UUID that doesn't exist in this org.
+      // Probes with a UUID that doesn't exist in this org.
       const res = await request(app)
         .patch(`/api/toolpacks/00000000-0000-0000-0000-000000000000`)
         .send({ name: "x_y_z" });

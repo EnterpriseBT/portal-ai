@@ -85,10 +85,6 @@ jest.unstable_mockModule("../../utils/resolve-capabilities.util.js", () => ({
 const { ConnectorEntityValidationService } =
   await import("../../services/connector-entity-validation.service.js");
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   jest.clearAllMocks();
   mockFindViewIds.mockResolvedValue([]);
@@ -97,10 +93,6 @@ beforeEach(() => {
   // Default: transaction calls the callback immediately
   mockTransaction.mockImplementation(async (fn) => fn("tx-mock"));
 });
-
-// ---------------------------------------------------------------------------
-// validateDelete
-// ---------------------------------------------------------------------------
 
 describe("ConnectorEntityValidationService.validateDelete", () => {
   it("passes when no external references exist", async () => {
@@ -142,10 +134,6 @@ describe("ConnectorEntityValidationService.validateDelete", () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// executeDelete
-// ---------------------------------------------------------------------------
 
 describe("ConnectorEntityValidationService.executeDelete", () => {
   it("cascade soft-deletes all dependent objects", async () => {

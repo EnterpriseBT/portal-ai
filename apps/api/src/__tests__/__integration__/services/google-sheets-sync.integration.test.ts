@@ -399,9 +399,7 @@ describe("googleSheetsAdapter.syncInstance", () => {
   }
 
   it("syncs successfully when the plan has rowPosition-identity regions (advisory, not blocking)", async () => {
-    // The previous behavior — rejecting with 409
-    // LAYOUT_PLAN_SYNC_INELIGIBLE_IDENTITY — was dropped in Phase B of
-    // `RECORD_IDENTITY_REVIEW.spec.md`. Sync proceeds and produces the
+    // Sync proceeds and produces the
     // synthetic `row-{n}` source ids; the warning surfaces in
     // `assertSyncEligibility` as `identityWarnings` for the UI banner.
     const { instance } = await seedCommittedInstance({

@@ -244,14 +244,10 @@ function baseQuery(overrides?: Partial<EntityDataQuery>): EntityDataQuery {
   };
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("sandboxAdapter", () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
-
-  // ── queryRows ───────────────────────────────────────────────────
 
   describe("queryRows", () => {
     it("returns rows from entity_records", async () => {
@@ -346,16 +342,12 @@ describe("sandboxAdapter", () => {
     });
   });
 
-  // ── discoverEntities ────────────────────────────────────────────
-
   describe("discoverEntities", () => {
     it("returns empty array", async () => {
       const result = await sandboxAdapter.discoverEntities(stubInstance);
       expect(result).toEqual([]);
     });
   });
-
-  // ── discoverColumns ─────────────────────────────────────────────
 
   describe("discoverColumns", () => {
     it("returns empty array", async () => {

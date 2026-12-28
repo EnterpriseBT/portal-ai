@@ -33,8 +33,6 @@ describe("writePlaceholderExpr", () => {
   });
 });
 
-// ── Read/write projection for geometry columns (#316) ────────────────
-
 describe("WideTableStatementCache geometry projection", () => {
   const ENTITY = "ent-geo";
   const GEOM_COL = "c_boundary";

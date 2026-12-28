@@ -5,8 +5,6 @@ import {
   MAX_SAMPLES_PER_COLUMN,
 } from "../../../adapters/rest-api/inference.util.js";
 
-// ── Empty / degenerate inputs ────────────────────────────────────────
-
 describe("inferColumns — empty / degenerate inputs", () => {
   it("returns no columns and no samples on an empty array", () => {
     expect(inferColumns([])).toEqual({ columns: [], samples: {} });
@@ -142,8 +140,6 @@ describe("inferColumns — required flag + nulls", () => {
     expect(result.columns.every((c) => c.required === false)).toBe(true);
   });
 });
-
-// ── Sample collection ────────────────────────────────────────────────
 
 describe("inferColumns — sample collection", () => {
   it("caps the sample list at MAX_SAMPLES_PER_COLUMN distinct values", () => {

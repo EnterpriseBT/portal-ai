@@ -90,8 +90,6 @@ describe("PortalsRepository Integration Tests", () => {
     } as PortalInsert;
   }
 
-  // ── create ───────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert and return the full row", async () => {
       const data = makePortal({ name: "my-portal" });
@@ -103,8 +101,6 @@ describe("PortalsRepository Integration Tests", () => {
       expect(created.organizationId).toBe(orgId);
     });
   });
-
-  // ── findById ───────────────────────────────────────────────────
 
   describe("findById", () => {
     it("should return a portal by id", async () => {
@@ -125,8 +121,6 @@ describe("PortalsRepository Integration Tests", () => {
       expect(found).toBeUndefined();
     });
   });
-
-  // ── findByStation ──────────────────────────────────────────────
 
   describe("findByStation", () => {
     it("should return portals for a station", async () => {
@@ -153,8 +147,6 @@ describe("PortalsRepository Integration Tests", () => {
       expect(results).toHaveLength(0);
     });
   });
-
-  // ── findRecentByOrg ────────────────────────────────────────────
 
   // #1142: the include=station path orders exactly as the plain list does.
   describe("findMany with include station", () => {
@@ -421,8 +413,6 @@ describe("PortalsRepository Integration Tests", () => {
     });
   });
 
-  // ── update ─────────────────────────────────────────────────────
-
   describe("update", () => {
     it("should modify fields and return updated row", async () => {
       const portal = await repo.create(makePortal({ name: "original" }), db);
@@ -432,8 +422,6 @@ describe("PortalsRepository Integration Tests", () => {
       expect(updated?.name).toBe("renamed");
     });
   });
-
-  // ── softDelete ─────────────────────────────────────────────────
 
   describe("softDelete", () => {
     it("should set deleted timestamp and exclude row from subsequent reads", async () => {

@@ -141,7 +141,7 @@ describe("ConnectorEntityCreateTool", () => {
   it("provisions the wide table after creating the entity", async () => {
     // Without this call, the `er__<id>` physical table doesn't exist
     // and `resolveViewsForSession` later fails when it tries to alias the
-    // entity. Mirrors `connector-entity.router.ts:459`'s ensureTable
+    // entity. Mirrors `connector-entity.router.ts`'s ensureTable
     // call so the tool-driven and route-driven paths converge.
     await exec({
       items: [

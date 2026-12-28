@@ -6,8 +6,6 @@ import {
   validateEnum,
 } from "../../utils/field-validation.util.js";
 
-// ── validateRequired ────────────────────────────────────────────────
-
 describe("validateRequired", () => {
   it("returns error for null", () => {
     expect(validateRequired(null)).toBe("Required field is missing");
@@ -33,8 +31,6 @@ describe("validateRequired", () => {
     expect(validateRequired(false)).toBeNull();
   });
 });
-
-// ── validatePattern ─────────────────────────────────────────────────
 
 describe("validatePattern", () => {
   it("returns null when value is null (skip)", () => {
@@ -73,8 +69,6 @@ describe("validatePattern", () => {
     expect(validatePattern("value", "(?P<bad>invalid)", null)).toBeNull();
   });
 });
-
-// ── validateEnum ────────────────────────────────────────────────────
 
 describe("validateEnum", () => {
   it("returns null when value is null (skip)", () => {

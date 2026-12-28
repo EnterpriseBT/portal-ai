@@ -104,11 +104,7 @@ function createTestSubscriber(channel: string): {
   return { events, ready, cleanup };
 }
 
-// ── Tests ────────────────────────────────────────────────────────────────
-
 describe("JobEventsService Integration Tests", () => {
-  // ── transition() ─────────────────────────────────────────────────────
-
   describe("transition()", () => {
     it("should publish a job event to Redis Pub/Sub", async () => {
       const jobId = uniqueJobId();
@@ -233,8 +229,6 @@ describe("JobEventsService Integration Tests", () => {
       );
     });
   });
-
-  // ── updateProgress() ────────────────────────────────────────────────
 
   describe("updateProgress()", () => {
     it("should publish a progress event to Redis Pub/Sub", async () => {
@@ -376,8 +370,6 @@ describe("JobEventsService Integration Tests", () => {
     });
   });
 
-  // ── subscribe() ─────────────────────────────────────────────────────
-
   describe("subscribeReady() (#886)", () => {
     // No settle delay: resolving means Redis acknowledged the subscription,
     // so a publish straight after it is delivered. That includes a second
@@ -506,7 +498,6 @@ describe("JobEventsService Integration Tests", () => {
       // Allow subscriber to connect
       await new Promise((r) => setTimeout(r, 300));
 
-      // Cleanup the subscription
       cleanup();
 
       // Allow unsubscribe to propagate

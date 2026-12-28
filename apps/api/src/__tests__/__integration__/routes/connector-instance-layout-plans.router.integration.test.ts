@@ -302,8 +302,6 @@ describe("Connector Instance Layout Plans Router", () => {
     await connection.end();
   });
 
-  // ── POST /interpret ──────────────────────────────────────────────────
-
   describe("POST /api/connector-instances/:id/layout-plan/interpret", () => {
     it("interprets a workbook, persists the plan, and returns plan + trace", async () => {
       const res = await request(app)
@@ -429,8 +427,6 @@ describe("Connector Instance Layout Plans Router", () => {
     });
   });
 
-  // ── GET /layout-plan ─────────────────────────────────────────────────
-
   describe("GET /api/connector-instances/:id/layout-plan", () => {
     it("returns the current plan when one exists", async () => {
       const planId = generateId();
@@ -519,8 +515,6 @@ describe("Connector Instance Layout Plans Router", () => {
       expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_NOT_FOUND);
     });
   });
-
-  // ── PATCH /:planId ───────────────────────────────────────────────────
 
   describe("PATCH /api/connector-instances/:id/layout-plan/:planId", () => {
     it("merges the patch body onto the stored plan and returns the validated result", async () => {

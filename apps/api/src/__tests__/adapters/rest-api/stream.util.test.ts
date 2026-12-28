@@ -68,7 +68,6 @@ function staticFetch(
   );
 }
 
-/** Collect the entire async iterable to an array. */
 async function collect<T>(iter: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
   for await (const v of iter) out.push(v);

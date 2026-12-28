@@ -124,8 +124,6 @@ function createConnectorInstance(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Connector Instance Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -143,8 +141,6 @@ describe("Connector Instance Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── GET /api/connector-instances ────────────────────────────────
 
   describe("GET /api/connector-instances", () => {
     it("should return an empty list when no instances exist", async () => {
@@ -486,8 +482,6 @@ describe("Connector Instance Router", () => {
     });
   });
 
-  // ── GET /api/connector-instances/:id ────────────────────────────
-
   describe("GET /api/connector-instances/:id", () => {
     it("should return 404 when instance does not exist", async () => {
       // #630: the detail route now resolves the caller context; seed the org so
@@ -654,7 +648,6 @@ describe("Connector Instance Router", () => {
       .insert(columnDefinitions)
       .values(colDef as never);
 
-    // Field mapping
     const mapping = {
       id: generateId(),
       organizationId: orgId,
@@ -680,7 +673,6 @@ describe("Connector Instance Router", () => {
       .insert(fieldMappings)
       .values(mapping as never);
 
-    // Entity record
     const record = {
       id: generateId(),
       organizationId: orgId,
@@ -919,7 +911,6 @@ describe("Connector Instance Router", () => {
 
       expect(res.status).toBe(200);
 
-      // Verify connector entity is soft-deleted
       const entityRows = await (db as ReturnType<typeof drizzle>)
         .select()
         .from(connectorEntities);
@@ -936,7 +927,6 @@ describe("Connector Instance Router", () => {
       expect(keptRecord).toBeDefined();
       expect(keptRecord!.deleted).toBeNull();
 
-      // Verify field mapping is soft-deleted
       const mappings = await (db as ReturnType<typeof drizzle>)
         .select()
         .from(fieldMappings);
@@ -944,7 +934,6 @@ describe("Connector Instance Router", () => {
       expect(deletedMapping).toBeDefined();
       expect(deletedMapping!.deleted).not.toBeNull();
 
-      // Verify tag assignment is soft-deleted
       const assignments = await (db as ReturnType<typeof drizzle>)
         .select()
         .from(entityTagAssignments);
@@ -954,7 +943,6 @@ describe("Connector Instance Router", () => {
       expect(deletedAssignment).toBeDefined();
       expect(deletedAssignment!.deleted).not.toBeNull();
 
-      // Verify group member is soft-deleted
       const members = await (db as ReturnType<typeof drizzle>)
         .select()
         .from(entityGroupMembers);
@@ -969,7 +957,6 @@ describe("Connector Instance Router", () => {
       const link = stationLinks.find((s) => s.id === seeded.stationInstance.id);
       expect(link).toBeUndefined();
 
-      // Verify the connector instance itself is soft-deleted
       const instances = await (db as ReturnType<typeof drizzle>)
         .select()
         .from(connectorInstances);
@@ -1240,8 +1227,6 @@ describe("Connector Instance Router", () => {
     });
   });
 
-  // ── GET /api/connector-instances/:id/impact ─────────────────────
-
   describe("GET /api/connector-instances/:id/impact", () => {
     it("should return 404 for non-existent connector instance", async () => {
       // #630: /impact now resolves the caller context; seed the org so metadata
@@ -1325,8 +1310,6 @@ describe("Connector Instance Router", () => {
       expect(res.body.payload.curatedViews).toBe(2);
     });
   });
-
-  // ── PATCH /api/connector-instances/:id ─────────────────────────
 
   describe("PATCH /api/connector-instances/:id", () => {
     it("should return 404 for non-existent connector instance", async () => {
@@ -1485,8 +1468,6 @@ describe("Connector Instance Router", () => {
       ).toBeNull();
     });
   });
-
-  // ── POST /api/connector-instances ───────────────────────────────
 
   describe("POST /api/connector-instances", () => {
     // #685: the route resolves the caller like every other route, so each
@@ -1883,8 +1864,6 @@ describe("Connector Instance Router", () => {
     });
   });
 
-  // ── POST /api/connector-instances/:id/sync ───────────────────────
-
   describe("POST /api/connector-instances/:id/sync", () => {
     /** Build a minimal-but-valid `LayoutPlan` for the gsheets-style sync gate. */
     function makeSyncPlan(opts: {
@@ -2039,8 +2018,7 @@ describe("Connector Instance Router", () => {
 
     it("accepts a sync request when the plan uses rowPosition identity (advisory, not blocking)", async () => {
       // `rowPosition` regions sync correctly but produce reap-and-recreate
-      // deltas. The eligibility gate dropped the hard refusal in Phase B
-      // of `RECORD_IDENTITY_REVIEW.spec.md`; the UI now renders a
+      // deltas. The eligibility gate doesn't refuse them; the UI renders a
       // non-blocking banner from `identityWarnings` instead.
       const { instanceId } = await seedSyncFixture({
         identityKind: "rowPosition",

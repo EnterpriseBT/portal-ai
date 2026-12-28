@@ -342,8 +342,6 @@ describe("TierService.periodIdFor", () => {
   });
 });
 
-// ── #498 — agentTurns mapping ─────────────────────────────────────────
-
 describe("tierPolicyFromRow agentTurns (#498)", () => {
   it("maps the two flat columns into policy.agentTurns", () => {
     const p = TierService.tierPolicyFromRow({

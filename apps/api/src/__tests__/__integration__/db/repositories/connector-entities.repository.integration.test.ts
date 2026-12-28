@@ -119,8 +119,6 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
     } as ConnectorEntityInsert;
   }
 
-  // ── CRUD lifecycle ──────────────────────────────────────────────
-
   describe("CRUD lifecycle", () => {
     it("should create, read, update, and soft-delete a connector entity", async () => {
       const data = makeEntity();
@@ -143,8 +141,6 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
       expect(afterDelete).toBeUndefined();
     });
   });
-
-  // ── findByConnectorInstanceId ──────────────────────────────────
 
   describe("findByConnectorInstanceId", () => {
     it("should return only entities for the given connector instance", async () => {
@@ -179,8 +175,6 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
     });
   });
 
-  // ── findByKey ──────────────────────────────────────────────────
-
   describe("findByKey", () => {
     it("should return the entity matching instance + key", async () => {
       const data = makeEntity({ key: "contacts" });
@@ -205,8 +199,6 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
       expect(found).toBeUndefined();
     });
   });
-
-  // ── Unique constraint ──────────────────────────────────────────
 
   describe("unique constraint", () => {
     it("rejects duplicate (organization_id, key) via create (C2)", async () => {
@@ -432,16 +424,12 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
     });
   });
 
-  // ── FK constraint ──────────────────────────────────────────────
-
   describe("FK constraint", () => {
     it("should reject invalid connector_instance_id", async () => {
       const data = makeEntity({ connectorInstanceId: "invalid-id" });
       await expect(repo.create(data, db)).rejects.toThrow();
     });
   });
-
-  // ── findMany with include ───────────────────────────────────────
 
   describe("findMany with include", () => {
     it("should attach connectorInstance when include contains connectorInstance", async () => {

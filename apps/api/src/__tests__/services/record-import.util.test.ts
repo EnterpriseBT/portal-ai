@@ -124,10 +124,6 @@ async function* asyncFrom<T>(arr: T[]): AsyncIterable<T> {
   for (const item of arr) yield item;
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("importRows", () => {
   beforeEach(() => {
     jest.clearAllMocks();

@@ -197,8 +197,6 @@ afterEach(() => {
   setTierModelWarnerForTesting(undefined);
 });
 
-// ── forCall ───────────────────────────────────────────────────────────
-
 describe("forCall", () => {
   it("returns undefined with no org id, and reads nothing (case 19)", async () => {
     expect(await AiModelSelectionService.forCall(undefined, "agent")).toBe(
@@ -318,8 +316,6 @@ describe("orLoad", () => {
     expect(mockFindRows).toHaveBeenCalledTimes(1);
   });
 });
-
-// ── describe ──────────────────────────────────────────────────────────
 
 describe("describe", () => {
   it("returns all six roles in order, with defaults and choices (case 23)", async () => {
@@ -533,8 +529,6 @@ describe("describe: what Settings shows (#1180)", () => {
     for (const r of roles) expect(r.sends.length).toBeGreaterThan(0);
   });
 });
-
-// ── update ────────────────────────────────────────────────────────────
 
 describe("update", () => {
   it("refuses an org choice the org can't make, and writes nothing (#1181)", async () => {

@@ -78,10 +78,6 @@ beforeEach(() => {
   mockDbTransaction.mockClear();
 });
 
-// ---------------------------------------------------------------------------
-// Cases
-// ---------------------------------------------------------------------------
-
 describe("entityRecordClearProcessor (#453)", () => {
   it("soft-deletes the records then marks the wide table, both on the same transaction", async () => {
     mockSoftDeleteByConnectorEntityId.mockResolvedValue(7);

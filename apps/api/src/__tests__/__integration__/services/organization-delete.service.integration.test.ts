@@ -59,8 +59,6 @@ function spyCancelAsDbTransition(db: Db) {
     });
 }
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("OrganizationDeleteService integration tests", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: Db;

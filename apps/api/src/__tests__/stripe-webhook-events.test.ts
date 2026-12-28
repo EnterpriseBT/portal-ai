@@ -44,7 +44,7 @@ describe("Stripe webhook event contract (#385)", () => {
   });
 
   it("keeps the two sets disjoint", () => {
-    // A type in both would be routed to handleSubscriptionEvent AND expected
+    // A type in both would be routed to TierGrantService.apply AND expected
     // to fire a rebuild — but only recordIgnoredEvent fires one, so the
     // rebuild would never happen. That is a bug, not a redundancy.
     const overlap = [...STRIPE_SUBSCRIPTION_EVENTS].filter((t) =>

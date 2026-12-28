@@ -173,8 +173,6 @@ describe("EntityRecordsRepository Integration Tests", () => {
     return rows[0];
   }
 
-  // ── softDeleteBeforeWatermark ──────────────────────────────────────
-
   describe("softDeleteBeforeWatermark", () => {
     it("reaps every row whose syncedAt is below the watermark", async () => {
       const ids = await Promise.all(
@@ -439,8 +437,6 @@ describe("EntityRecordsRepository Integration Tests", () => {
     });
   });
 
-  // ── #433: findHydratedMany ORDER BY tiebreaker ────────────────────
-
   describe("findHydratedMany ORDER BY tiebreaker (#433)", () => {
     /**
      * The list endpoint's read path. `created` is the UI's default sort and
@@ -564,8 +560,8 @@ describe("EntityRecordsRepository Integration Tests", () => {
   // `Filter` remains.
   //
   // These cases are the gate on that premise. If the plan below ever shows
-  // a `Filter` on `source_id`, the contract in
-  // `docs/CONNECTOR_SYNC_WRITE_PATH.spec.md` (Key decision 2) is wrong.
+  // a `Filter` on `source_id`, the batched
+  // read is the wrong design.
   describe("findBySourceIdsForSync", () => {
     it("excludes soft-deleted rows (no resurrection)", async () => {
       const live = makeRecord(entityAId, { sourceId: "keep-me" });
@@ -677,8 +673,6 @@ describe("EntityRecordsRepository Integration Tests", () => {
     // regardless of estimates — a migration, deliberately not in this
     // ticket's scope.
   });
-
-  // ── bulkUpdateValidity (#764) ──────────────────────────────────────
 
   describe("bulkUpdateValidity (#764)", () => {
     const ERRORS = [{ field: "name", error: "Required field is missing" }];

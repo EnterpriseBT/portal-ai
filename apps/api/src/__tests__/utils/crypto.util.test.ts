@@ -61,8 +61,6 @@ describe("encryptCredentials / decryptCredentials", () => {
   });
 });
 
-// ── encryptCredentials ─────────────────────────────────────────────
-
 describe("encryptCredentials", () => {
   it("returns a valid JSON string", () => {
     const blob = encryptCredentials({ a: 1 });
@@ -94,8 +92,6 @@ describe("encryptCredentials", () => {
   });
 });
 
-// ── decryptCredentials ─────────────────────────────────────────────
-
 describe("decryptCredentials", () => {
   it("throws on tampered ciphertext", () => {
     const blob = encryptCredentials({ a: 1 });
@@ -119,8 +115,6 @@ describe("decryptCredentials", () => {
     expect(() => decryptCredentials("not-json")).toThrow();
   });
 });
-
-// ── Key validation ─────────────────────────────────────────────────
 
 describe("key validation", () => {
   it("throws when ENCRYPTION_KEY is missing", () => {

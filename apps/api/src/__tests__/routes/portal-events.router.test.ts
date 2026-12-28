@@ -318,8 +318,6 @@ describe("fresh pending turn", () => {
   });
 });
 
-// ── #685: identity + access ──────────────────────────────────────────
-
 describe("authorization (#685)", () => {
   // #699: POST /messages refuses a sender who can't read the station, but a
   // turn posted before a revoke is still pending. Its author must still read
@@ -473,8 +471,6 @@ describe("concurrent reconnect for the same in-flight turn", () => {
     expect(res.text).toContain("still being answered");
   });
 });
-
-// ── #1244: cancelling the running turn ───────────────────────────────
 
 describe("a portal with no messages (#1244 code review)", () => {
   it("ends the stream without claiming or running a turn", async () => {

@@ -9,7 +9,6 @@ const mockFetch =
   jest.fn<(url: string, options?: Record<string, any>) => Promise<unknown>>();
 (globalThis as any).fetch = mockFetch;
 
-// Silence the logger
 jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   createLogger: () => ({
     info: jest.fn(),
@@ -69,16 +68,10 @@ function fetchStatus(status: number, statusText = "") {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("ToolpackRegistrationService", () => {
   beforeEach(() => {
     mockFetch.mockReset();
   });
-
-  // ── fetchSchema ───────────────────────────────────────────────────
 
   describe("fetchSchema", () => {
     // Case 80
@@ -401,8 +394,6 @@ describe("ToolpackRegistrationService", () => {
     });
   });
 
-  // ── fetchMetadata ─────────────────────────────────────────────────
-
   describe("fetchMetadata", () => {
     // Case 87
     it("returns null on HTTP errors (best-effort)", async () => {
@@ -499,8 +490,6 @@ describe("ToolpackRegistrationService", () => {
       expect(result!.tools).toHaveLength(1);
     });
   });
-
-  // ── validateNoBuiltinCollision ────────────────────────────────────
 
   // ── #931: fetches go through guardedFetch ─────────────────────────
 
@@ -673,8 +662,6 @@ describe("ToolpackRegistrationService", () => {
       ).not.toThrow();
     });
   });
-
-  // ── Phase 6: HMAC outbound signing ─────────────────────────────────
 
   describe("HMAC outbound signing", () => {
     // Case 152

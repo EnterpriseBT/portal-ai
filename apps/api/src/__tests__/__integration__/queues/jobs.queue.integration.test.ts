@@ -21,8 +21,6 @@ import {
   syncRetryBackoff,
 } from "../../../queues/sync-retry-backoff.util.js";
 
-// ── Tests ────────────────────────────────────────────────────────────────
-
 describe("Jobs Queue Integration Tests", () => {
   let queue: Queue;
   let worker: Worker;
@@ -305,8 +303,6 @@ describe("Jobs Queue Integration Tests", () => {
     });
   });
 
-  // ── Processor registry pattern ─────────────────────────────────────
-
   describe("Processor registry pattern", () => {
     it("should dispatch to the correct processor based on job type", async () => {
       const queueName = uniqueQueueName();
@@ -377,8 +373,6 @@ describe("Jobs Queue Integration Tests", () => {
     });
   });
 
-  // ── Concurrency ────────────────────────────────────────────────────
-
   describe("Concurrency", () => {
     it("should process multiple jobs concurrently", async () => {
       const queueName = uniqueQueueName();
@@ -403,7 +397,6 @@ describe("Jobs Queue Integration Tests", () => {
         )
       );
 
-      // Wait for all jobs to complete
       await Promise.all(
         jobs.map((j) => waitForJobState(queue, j.id!, "completed"))
       );

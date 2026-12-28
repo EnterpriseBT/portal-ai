@@ -264,8 +264,6 @@ async function seed(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Entity management tool integration", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: ReturnType<typeof drizzle>;
@@ -280,8 +278,6 @@ describe("Entity management tool integration", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── entity_record_create ──────────────────────────────────────
 
   describe("entity_record_create", () => {
     it("creates record in DB with origin portal and auto-generated normalizedData", async () => {
@@ -305,7 +301,6 @@ describe("Entity management tool integration", () => {
       expect(result.success).toBe(true);
       const recordId = (result.items as any[])[0].entityId as string;
 
-      // Verify in DB
       const rows = await db
         .select()
         .from(entityRecords)
@@ -384,12 +379,9 @@ describe("Entity management tool integration", () => {
     });
   });
 
-  // ── entity_record_update ──────────────────────────────────────
-
   describe("entity_record_update", () => {
     it("updates record data and normalizedData in DB", async () => {
       const s = await seed(db);
-      // Create a record first
       const createTool = new EntityRecordCreateTool().build(
         s.stationId,
         s.organizationId,
@@ -406,7 +398,6 @@ describe("Entity management tool integration", () => {
       )) as Record<string, unknown>;
       const recordId = (created.items as any[])[0].entityId as string;
 
-      // Now update
       const updateTool = new EntityRecordUpdateTool().build(
         s.stationId,
         s.userId
@@ -545,7 +536,6 @@ describe("Entity management tool integration", () => {
         toolOpts
       )) as Record<string, unknown>;
 
-      // Create a second entity on the same instance
       const otherEntity = createConnEntity(
         s.organizationId,
         s.connectorInstanceId
@@ -572,8 +562,6 @@ describe("Entity management tool integration", () => {
       expect(result.error).toBeDefined();
     });
   });
-
-  // ── entity_record_delete ──────────────────────────────────────
 
   describe("entity_record_delete", () => {
     it("soft-deletes record — deleted timestamp set, invisible to queries", async () => {
@@ -683,8 +671,6 @@ describe("Entity management tool integration", () => {
     });
   });
 
-  // ── connector_entity_delete ───────────────────────────────────
-
   describe("connector_entity_delete", () => {
     it("cascade deletes all dependents in transaction", async () => {
       const s = await seed(db);
@@ -722,7 +708,6 @@ describe("Entity management tool integration", () => {
       const entity2 = createConnEntity(s.organizationId, s.connectorInstanceId);
       await db.insert(connectorEntities).values(entity2 as never);
 
-      // Get the first entity's key
       const [firstEntity] = await db
         .select()
         .from(connectorEntities)
@@ -760,8 +745,6 @@ describe("Entity management tool integration", () => {
       expect(entity.deleted).toBeNull();
     });
   });
-
-  // ── field_mapping_delete ──────────────────────────────────────
 
   describe("field_mapping_delete", () => {
     it("blocks when entity has records — error with record count", async () => {

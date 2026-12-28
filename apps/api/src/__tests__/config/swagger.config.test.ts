@@ -258,10 +258,6 @@ describe("swagger spec — portal stream events (#279)", () => {
   });
 });
 
-// The `Station` component is referenced by the create/update responses, both
-// of which return `enabledToolpacks`. It used to declare a REQUIRED
-// `toolPacks` — the *request* body's field name — so a generated client
-// expected a field the API never sends.
 describe("swagger spec — ApiErrorResponse (#745)", () => {
   const spec = swaggerSpec as OpenApiSchemaBag;
   const error = (spec.components?.schemas ?? {})["ApiErrorResponse"] as {
@@ -292,6 +288,10 @@ describe("swagger spec — ApiErrorResponse (#745)", () => {
   });
 });
 
+// The `Station` component is referenced by the create/update responses, both
+// of which return `enabledToolpacks`. It used to declare a REQUIRED
+// `toolPacks` — the *request* body's field name — so a generated client
+// expected a field the API never sends.
 describe("swagger spec — Station response schema", () => {
   const spec = swaggerSpec as OpenApiSchemaBag;
   const station = (spec.components?.schemas ?? {})["Station"] as {

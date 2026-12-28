@@ -3,8 +3,7 @@ import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 /**
  * StationDiagnosticsService (#1050): what a station can be said about, read
  * once for both `platform_help` (the help pack) and `station_context` (always
- * available). Moved out of `platform-help.tool.ts` unchanged; `unknown` is the
- * new name for "the read failed", which the help tool renders as before.
+ * available). `unknown` means the read failed.
  */
 
 const mockAnyRecords = jest
@@ -172,8 +171,8 @@ describe("StationDiagnosticsService.forStation", () => {
     expect(mockAnyRecords).not.toHaveBeenCalled();
   });
 
-  // Moved from platform-help.tool.test.ts (#1050): how excluded packs are
-  // named now reaches the agent through station_context's status.
+  // #1050: how excluded packs are named reaches the agent through
+  // station_context's status.
   it("names a custom pack the plan excludes", async () => {
     mockResolveStationPackSplit.mockResolvedValue(
       split({

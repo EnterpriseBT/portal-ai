@@ -3,9 +3,8 @@
  * set and excludes soft-deleted rows (#440, slice 1).
  *
  * `findBySourceIds` does `.select()` — the whole row, including the `data`
- * jsonb and any geometry. The sync loop calls it once per record today, so
- * batching it into 1000-id reads would drag roughly a megabyte across the
- * wire per batch to read two fields. `findBySourceIdsForSync` returns only
+ * jsonb and any geometry. In the sync writer's 1000-id reads that would drag
+ * roughly a megabyte across the wire per batch to read two fields. `findBySourceIdsForSync` returns only
  * what the writer needs to classify a record: the primary key, the source
  * id, the checksum, and the `created` / `createdBy` pair it must preserve
  * on an update.
@@ -14,7 +13,7 @@
  * `writeRecords` passes `includeDeleted: true` and resurrects prior rows via
  * `bulkResurrect`; `record-import`'s `flushBatch` does not, and neither did
  * the old per-record REST write path. The REST sync path is modelled on `flushBatch`, so
- * resurrection is **not** introduced here — see the spec's Key decision 3.
+ * resurrection is **not** introduced here.
  *
  * The statements are captured rather than executed: this asserts the shape
  * of what is built, which a real-DB integration test cannot distinguish from

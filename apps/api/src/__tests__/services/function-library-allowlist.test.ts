@@ -22,8 +22,6 @@ import {
 
 const sorted = (s: Iterable<string>) => [...s].sort();
 
-/** Names the regex deny-lists block today; slice 6 of #1370 lets a call
- *  through when the word is followed by "(". */
 describe("SQL allowlist derived from FUNCTION_LIBRARY (#1370)", () => {
   it("allows the functions allowed before, plus exactly what the platform installs", () => {
     const installed = FUNCTION_LIBRARY.filter(

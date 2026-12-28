@@ -26,7 +26,6 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
   },
 }));
 
-// Mock usersRepo
 jest.unstable_mockModule(
   "../../../db/repositories/users.repository.js",
   () => ({

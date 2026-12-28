@@ -37,8 +37,6 @@ const baseEvent = {
   metadata: { confirmationName: "Acme" },
 };
 
-// ── Tests (spec §7) ──────────────────────────────────────────────────
-
 describe("AuditService.record", () => {
   beforeEach(() => {
     mockAppend.mockReset();

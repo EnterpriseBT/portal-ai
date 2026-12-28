@@ -10,7 +10,6 @@ import type { Job as BullJob } from "bullmq";
 
 import { systemCheckProcessor } from "../../../queues/processors/system-check.processor.js";
 
-/** Create a mock BullMQ job with the given data. */
 function createMockBullJob(data: Record<string, unknown> = {}): BullJob {
   return {
     data: { jobId: "job-001", type: "system_check", ...data },
@@ -92,7 +91,6 @@ describe("systemCheckProcessor", () => {
       expect(progressValues[i]).toBeGreaterThan(progressValues[i - 1]);
     }
 
-    // First and last values
     expect(progressValues[0]).toBe(10);
     expect(progressValues[progressValues.length - 1]).toBe(100);
   });

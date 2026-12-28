@@ -94,8 +94,6 @@ describe("PortalResultsRepository Integration Tests", () => {
     } as PortalResultInsert;
   }
 
-  // ── create ───────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert and return the full row", async () => {
       const tableContent = {
@@ -118,8 +116,6 @@ describe("PortalResultsRepository Integration Tests", () => {
     });
   });
 
-  // ── findById ───────────────────────────────────────────────────
-
   describe("findById", () => {
     it("should return the result by id", async () => {
       const data = makeResult({ name: "find-me" });
@@ -140,8 +136,6 @@ describe("PortalResultsRepository Integration Tests", () => {
       expect(found).toBeUndefined();
     });
   });
-
-  // ── findByStation ──────────────────────────────────────────────
 
   describe("findByStation", () => {
     it("should return results for the given station", async () => {
@@ -169,8 +163,6 @@ describe("PortalResultsRepository Integration Tests", () => {
     });
   });
 
-  // ── update ─────────────────────────────────────────────────────
-
   describe("update", () => {
     it("should modify name and return updated row", async () => {
       const result = await repo.create(makeResult({ name: "original" }), db);
@@ -180,8 +172,6 @@ describe("PortalResultsRepository Integration Tests", () => {
       expect(updated?.name).toBe("renamed");
     });
   });
-
-  // ── softDelete ─────────────────────────────────────────────────
 
   describe("softDelete", () => {
     it("should set deleted timestamp and exclude row from subsequent reads", async () => {

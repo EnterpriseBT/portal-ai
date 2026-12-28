@@ -1,8 +1,7 @@
 /**
  * Unit tests for `OrganizationUpdateService.syncStripeCustomerName` (#907),
- * the post-commit, best-effort Stripe name sync, and
- * `auditDefaultStationChange` (#935). `apply` runs against the real
- * database in the integration suite.
+ * the post-commit, best-effort Stripe name sync. `apply` runs against the
+ * real database in the integration suite.
  */
 
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";

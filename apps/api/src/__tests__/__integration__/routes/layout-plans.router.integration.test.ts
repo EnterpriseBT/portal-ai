@@ -68,12 +68,10 @@ jest.unstable_mockModule(
   })
 );
 
-// In-memory Redis shim — caches both the legacy single-blob workbook
-// (used by google-sheets / microsoft-excel pipelines) and the chunked
-// upload-session layout that file-upload uses post-Phase-2 (see
-// docs/LARGE_FILE_PARSE_STREAMING.plan.md). Supports the methods the
-// chunked cache exercises: set / get / mget / del (variadic) /
-// scanStream.
+// In-memory Redis shim for the chunked workbook cache, which file-upload
+// sessions and the google-sheets / microsoft-excel connectors share.
+// Supports the methods that cache exercises: set / get / mget / del
+// (variadic) / scanStream.
 const redisStore = new Map<string, string>();
 jest.unstable_mockModule("../../../utils/redis.util.js", () => ({
   // The queue modules the app imports build their connection here.
@@ -285,8 +283,7 @@ function makeWorkbook(): WorkbookData {
 
 /**
  * Seed an upload session — writes one `file_uploads` row + populates
- * the chunked Redis layout the file-upload pipeline reads from
- * post-Phase-2 (`docs/LARGE_FILE_PARSE_STREAMING.plan.md`):
+ * the chunked Redis layout the file-upload pipeline reads from:
  *
  *   - `upload-session:{id}:meta`                            session meta
  *   - `upload-session:{id}:sheet:{sheetId}:rows:{0}`        dense row chunk

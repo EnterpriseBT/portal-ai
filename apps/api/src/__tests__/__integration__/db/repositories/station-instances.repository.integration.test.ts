@@ -40,7 +40,6 @@ describe("StationInstancesRepository Integration Tests", () => {
 
     const now = Date.now();
 
-    // Create user and organization
     const user = createUser(`auth0|${generateId()}`);
     await (db as ReturnType<typeof drizzle>)
       .insert(schema.users)
@@ -51,7 +50,6 @@ describe("StationInstancesRepository Integration Tests", () => {
       .values(org as never);
     orgId = org.id;
 
-    // Create a station
     stationId = generateId();
     await (db as ReturnType<typeof drizzle>).insert(schema.stations).values({
       id: stationId,
@@ -67,7 +65,6 @@ describe("StationInstancesRepository Integration Tests", () => {
       deletedBy: null,
     } as never);
 
-    // Create a connector definition
     const connDefId = generateId();
     await (db as ReturnType<typeof drizzle>)
       .insert(schema.connectorDefinitions)
@@ -89,7 +86,6 @@ describe("StationInstancesRepository Integration Tests", () => {
         deletedBy: null,
       } as never);
 
-    // Create a connector instance
     connectorInstanceId = generateId();
     await (db as ReturnType<typeof drizzle>)
       .insert(schema.connectorInstances)
@@ -137,8 +133,6 @@ describe("StationInstancesRepository Integration Tests", () => {
     } as StationInstanceInsert;
   }
 
-  // ── create ─────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert and return the full row", async () => {
       const data = makeInstance();
@@ -149,8 +143,6 @@ describe("StationInstancesRepository Integration Tests", () => {
       expect(created.connectorInstanceId).toBe(connectorInstanceId);
     });
   });
-
-  // ── findByStationId ────────────────────────────────────────────
 
   describe("findByStationId", () => {
     it("should return instances linked to the station", async () => {
@@ -167,8 +159,6 @@ describe("StationInstancesRepository Integration Tests", () => {
       expect(results).toHaveLength(0);
     });
   });
-
-  // ── hardDelete ─────────────────────────────────────────────────
 
   describe("hardDelete", () => {
     it("should remove the row permanently", async () => {

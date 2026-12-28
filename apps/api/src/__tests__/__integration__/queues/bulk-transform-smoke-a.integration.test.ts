@@ -8,8 +8,7 @@
  *  3. Enqueue a `bulk_transform` job with metadata that ties it to the
  *     seeded portal.
  *  4. Worker processes the job using a stub `BulkTransformService` that
- *     returns a fixed batch payload. (The real SQL is a Phase 2
- *     scaffold and gets manual smoke + a follow-up PR.)
+ *     returns a fixed batch payload.
  *  5. Worker terminal hook fires `PortalService.notifyJobTerminal`,
  *     which persists a synthetic assistant message + publishes a
  *     `bulk_job_terminal` event on the portal-events channel.
@@ -263,7 +262,6 @@ describe("Smoke A — bulk_transform worker pipeline (#85 Phase 2)", () => {
     const received: string[] = [];
     sub.on("message", (_chan, msg) => received.push(msg));
 
-    // Enqueue.
     await queue.add(
       "bulk_transform",
       {

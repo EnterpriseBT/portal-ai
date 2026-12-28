@@ -95,8 +95,6 @@ describe("Connector Definition Router", () => {
     await connection.end();
   });
 
-  // ── GET / ───────────────────────────────────────────────────────────
-
   describe("GET /api/connector-definitions", () => {
     it("should return an empty list when no definitions exist", async () => {
       const res = await request(app)
@@ -400,8 +398,6 @@ describe("Connector Definition Router", () => {
       expect(res.body.payload.total).toBe(1);
     });
   });
-
-  // ── GET /:id ────────────────────────────────────────────────────────
 
   describe("GET /api/connector-definitions/:id", () => {
     it("should return a connector definition by ID", async () => {

@@ -1,8 +1,8 @@
 /**
  * Integration tests for ApplicationService.ensureProvisioned (#583, slice 2).
  *
- * The single idempotent, concurrency-safe first-login path shared by the Auth0
- * webhook and the getApplicationMetadata self-heal. Run against the real DB so
+ * The single idempotent, concurrency-safe first-login path behind the
+ * getApplicationMetadata self-heal. Run against the real DB so
  * the advisory lock + find-or-create + provisioning transaction execute for
  * real — the concurrency case (7) is the whole reason this lives in
  * integration, not a mocked unit test.
@@ -144,8 +144,7 @@ describe("ApplicationService.ensureProvisioned Integration Tests", () => {
 
   it("existing user with ZERO memberships → provisions (the self-heal case), created:true", async () => {
     const auth0Sub = sub();
-    // A user row with no org/membership (webhook created the user but
-    // provisioning never completed, or a user predating provisioning).
+    // A user row with no org/membership (e.g. a user predating provisioning).
     const created = await DbService.repository.users.create(
       createUser(auth0Sub) as never
     );
@@ -584,10 +583,6 @@ describe("ApplicationService.ensureProvisioned Integration Tests", () => {
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 
-  // ── re-homed per-login audit/profile (#577, slice 6) ─────────────────
-
-  // ── sign-up alert (#1230) ───────────────────────────────────────────
-
   describe("sign-up alert (#1230)", () => {
     let notify: ReturnType<typeof jest.spyOn>;
     beforeEach(() => {
@@ -679,6 +674,8 @@ describe("ApplicationService.ensureProvisioned Integration Tests", () => {
       expect(result.created).toBe(true);
     });
   });
+
+  // ── per-login audit/profile (#577, slice 6) ─────────────────────────
 
   it("recordLoginIfNewSession: new marker → auth.login + persists marker; repeat → no-op", async () => {
     const auth0Sub = sub();
