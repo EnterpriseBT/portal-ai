@@ -289,20 +289,6 @@ export const ToolCapabilitySchema = z
 export type ToolCapability = z.infer<typeof ToolCapabilitySchema>;
 
 /**
- * Producer/transformer/consumer role — a *derived view* over the
- * capability fields (discovery D2), not a declared field. Used for docs
- * and the agent prompt.
- */
-export type ToolRole = "producer" | "transformer" | "consumer" | "none";
-
-export function deriveToolRole(cap: ToolCapability): ToolRole {
-  if (cap.writes.length > 0) return "transformer"; // reads/consumes then writes
-  if (cap.computeShape === "scan") return "producer"; // emits a row set / handle
-  if (cap.consumption.mode !== "none") return "consumer"; // reduces/visualizes a consumed set
-  return "none"; // pure-math: no record input, no output dataset
-}
-
-/**
  * Validate a custom (webhook) tool's declared capability against the
  * **pure-consumer subset** (#121 child I, discovery D7). Custom tools run
  * third-party with no backend access, so they may declare only a constrained

@@ -5,7 +5,6 @@ import {
   isPackEntitled,
   stationDataSetupFor,
   stationToolpackLabels,
-  unentitledBuiltins,
 } from "../utils/tool-packs.util";
 
 describe("ToolPackUtil.getLabel", () => {
@@ -96,25 +95,6 @@ describe("isBuiltinPackEntitled", () => {
     for (const slug of ALL_BUILTIN_SLUGS) {
       expect(isBuiltinPackEntitled(slug, ALL_BUILTIN_SLUGS)).toBe(true);
     }
-  });
-});
-
-describe("unentitledBuiltins", () => {
-  it("returns only unentitled built-ins, preserving input order", () => {
-    const entitled = new Set(["data_query"]);
-    expect(
-      unentitledBuiltins(
-        ["visualize", "data_query", "org:abc", "entity_management", "bogus"],
-        entitled
-      )
-    ).toEqual(["visualize", "entity_management"]);
-  });
-
-  it("returns an empty array when everything is entitled", () => {
-    expect(
-      unentitledBuiltins(["data_query", "visualize"], ALL_BUILTIN_SLUGS)
-    ).toEqual([]);
-    expect(unentitledBuiltins([], ALL_BUILTIN_SLUGS)).toEqual([]);
   });
 });
 

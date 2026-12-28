@@ -6,24 +6,6 @@ import { useCapabilities } from "./use-capabilities.util";
 import { ForbiddenView } from "../views/Forbidden.view";
 import { UnauthorizedState } from "../components/UnauthorizedState.component";
 
-export interface RequirePageViewState {
-  /** The caller is confirmed allowed to view the page. */
-  allowed: boolean;
-  /** The current-org query has resolved (page permissions are known). */
-  known: boolean;
-}
-
-/**
- * Whether the caller may `view` the page (#630). A page with sub-tabs backed by
- * different resources is gated by **one** id (the tabs gate on object read
- * separately). Reads the same cached current-org query the sidebar reads;
- * fail-closed once known.
- */
-export function useRequirePageView(pageId: NavPageId): RequirePageViewState {
-  const { canViewPage, capabilitiesKnown } = useCapabilities();
-  return { allowed: canViewPage(pageId), known: capabilitiesKnown };
-}
-
 /**
  * Wrap a route's view component in the page-view guard (#630). While the
  * current-org query is loading, the page renders **optimistically** (no blank on

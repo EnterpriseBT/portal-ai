@@ -3,7 +3,6 @@ import { describe, it, expect } from "@jest/globals";
 import {
   describeStationAttachmentGaps,
   listPackNames,
-  STATION_ATTACHMENT_MISSING_ACTION,
   STATION_ATTACHMENT_NO_ACCESS_ACTION,
   type StationAttachmentCounts,
 } from "../../content/station-attachments.util.js";
@@ -94,12 +93,6 @@ describe("describeStationAttachmentGaps (#674)", () => {
 // items ARE attached, so an agent relaying it can't turn "no access" into
 // "nothing attached".
 describe("the follow-up actions (#676)", () => {
-  it("tells a missing-attachment reader who can attach one (#848)", () => {
-    expect(STATION_ATTACHMENT_MISSING_ACTION).toBe(
-      "Anyone who can edit the station can attach them."
-    );
-  });
-
   it("says no-access items are attached and points at sharing, not attaching", () => {
     expect(STATION_ATTACHMENT_NO_ACCESS_ACTION).toMatch(/attached/);
     expect(STATION_ATTACHMENT_NO_ACCESS_ACTION).toMatch(

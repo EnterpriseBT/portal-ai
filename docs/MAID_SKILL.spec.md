@@ -40,7 +40,8 @@ The check, the comment-only check, the skill's two modes, the one-time cleanup, 
 }
 ```
 
-- Every `packages/*` workspace sets `includeEntryExports: true`.
+- Every `packages/*` workspace sets `includeEntryExports: true`, except `admin-cli` and `devops-cli`: their indexes are a library for a planned customer CLI, so they aren't checked.
+- `packages/core` ignores exports in `src/__tests__/environments/*.cjs`. Jest loads the default export itself, and Knip doesn't honour `@keep` on `module.exports`.
 - These are entries, so they are never reported:
 
 | Workspace | Entries |
@@ -79,17 +80,18 @@ export function findViolations({ config, baseline, baseBaseline, sources }) {}
 |---|---|
 | 1 | A baseline entry has no `reason` |
 | 2 | The baseline holds a finding the merge base's doesn't. Matched on finding type and symbol (a file by its basename), counting repeats, so a rename only needs its entry moved. Skipped when the merge base has no baseline |
-| 3 | A `@keep` tag has no reason |
+| 3 | A `@keep` tag has no reason, or its export is mentioned elsewhere, so it isn't needed |
 | 4 | `@public`, `@beta`, `@internal` or `@alias` is used. Knip treats these as exemptions, and they carry no reason |
 | 5 | A value under any `ignore…` key has no comment on its line |
+| 6 | An exported name appears nowhere else in the code, `@keep` aside. Knip counts every export of a module as used once a test imports it whole (`import * as contracts`), which hid most of core. Stories are exempt, and Astro pages count as users |
 
-It then runs Knip once and passes its output through:
+It then runs Knip once and passes its output through, less the tag hints rule 3 decides from:
 
 ```
-knip --no-progress --check-suppressions --treat-tag-hints-as-errors --treat-config-hints-as-errors
+knip --no-progress --check-suppressions --treat-config-hints-as-errors
 ```
 
-Any non-zero exit fails. Knip names each new finding with its file and line, and also fails on a stale suppression, a `@keep` on something now used, and a config entry no longer needed. On failure the wrapper prints:
+Any non-zero exit fails. Knip names each new finding with its file and line, and also fails on a stale suppression and a config entry no longer needed. On failure the wrapper prints:
 
 ```
 ✗ unused code: remove it, or keep it on purpose with `/** @keep <reason> */` on the export
@@ -177,14 +179,15 @@ None. No schema change.
 
 The two scripts test themselves with embedded fixtures, as the other check scripts do. `npm run lint:unused` always runs its fixtures first; `check:comments-only -- --self-test` runs only its own.
 
-### `scripts/check-unused.mjs` — 14 cases
+### `scripts/check-unused.mjs` — 18 cases
 
 - Clean tree passes; missing merge-base baseline skips rule 2.
 - Rule 1: missing reason; blank reason.
 - Rule 2: new symbol fails; removed symbol passes; renamed file passes; same symbol added in a second file fails; same symbol under another finding type fails.
-- Rule 3: bare `@keep` fails; with a reason passes.
+- Rule 3: bare `@keep` fails; with a reason passes; of two tags Knip calls unused, only the one mentioned elsewhere fails.
 - Rule 4: `@public` fails; the word in a string passes.
 - Rule 5: uncommented ignore fails.
+- Rule 6: an unmentioned export fails, behind a whole-module import too; a story, and an export only an Astro page uses, pass; one with a `@keep` passes.
 
 ### `scripts/check-comments-only.mjs` — 15 cases
 

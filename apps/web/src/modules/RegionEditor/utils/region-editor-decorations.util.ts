@@ -386,15 +386,6 @@ export function computeRegionDecorations(
   return decorations;
 }
 
-/** The set of decoration kinds that actually appear for the given region — used by the legend. */
-export function activeDecorationKinds(
-  decorations: RegionDecoration[]
-): DecorationKind[] {
-  const set = new Set<DecorationKind>();
-  for (const d of decorations) set.add(d.kind);
-  return Array.from(set);
-}
-
 // ── Segment overlays ──────────────────────────────────────────────────────
 
 export type SegmentOverlayKind = "field" | "pivot" | "skip";

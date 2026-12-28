@@ -253,7 +253,6 @@
   "src/__tests__/__integration__/services/tag-assignment-bulk.integration.test.ts": 2.5,
   "src/__tests__/__integration__/services/tag-tombstone.integration.test.ts": 5.3,
   "src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts": 3,
-  "src/__tests__/__integration__/services/wide-table-resync.service.integration.test.ts": 2.2,
   "src/__tests__/__integration__/services/wide-table-statement.cache.integration.test.ts": 2.1,
   "src/__tests__/__integration__/tools/agent-create-existing-key.integration.test.ts": 3,
   "src/__tests__/__integration__/tools/compute-from-handle.integration.test.ts": 0.9,

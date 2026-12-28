@@ -1,7 +1,6 @@
 /**
  * The processor is the only production caller of `adapter.syncInstance`
- * (`sync.service.ts` and `wide-table-resync.service.ts` only check that
- * it exists, then enqueue). It is therefore the single place that can
+ * (`sync.service.ts` only checks that it exists, then enqueues). It is therefore the single place that can
  * supply `jobId`, and #439's whole fix depends on it doing so —
  * `deriveSourceId` falls back to `runStartedAt` when `jobId` is absent,
  * which is exactly the per-attempt churn the ticket removes.

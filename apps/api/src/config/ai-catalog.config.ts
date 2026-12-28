@@ -706,19 +706,6 @@ export function orgEntriesForProvider(
   );
 }
 
-/** The entries an org's own `provider` account can serve `role` with at
- *  `now`, `byoOnly` included, in catalog order (#1181). */
-export function orgEntriesForRole(
-  role: AiModelRole,
-  provider: AiConnectionType,
-  now: number = Date.now(),
-  config: AiConfig = getAiConfig()
-): AiCatalogEntry[] {
-  return orgEntriesForProvider(provider, now, config).filter((e) =>
-    e.roles.includes(role)
-  );
-}
-
 const logger = createLogger({ module: "ai-catalog" });
 
 type TierModelWarner = (id: string, role: AiModelRole) => void;

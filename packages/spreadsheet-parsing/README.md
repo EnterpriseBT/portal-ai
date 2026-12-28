@@ -10,7 +10,7 @@ Consumers never reach into `src/`. They pick a subpath based on where the code w
 
 | Subpath | Runs in | Contents |
 |---|---|---|
-| `@portalai/spreadsheet-parsing` | Node **and** browser | Cross-compatible code — Zod schemas, types, pure helpers, the `interpret()` orchestrator, the `LlmBridge` namespace (prompt templates + response schemas + sampler), workbook accessors, warning codes. No Node builtins, no DOM APIs. |
+| `@portalai/spreadsheet-parsing` | Node **and** browser | Cross-compatible code — Zod schemas, types, pure helpers, the `interpret()` orchestrator, the `LlmBridge` namespace (prompt templates + response schemas), workbook accessors, warning codes. No Node builtins, no DOM APIs. |
 | `@portalai/spreadsheet-parsing/replay` | Node only | `replay(plan, workbook)` and its helpers. Uses `node:crypto` for SHA-256 checksums so the plan-driven write path matches `record-import.util.ts` byte-for-byte. Never import this from web or Storybook — Vite externalizes `node:crypto` and the bundle breaks at runtime. |
 | `@portalai/spreadsheet-parsing/ui` | Browser only | Landing zone for browser-only exports (DOM APIs, React hooks, `globalThis.crypto.subtle`, etc.). Empty today; intended for future additions. Never import from `/replay`. |
 
@@ -52,7 +52,7 @@ import {
   PLAN_VERSION,
   LayoutPlanSchema, RegionSchema, WorkbookSchema,
   interpret,
-  LlmBridge,                     // prompt + schema + sampler
+  LlmBridge,                     // prompt + schema
   computeWorkbookFingerprint,
   makeWorkbook, makeSheetAccessor,
   WarningCode,

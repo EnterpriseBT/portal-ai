@@ -45,10 +45,6 @@ export const invitationOutcomeSeverity = (
     : "success";
 };
 
-/** Whether the invite went out by email, so the link can stay tucked away. */
-export const wasEmailed = (inv: InvitationResponse): boolean =>
-  deliveryStatus(inv) === "sent";
-
 /** The Delivery column's text for an invitation's latest send. */
 export const EMAIL_STATUS_LABEL: Record<InvitationEmailStatus, string> = {
   sent: "Emailed",

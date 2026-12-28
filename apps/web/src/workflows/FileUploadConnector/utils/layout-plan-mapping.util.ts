@@ -2,12 +2,7 @@ import {
   reconcileCellValueFields,
   segmentsAreUserAuthored,
 } from "@portalai/core/contracts";
-import type {
-  InterpretRequestBody,
-  LayoutPlan,
-  RegionHint,
-  WorkbookData,
-} from "@portalai/core/contracts";
+import type { LayoutPlan, RegionHint } from "@portalai/core/contracts";
 
 import { formatBounds } from "../../../modules/RegionEditor";
 import type {
@@ -994,26 +989,4 @@ export function mergeStagedEntityOptions(
   const taken = new Set(sheetOptions.map((o) => o.value));
   const extras = stagedExtras.filter((s) => !taken.has(s.value));
   return [...sheetOptions, ...extras];
-}
-
-export function workbookToBackend(
-  workbook: Workbook
-): InterpretRequestBody["workbook"] {
-  const sheets: WorkbookData["sheets"] = workbook.sheets.map((sheet) => {
-    const cells: WorkbookData["sheets"][number]["cells"] = [];
-    for (let r = 0; r < sheet.cells.length; r++) {
-      const row = sheet.cells[r];
-      for (let c = 0; c < row.length; c++) {
-        const value = row[c];
-        if (value === null || value === "") continue;
-        cells.push({ row: r + 1, col: c + 1, value });
-      }
-    }
-    return {
-      name: sheet.name,
-      dimensions: { rows: sheet.rowCount, cols: sheet.colCount },
-      cells,
-    };
-  });
-  return { sheets };
 }

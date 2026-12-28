@@ -212,19 +212,6 @@ export function validateRegions(regions: RegionDraft[]): RegionEditorErrors {
   return all;
 }
 
-/** True when at least one region has validation errors. */
-export function hasRegionErrors(errors: RegionEditorErrors): boolean {
-  return Object.keys(errors).length > 0;
-}
-
-/** Region ids with at least one validation error — ordered by input list. */
-export function regionsWithErrors(
-  regions: RegionDraft[],
-  errors: RegionEditorErrors
-): string[] {
-  return regions.map((r) => r.id).filter((id) => errors[id] !== undefined);
-}
-
 // ---------------------------------------------------------------------------
 // Binding-level validation (overrides)
 // ---------------------------------------------------------------------------

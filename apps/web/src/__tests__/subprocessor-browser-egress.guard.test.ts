@@ -45,7 +45,6 @@ const VITE_VARS: Record<string, SubprocessorId | { notSubprocessor: string }> =
     VITE_SITE_URL: { notSubprocessor: "our own marketing site" },
     VITE_APP_SHA: { notSubprocessor: "build metadata" },
     VITE_APP_VERSION: { notSubprocessor: "build metadata" },
-    VITE_DEPLOY_MODE: { notSubprocessor: "build configuration" },
     VITE_SALES_EMAIL: { notSubprocessor: "a displayed address" },
     VITE_SUPPORT_EMAIL: { notSubprocessor: "a displayed address" },
   };

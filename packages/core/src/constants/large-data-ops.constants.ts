@@ -121,7 +121,6 @@ export const AGG_DENSITY_MAX = 5000;
  * per-tile feature count (`resolveTileMode`).
  */
 export const AGG_GRID_LEVELS = 4;
-export const AGG_CELLS_PER_AXIS = 2 ** AGG_GRID_LEVELS; // 16
 
 /**
  * Tile-generation version salt (#532). Folded into the map-tile ETag hash so a

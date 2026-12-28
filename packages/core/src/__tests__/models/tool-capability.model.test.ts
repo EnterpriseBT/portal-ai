@@ -1,6 +1,5 @@
 import {
   ToolCapabilitySchema,
-  deriveToolRole,
   customToolCapabilityError,
   ToolAuthorizationSchema,
   type ToolCapability,
@@ -292,19 +291,6 @@ describe("ToolCapabilitySchema — production contract", () => {
 });
 
 // ── Derived role ─────────────────────────────────────────────────────
-
-describe("deriveToolRole", () => {
-  it.each([
-    ["pure-math", pureMath, "none"],
-    ["reader/producer", reader, "producer"],
-    ["streaming reduce", streamingReduce, "consumer"],
-    ["bounded reduce", boundedReduce, "consumer"],
-    ["pushdown reduce", pushdownReduce, "consumer"],
-    ["writer/transformer", writer, "transformer"],
-  ] as const)("classifies %s", (_label, cap, role) => {
-    expect(deriveToolRole(cap)).toBe(role);
-  });
-});
 
 // ── Custom-pack subset (#121 child I) ────────────────────────────────
 

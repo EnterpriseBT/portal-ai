@@ -14,7 +14,6 @@ import {
   bandForZoom,
   AGG_ZOOM_THRESHOLD,
   AGG_GRID_LEVELS,
-  AGG_CELLS_PER_AXIS,
   AGG_TILE_VERSION,
 } from "../../constants/large-data-ops.constants.js";
 
@@ -73,13 +72,6 @@ describe("large-data-ops constants", () => {
 
   // #532 — nested aggregate grid + tile-version salt.
   describe("nested aggregate grid (#532)", () => {
-    it("cells-per-axis is a power of two so the grid nests across zoom", () => {
-      expect(AGG_CELLS_PER_AXIS).toBe(2 ** AGG_GRID_LEVELS);
-      // power of two ⇒ (n & (n-1)) === 0
-      expect(AGG_CELLS_PER_AXIS & (AGG_CELLS_PER_AXIS - 1)).toBe(0);
-      expect(AGG_CELLS_PER_AXIS).toBe(16);
-    });
-
     it("nesting property: cell size halves each zoom level (cellSize(z) = 2·cellSize(z+1))", () => {
       // cellSize(z) = WORLD / 2^(z + AGG_GRID_LEVELS); the world width cancels,
       // so the ratio is exactly 2 for any world width and any z.

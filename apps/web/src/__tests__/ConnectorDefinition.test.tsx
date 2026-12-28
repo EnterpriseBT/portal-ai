@@ -27,17 +27,10 @@ jest.unstable_mockModule("../api/sdk", () => ({
 
 const { render, screen, fireEvent, expectNoAxeViolations } =
   await import("./test-utils");
-const {
-  ConnectorDefinitionDataList,
-  ConnectorDefinitionDataItem,
-  ConnectorDefinitionItem,
-  ConnectorDefinitionCardUI,
-} = await import("../components/ConnectorDefinition.component");
+const { ConnectorDefinitionDataList, ConnectorDefinitionCardUI } =
+  await import("../components/ConnectorDefinition.component");
 type ConnectorDefinitionDataListProps =
   import("../components/ConnectorDefinition.component").ConnectorDefinitionDataListProps;
-type ConnectorDefinitionDataItemProps =
-  import("../components/ConnectorDefinition.component").ConnectorDefinitionDataItemProps;
-
 const makeConnectorDefinition = (
   overrides: Partial<ConnectorDefinition> = {}
 ): ConnectorDefinition => ({
@@ -84,50 +77,6 @@ describe("ConnectorDefinitionDataList", () => {
 
     expect(childrenFn).toHaveBeenCalled();
     expect(screen.getByText("list-content")).toBeInTheDocument();
-  });
-});
-
-describe("ConnectorDefinitionDataItem", () => {
-  beforeEach(() => {
-    currentGetQuery = {};
-  });
-
-  it("should pass query result to children render prop", () => {
-    const cd = makeConnectorDefinition();
-    currentGetQuery = {
-      data: { connectorDefinition: cd },
-      isSuccess: true,
-    } as Partial<GetQuery>;
-
-    const childrenFn = jest.fn((() => (
-      <div>item-content</div>
-    )) as ConnectorDefinitionDataItemProps["children"]);
-    render(
-      <ConnectorDefinitionDataItem id="cd-1">
-        {childrenFn}
-      </ConnectorDefinitionDataItem>
-    );
-
-    expect(childrenFn).toHaveBeenCalled();
-    expect(screen.getByText("item-content")).toBeInTheDocument();
-  });
-});
-
-describe("ConnectorDefinitionItem", () => {
-  it("should pass connector definition to children render prop", () => {
-    const cd = makeConnectorDefinition({ display: "MySQL" });
-    const childrenFn = jest.fn((data: ConnectorDefinition) => (
-      <div>{data.display}</div>
-    ));
-
-    render(
-      <ConnectorDefinitionItem connectorDefinition={cd}>
-        {childrenFn}
-      </ConnectorDefinitionItem>
-    );
-
-    expect(childrenFn).toHaveBeenCalledWith(cd);
-    expect(screen.getByText("MySQL")).toBeInTheDocument();
   });
 });
 

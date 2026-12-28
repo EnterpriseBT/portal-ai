@@ -20,9 +20,5 @@ export type {
 
 export { formatBounds } from "./utils/a1-notation.util";
 
-export {
-  validateRegions,
-  hasRegionErrors,
-  regionsWithErrors,
-} from "./utils/region-editor-validation.util";
+export { validateRegions } from "./utils/region-editor-validation.util";
 export type { RegionEditorErrors } from "./utils/region-editor-validation.util";

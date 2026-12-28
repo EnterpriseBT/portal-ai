@@ -31,7 +31,6 @@ Copy `apps/web/.env.example` to `apps/web/.env`; each variable is documented the
 |---|---|
 | `VITE_AUTH0_CLIENT_ID` / `_DOMAIN` / `_AUDIENCE` | Auth0 SPA config (SaaS and local dev) |
 | `VITE_AUTH0_QA_CONNECTION` | Enables the deployed QA sign-in (`/login?qa=1`); empty locally (#489) |
-| `VITE_DEPLOY_MODE` | `saas` locally; residency images read it at runtime instead |
 | `VITE_APP_VERSION` / `VITE_APP_SHA` | Build labels shown in the sidebar |
 | `VITE_API_BASE_URL` | API origin; empty means same origin (the Vite dev proxy) |
 | `VITE_SUPPORT_EMAIL` / `VITE_SALES_EMAIL` | Contact addresses shown in Help |
@@ -374,7 +373,7 @@ export const Route = createFileRoute("/things/")({
 });
 ```
 
-The guard is an **in-React hook** (`useRequirePageView`), not a TanStack
+The guard is an **in-React wrapper** (`guardedComponent`), not a TanStack
 `beforeLoad`: the auth token is only reachable through `useAuth()`, so a
 `beforeLoad` (outside React) can't fetch the current-org query. It redirects a
 denied caller to the un-gated Dashboard; an unreadable **detail** object returns

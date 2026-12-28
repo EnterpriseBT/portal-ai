@@ -1,6 +1,4 @@
 import {
-  hasRegionErrors,
-  regionsWithErrors,
   validateBindingDraft,
   validateRegion,
   validateRegionBindings,
@@ -364,16 +362,6 @@ describe("validateRegions — multi-region", () => {
     const result = validateRegions([good, bad]);
     expect(result["ok"]).toBeUndefined();
     expect(result["bad"]).toBeDefined();
-  });
-
-  test("hasRegionErrors reflects presence of errors", () => {
-    expect(hasRegionErrors(validateRegions([good]))).toBe(false);
-    expect(hasRegionErrors(validateRegions([good, bad]))).toBe(true);
-  });
-
-  test("regionsWithErrors returns failing ids in input order", () => {
-    const result = validateRegions([bad, good]);
-    expect(regionsWithErrors([bad, good], result)).toEqual(["bad"]);
   });
 });
 
