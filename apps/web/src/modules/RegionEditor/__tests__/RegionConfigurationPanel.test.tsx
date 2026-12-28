@@ -699,6 +699,84 @@ describe("RegionConfigurationPanelUI", () => {
       expect(payload.bounds).toBeUndefined();
     });
 
+    describe("a moved anchor cell when the last pivot goes (#1466)", () => {
+      const pivot = (id: string, positionCount: number) => ({
+        kind: "pivot" as const,
+        id,
+        axisName: "Quarter",
+        axisNameSource: "user" as const,
+        positionCount,
+      });
+
+      function renderAnchored(overrides: Partial<RegionDraft>) {
+        const onUpdate = jest.fn();
+        const region = segmentedRegion({
+          cellValueField: { name: "Revenue", nameSource: "user" },
+          axisAnchorCell: { row: 1, col: 0 },
+          ...overrides,
+        });
+        render(
+          <RegionConfigurationPanelUI
+            region={region}
+            entityOptions={ENTITY_OPTIONS}
+            entityOrder={["ent_a"]}
+            siblingsInSameEntity={0}
+            onUpdate={onUpdate}
+            onDelete={jest.fn()}
+          />
+        );
+        return () => ({
+          ...region,
+          ...(onUpdate.mock.calls[0][0] as Partial<RegionDraft>),
+        });
+      }
+
+      test("collapsing the crosstab clears it", () => {
+        const updated = renderAnchored({
+          headerAxes: ["row", "column"],
+          segmentsByAxis: {
+            row: [{ kind: "field", positionCount: 4 }],
+            column: [pivot("p1", 5)],
+          },
+        });
+        fireEvent.click(
+          screen.getByRole("button", { name: /collapse crosstab/i })
+        );
+        expect(updated().headerAxes).toEqual(["row"]);
+        expect(updated().axisAnchorCell).toBeUndefined();
+      });
+
+      test("collapsing keeps it while the row axis still has a pivot", () => {
+        const updated = renderAnchored({
+          headerAxes: ["row", "column"],
+          segmentsByAxis: {
+            row: [pivot("p1", 4)],
+            column: [pivot("p2", 5)],
+          },
+        });
+        fireEvent.click(
+          screen.getByRole("button", { name: /collapse crosstab/i })
+        );
+        expect(updated().axisAnchorCell).toEqual({ row: 1, col: 0 });
+      });
+
+      test.each([
+        ["converting", /^field$/i],
+        ["deleting", /^delete segment$/i],
+      ])("%s the last pivot segment clears it", (_how, button) => {
+        const updated = renderAnchored({
+          segmentsByAxis: {
+            row: [{ kind: "skip", positionCount: 1 }, pivot("p1", 3)],
+          },
+        });
+        fireEvent.click(
+          screen.getByRole("button", { name: /edit row segment 2 \(pivot\)/i })
+        );
+        fireEvent.click(screen.getByRole("button", { name: button }));
+        expect(updated().axisAnchorCell).toBeUndefined();
+      });
+    });
+
     test("no longer renders the orientation dropdown or boundsMode toggle", () => {
       render(
         <RegionConfigurationPanelUI
