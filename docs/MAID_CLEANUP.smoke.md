@@ -59,9 +59,9 @@ Do each step twice: on a portal, and on a pinned result.
 - [ ] Commit and sync it, with no transform and no pagination: the entity has 10 records (the streaming path)
 - [ ] Change the endpoint's path to `/no-such-path` and probe: the message contains "Endpoint returned HTTP 404"
 - [ ] Sync with that path: the job fails with the same "Endpoint returned HTTP 404", and the 10 records are still there
-- [ ] In a new connector, use base URL `http://localtest.me`, which resolves to 127.0.0.1: it's refused as not public, or for its port, and no response content is shown
+- [ ] In a new connector, use base URL `http://10.0.0.1.nip.io`, which resolves to a private address: the preview is refused as not public, and no response content is shown. (Not a loopback address: local development allows those on purpose)
 - [ ] On the synced entity's page, filter by a text column and sort by a number column: both work, and each column shows its label and format
-- [ ] In a portal, ask **"Show the first 10 records of `<that entity>`"**: the same column labels and values appear
+- [ ] In a portal, ask **"Show the first 10 records of `<that entity>`"**: the same values appear. The headers are the query's own column names, such as `C_NAME`
 
 ## §5 — The rest of the app, and Storybook
 
