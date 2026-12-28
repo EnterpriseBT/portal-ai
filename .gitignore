@@ -68,3 +68,6 @@ jest-unit-report.json
 
 # #1232: measure:agent-prefix dump (dev-only)
 apps/api/.agent-prefix.json
+
+# Claude Code's per-session scheduler lock
+.claude/scheduled_tasks.lock

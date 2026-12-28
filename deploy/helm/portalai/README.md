@@ -549,7 +549,8 @@ OpenAI-compatible server).
 - **No AWS runtime dependency.** `DB_MASTER_SECRET_ARN` is never set; the DB
   password is carried in the `DATABASE_URL` Secret. (AWS Marketplace
   entitlement, if enabled, is the exception: the Entitlement Service is
-  us-east-1 only.)
+  us-east-1 only.; setup:
+  [`docs/AWS_MARKETPLACE.runbook.md`](../../../docs/AWS_MARKETPLACE.runbook.md).)
 
 ## Egress
 
