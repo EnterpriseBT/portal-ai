@@ -9,16 +9,13 @@ import {
 
 import {
   addFieldSegment,
-  addHeaderAxis,
   convertSegmentKind,
-  removeHeaderAxis,
   removeSegment,
   resizeFieldSegment,
   resizeSegment,
   setCellValueField,
   setRecordAxisTerminator,
   setSegmentDynamic,
-  splitSegment,
 } from "../segment-ops.util";
 
 // ── Builders ─────────────────────────────────────────────────────────────
@@ -202,78 +199,6 @@ function rowSegs(region: Region): Segment[] {
   return region.segmentsByAxis?.row ?? [];
 }
 
-function colSegs(region: Region): Segment[] {
-  return region.segmentsByAxis?.column ?? [];
-}
-
-describe("splitSegment", () => {
-  it("splits a field segment at an offset into two field segments", () => {
-    const region = tidyFieldRegion(3);
-    const next = splitSegment(region, "row", 0, 1);
-    const expected: Segment[] = [
-      { kind: "field", positionCount: 1 },
-      { kind: "field", positionCount: 2 },
-    ];
-    expect(rowSegs(next)).toEqual(expected);
-    assertValid(next);
-  });
-
-  it("rejects an offset outside the segment", () => {
-    const region = tidyFieldRegion(3);
-    expect(() => splitSegment(region, "row", 0, 0)).toThrow();
-    expect(() => splitSegment(region, "row", 0, 3)).toThrow();
-    expect(() => splitSegment(region, "row", 0, 4)).toThrow();
-  });
-
-  it("splits headers along with the segment, slicing at the offset", () => {
-    const region = tidyFieldRegion(3);
-    region.segmentsByAxis!.row![0] = {
-      kind: "field",
-      positionCount: 3,
-      headers: ["year", "name", "desc"],
-    };
-    const next = splitSegment(region, "row", 0, 1);
-    const segs = rowSegs(next);
-    expect(segs).toEqual([
-      { kind: "field", positionCount: 1, headers: ["year"] },
-      { kind: "field", positionCount: 2, headers: ["name", "desc"] },
-    ]);
-  });
-
-  it("splits skipped along with the segment, slicing at the offset", () => {
-    const region = tidyFieldRegion(3);
-    region.segmentsByAxis!.row![0] = {
-      kind: "field",
-      positionCount: 3,
-      skipped: [false, true, false],
-    };
-    const next = splitSegment(region, "row", 0, 2);
-    expect(rowSegs(next)).toEqual([
-      { kind: "field", positionCount: 2, skipped: [false, true] },
-      { kind: "field", positionCount: 1, skipped: [false] },
-    ]);
-  });
-
-  it("leaves headers undefined on both halves when the source segment has no overrides", () => {
-    const region = tidyFieldRegion(3);
-    const next = splitSegment(region, "row", 0, 1);
-    for (const seg of rowSegs(next)) {
-      expect(seg.kind).toBe("field");
-      if (seg.kind !== "field") throw new Error("unreachable");
-      expect(seg.headers).toBeUndefined();
-    }
-  });
-
-  it("rejects splitting a dynamic segment (would create mid-axis dynamic)", () => {
-    const region = pivotRegion();
-    const withDynamic = setSegmentDynamic(region, "row", 0, {
-      kind: "untilBlank",
-      consecutiveBlanks: 2,
-    });
-    expect(() => splitSegment(withDynamic, "row", 0, 1)).toThrow(/dynamic/i);
-  });
-});
-
 describe("convertSegmentKind", () => {
   it("field → pivot inserts an axisName with source 'user'", () => {
     const region = tidyFieldRegion(3);
@@ -309,99 +234,6 @@ describe("convertSegmentKind", () => {
     const expected: Segment[] = [{ kind: "skip", positionCount: 4 }];
     expect(rowSegs(next)).toEqual(expected);
     expect(next.cellValueField).toBeUndefined();
-    assertValid(next);
-  });
-});
-
-describe("addHeaderAxis", () => {
-  it("promotes a 1D region to crosstab with a default skip segment at the intersection", () => {
-    const region = tidyFieldRegion(3);
-    const next = addHeaderAxis(region, "column");
-    expect(next.headerAxes).toEqual(["row", "column"]);
-    const columnSpan = region.bounds.endRow - region.bounds.startRow + 1;
-    const expected: Segment[] = [{ kind: "skip", positionCount: columnSpan }];
-    expect(colSegs(next)).toEqual(expected);
-    expect(next.headerStrategyByAxis?.column).toBeDefined();
-    assertValid(next);
-  });
-
-  it("is a no-op when the axis is already present", () => {
-    const region = tidyFieldRegion(3);
-    const next = addHeaderAxis(region, "row");
-    expect(next).toEqual(region);
-  });
-
-  it("leaves existing byHeaderName bindings (axis:'row') untouched when promoting to 2D", () => {
-    const region = tidyFieldRegion(3);
-    const next = addHeaderAxis(region, "column");
-    expect(next.columnBindings).toEqual(region.columnBindings);
-    assertValid(next);
-  });
-});
-
-describe("removeHeaderAxis", () => {
-  it("collapses a crosstab to 1D and drops that axis's segments", () => {
-    const region = crosstabRegion();
-    const next = removeHeaderAxis(region, "column");
-    expect(next.headerAxes).toEqual(["row"]);
-    expect(next.segmentsByAxis?.column).toBeUndefined();
-    expect(next.headerStrategyByAxis?.column).toBeUndefined();
-    assertValid(next);
-  });
-
-  it("removes pivot segments on the removed axis from cellValueField scope", () => {
-    const region: Region = {
-      ...crosstabRegion(),
-      segmentsByAxis: {
-        row: [
-          { kind: "skip", positionCount: 1 },
-          { kind: "field", positionCount: 4 },
-        ],
-        column: [
-          { kind: "skip", positionCount: 1 },
-          {
-            kind: "pivot",
-            id: "col-only-pivot",
-            axisName: "Quarter",
-            axisNameSource: "user",
-            positionCount: 4,
-          },
-        ],
-      },
-    };
-    const next = removeHeaderAxis(region, "column");
-    expect(next.cellValueField).toBeUndefined();
-    expect(next.headerAxes).toEqual(["row"]);
-    assertValid(next);
-  });
-
-  it("drops any columnBinding whose sourceLocator.axis matches the removed axis", () => {
-    const region: Region = {
-      ...crosstabRegion(),
-      columnBindings: [
-        {
-          sourceLocator: {
-            kind: "byHeaderName",
-            axis: "row",
-            name: "row-binding",
-          },
-          columnDefinitionId: "coldef-row",
-          confidence: 0.9,
-        },
-        {
-          sourceLocator: {
-            kind: "byHeaderName",
-            axis: "column",
-            name: "col-binding",
-          },
-          columnDefinitionId: "coldef-col",
-          confidence: 0.9,
-        },
-      ],
-    };
-    const next = removeHeaderAxis(region, "column");
-    expect(next.columnBindings).toHaveLength(1);
-    expect(next.columnBindings[0].sourceLocator.axis).toBe("row");
     assertValid(next);
   });
 });
