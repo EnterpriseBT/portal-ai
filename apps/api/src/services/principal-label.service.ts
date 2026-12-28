@@ -124,7 +124,6 @@ export class PrincipalLabelService {
     return out;
   }
 
-  /** One principal's label. */
   static async label(
     caller: PermissionContext,
     principal: LabelPrincipal,

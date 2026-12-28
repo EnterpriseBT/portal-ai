@@ -4,7 +4,7 @@
  * - Verifies the signed `state` token.
  * - Exchanges the auth code for a refresh token.
  * - Fetches the authenticated user's email (used as the account identity).
- * - Find-or-update the per-(org, googleAccountEmail) ConnectorInstance.
+ * - Creates a ConnectorInstance, or updates the one being reconnected.
  */
 
 import type { ConnectorSlug } from "../config/connector-types.config.js";
@@ -449,15 +449,14 @@ export class GoogleSheetsConnectorService {
   }
 
   /**
-   * Resolve the cached `WorkbookData` for a google-sheets pending
-   * instance. Mirrors `FileUploadSessionService.resolveWorkbook` so the
+   * Build a lazy `Workbook` over a google-sheets instance's cached
+   * chunks. Mirrors `FileUploadSessionService.resolveWorkbook` so the
    * layout-plan-draft service can dispatch by connectorInstanceId.
    *
    * Cache miss is fatal here — there's no S3 fallback like file-upload
    * has, and re-fetching the spreadsheet would burn Drive API quota
    * silently. The caller (frontend workflow) is expected to re-call
-   * `selectSheet` when the cache TTL has elapsed; that's also where the
-   * cache TTL collision handling described in the discovery doc lives.
+   * `selectSheet` when the cache TTL has elapsed.
    */
   static async resolveWorkbook(
     connectorInstanceId: string,

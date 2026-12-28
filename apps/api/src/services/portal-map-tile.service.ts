@@ -237,7 +237,6 @@ export interface RenderTileParams {
   /** #643: the viewing user — the tile serve resolves this caller's curated-view
    *  scope so geometry is per-user, matching the rest of the portal session. */
   userId: string;
-  /** `If-None-Match` request header, if any. */
   ifNoneMatch?: string;
   /**
    * #692: may the caller read the tile's source? A message tile belongs to a
@@ -459,8 +458,8 @@ export function aggregationFromSpec(spec: unknown): TileAggregation {
       break;
     }
   }
-  // Per-kind treatment (#337/#472): explicit `treatment` wins, else lines → raw,
-  // #532: polygons → dissolve (real geometry, never centroid bins); lines →
+  // Per-kind treatment (#337/#472/#532): explicit `treatment` wins, else
+  // polygons → dissolve (real geometry, never centroid bins); lines →
   // none (raw/hybrid); points → bins. "none" routes to the raw path via
   // `enabled:false`. colorBy selects the dissolve flavor downstream, not here.
   const treatment = kind ? resolveAggTreatment(kind, agg.treatment) : "bins";
@@ -554,7 +553,7 @@ function notFound(): ApiError {
 
 /**
  * Zoom-derived simplification tolerance in degrees ≈ one tile pixel. Zero past
- * zoom 15 (ST_AsMVGeom's own quantisation already collapses sub-pixel detail),
+ * zoom 15 (ST_AsMVTGeom's own quantisation already collapses sub-pixel detail),
  * so high-zoom tiles carry no simplification notice.
  */
 export function tileSimplifyTolerance(z: number): number {

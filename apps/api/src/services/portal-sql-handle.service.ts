@@ -12,11 +12,10 @@
  * published while staging could never reach a subscriber who learned the
  * handle id only from the tool result.)
  *
- * Phase 3 slice 0 implementation: runs the SQL once via
- * `PortalSqlService.runSqlQuery` with the row cap lifted, then chunks
- * the result in memory. Cursor-driven streaming is a follow-up; this
- * shape exercises the surrounding pipeline (snapshot + cache eviction)
- * end-to-end.
+ * `produce` runs the SQL once via `PortalSqlService.runSqlQuery` with the
+ * row cap raised to `HANDLE_ROW_CAP`. Rows past the cap are read by
+ * re-running the query: a page at a time (`getPage`) or as a stream
+ * (`streamHandle`).
  */
 
 import { randomUUID } from "crypto";
@@ -542,7 +541,7 @@ export class PortalSqlHandleService {
 
   /**
    * Drain an async row stream, staging the first ≤ `HANDLE_ROW_CAP` rows as
-   * the snapshot (+ SSE) and counting the rest without holding them — bounded
+   * the snapshot and counting the rest without holding them — bounded
    * memory, for `produceFromStream` (one-shot, `sql: null`).
    */
   private static async stageFromStream(
@@ -596,7 +595,7 @@ export class PortalSqlHandleService {
   }
 
   /**
-   * Persist a handle's rows + meta in Redis and broadcast the batch stream.
+   * Persist a handle's rows + meta in Redis.
    * Shared by `produce` (query rows) and `produceFromRows` (#124, supplied
    * rows). The stored meta carries the station/org alongside the public
    * envelope (#129): the cursor tier re-executes `sql` via PortalSqlService,

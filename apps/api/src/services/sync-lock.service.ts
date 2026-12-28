@@ -270,7 +270,8 @@ export class SyncLockService {
    * Keyed by *instance* rather than entity: a sync is already scoped to an
    * instance, and `layout_plan_commit` — the other reaper — carries the same
    * id in its metadata, so one key covers both. It matches the key the
-   * job-level entity lock already uses (`CLAUDE.md` → "Async Job State").
+   * job-level entity lock already uses (`apps/api/CLAUDE.md` → "Async Job
+   * State").
    *
    * Fail-closed by construction: a caller that cannot prove ownership does no
    * work. A delayed sync costs time; an optimistic reap costs customer data.

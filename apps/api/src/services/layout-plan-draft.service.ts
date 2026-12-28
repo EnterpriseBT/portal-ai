@@ -12,21 +12,18 @@
  *
  *   - `interpretDraft`        — pure compute, no DB writes. Runs
  *                                in-route. Returns the plan.
- *   - `prepareDraftCommit`    — sync; validates inputs, resolves the
- *                                target connector definition or
- *                                existing pending instance, mints
- *                                fresh `connectorInstanceId` /
- *                                `planId` UUIDs, and returns the
- *                                metadata the route hands to
- *                                `JobsService.create`. Does NOT touch
- *                                the database.
- *   - `runCommitDraft`        — runs in the layout-plan-commit
- *                                processor. Owns every DB write that
- *                                used to be inline — creates the
+ *   - `prepareDraftCommit`    — runs in-route; validates inputs,
+ *                                resolves the target connector
+ *                                definition or existing pending
+ *                                instance, creates the
  *                                connector_instance row (when not
- *                                `isExistingInstance`), creates the
- *                                plan row, runs the records-write
- *                                pipeline, rolls back on failure.
+ *                                `isExistingInstance`) and the plan
+ *                                row, and returns the job metadata.
+ *   - `runCommitDraft`        — runs in the layout-plan-commit
+ *                                processor. Runs the records-write
+ *                                pipeline and activates the instance;
+ *                                `rollbackFailedDraftCommit` cleans up
+ *                                after the final failed attempt.
  *
  * `prepareRecommit` / `runRecommit` are the recommit-endpoint
  * analogs (existing instance + plan; worker only writes records).
@@ -279,10 +276,9 @@ export class LayoutPlanDraftService {
    * created the `connector_instances` + `connector_instance_layout_plans`
    * rows (status="pending" for the fresh-create path) so the user could
    * navigate to the instance view immediately. This method resolves the
-   * workbook, runs the records-write pipeline, then either flips the
-   * instance to `active` on success or hard-deletes the just-created
-   * rows on failure. Existing-instance commits (the OAuth callback's
-   * pending row) are never deleted — the user can re-try.
+   * workbook, runs the records-write pipeline, then flips the instance
+   * to `active`. A failure throws; `rollbackFailedDraftCommit` cleans up
+   * once the retries are spent.
    */
   static async runCommitDraft(
     metadata: Extract<LayoutPlanCommitMetadata, { kind: "draft" }>,
@@ -609,9 +605,8 @@ export class LayoutPlanDraftService {
    * watermark — they weren't touched by this run, so the new plan
    * no longer claims them. Soft-deletes the `entity_records` rows
    * and the matching `er__<id>` wide-table rows so analytic SELECTs
-   * stop seeing them. Mirrors the post-commit reap loop in
-   * `GoogleSheetsConnectorService` / `MicrosoftExcelConnectorService`
-   * sync.
+   * stop seeing them. Mirrors the post-commit reap loop in the
+   * Google Sheets and Microsoft Excel sync adapters.
    */
   private static async reapStaleRecords(
     connectorEntityIds: string[],

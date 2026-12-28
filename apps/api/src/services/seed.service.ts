@@ -401,8 +401,7 @@ export class SeedService {
    * Tier policy convergence is owned by `portalops tier apply` (#218) —
    * the catalog is the record of truth for every policy field, and the
    * env-local `stripe_price_id` is resolved from Stripe lookup keys there;
-   * seed always inserts it null. The former seed-authoritative /
-   * operator-authoritative convergence classes (#176/#214) are superseded.
+   * seed always inserts it null.
    */
   async seedTiers(db: DbClient) {
     const existing = await DbService.repository.tiers.findBySlug(
@@ -436,7 +435,7 @@ export class SeedService {
   }
 
   /**
-   * #214 OQ2 (interim until #218): registry slugs that no live tier row
+   * #214: registry slugs that no live tier row
    * lists. A newly shipped built-in pack is fail-closed invisible until
    * tier rows allowlist it — this surfaces the forgotten-rollout case at
    * seed time (i.e. every deploy).
@@ -508,9 +507,6 @@ export class SeedService {
           version: "1.0.0",
         })
         .parse(),
-      // Phase C flipped this on once the workflow shell + interpret/commit
-      // wiring landed. Phase A originally seeded `isActive: false` to keep
-      // the UI from showing an unfinished connector.
       new GoogleSheetsConnectorDefinitionModelFactory()
         .create(SystemUtilities.id.system)
         .update({
@@ -529,9 +525,6 @@ export class SeedService {
           version: "1.0.0",
         })
         .parse(),
-      // Phase C flipped this on once the workflow shell + interpret/commit
-      // wiring landed. Phase A originally seeded `isActive: false` to keep
-      // the UI from showing an unfinished connector.
       new MicrosoftExcelConnectorDefinitionModelFactory()
         .create(SystemUtilities.id.system)
         .update({
@@ -588,8 +581,7 @@ export class SeedService {
    *
    * Idempotent, but not because ids are derived — each call mints a fresh v4
    * id and `upsertByKey` conflicts on `(organization_id, key)`, so a re-seed
-   * updates the existing row and the original id survives. (An earlier version
-   * of this comment claimed deterministic v5 UUIDs; it never did that.)
+   * updates the existing row and the original id survives.
    *
    * Only reaches the org it is given, and is only called at provisioning — see
    * the note on {@link SYSTEM_COLUMN_DEFINITIONS} for why a new entry needs a

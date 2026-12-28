@@ -1,20 +1,16 @@
 /**
  * Orchestrates the Microsoft 365 Excel OAuth callback into a
- * `ConnectorInstance`. Phase A scope:
+ * `ConnectorInstance`:
  *
  *   - Verifies the signed `state` token.
  *   - Exchanges the auth code for refresh + access + id tokens.
- *   - Decodes the id_token's `tid` claim to scope the instance to a
- *     specific Microsoft tenant. Personal MSAs use the well-known
+ *   - Decodes the id_token's `tid` claim to record the instance's
+ *     Microsoft tenant. Personal MSAs use the well-known
  *     personal tenant id `9188040d-6c67-4c5b-b112-36a304b66dad`.
  *   - Fetches Graph /me for UPN, email, displayName.
- *   - Find-or-update the per-(org, tenantId, microsoftAccountUpn)
- *     ConnectorInstance. The tenantId discriminator is what keeps a
- *     personal MSA and a work account that happen to share an email
- *     alias as **separate** instances.
+ *   - Creates a ConnectorInstance, or updates the one being reconnected.
  *
- * Phases B/D add `searchWorkbooks`, `selectWorkbook`, `sheetSlice`,
- * `resolveWorkbook`, and `fetchWorkbookForSync`.
+ * Also lists, selects, caches and re-fetches the instance's workbook.
  */
 
 import type { ConnectorSlug } from "../config/connector-types.config.js";
@@ -246,10 +242,9 @@ export class MicrosoftExcelConnectorService {
   }
 
   /**
-   * List the user's `.xlsx` workbooks. Empty `search` returns the
-   * recently-modified set; non-empty hits Graph search with `q=`. The
-   * graph service post-filters to `.xlsx` mime + extension; this
-   * method only marshals the auth + result shape.
+   * List the user's `.xlsx` workbooks, `search` filtering by filename.
+   * The graph service walks the drive and filters; this method only
+   * marshals the auth + result shape.
    */
   static async searchWorkbooks(
     input: SearchWorkbooksInput
@@ -399,7 +394,7 @@ export class MicrosoftExcelConnectorService {
   }
 
   /**
-   * Cell-rectangle endpoint backed by the cached `WorkbookData`. Cache
+   * Cell-rectangle endpoint backed by the chunked workbook cache. Cache
    * miss is fatal — the editor session is responsible for re-calling
    * `selectWorkbook` to refill the cache after TTL.
    */
@@ -441,10 +436,10 @@ export class MicrosoftExcelConnectorService {
   }
 
   /**
-   * Resolve the cached `WorkbookData` for the layout-plan-draft
-   * dispatcher. Mirrors `GoogleSheetsConnectorService.resolveWorkbook`
-   * — cache miss is fatal, no S3 fallback (sync uses
-   * `fetchWorkbookForSync` instead, landed in Phase D).
+   * Build a lazy `Workbook` over the cached chunks for the
+   * layout-plan-draft dispatcher. Mirrors
+   * `GoogleSheetsConnectorService.resolveWorkbook` — cache miss is fatal,
+   * no S3 fallback (sync uses `fetchWorkbookForSync` instead).
    */
   static async resolveWorkbook(
     connectorInstanceId: string,

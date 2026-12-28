@@ -86,9 +86,7 @@ const ACTION_MAP: Record<string, { verb: string; resourceType: string }> = {
  * semantics: explicit **deny** → explicit **allow** → implicit deny. Fail-
  * closed: an empty set denies everything.
  *
- * `check`/`can`/`visibilityPredicate` are the engine API. In #598 the engine
- * governs the migrated privileged guards; `visibilityPredicate` + object
- * `resource.*` are exercised by tests but wired into routes in #621.
+ * `check`/`can`/`visibilityPredicate` are the engine API.
  */
 export class PermissionSet {
   constructor(
@@ -314,8 +312,7 @@ export class PermissionSet {
    * `read`) on `resourceType`, or `undefined` when the caller may do it to
    * every row (an unconditional class-level allow). Fail-closed: when no allow
    * applies, a predicate that matches nothing. Resolved once (never a per-row
-   * probe, #440). Built here in #598; wired into routes in #621; `verb` added
-   * by #829 for the writable-entity list.
+   * probe, #440). The writable-entity list passes `verb` (#829).
    */
   visibilityPredicate(
     resourceType: string,

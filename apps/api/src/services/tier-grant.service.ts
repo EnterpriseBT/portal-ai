@@ -6,8 +6,8 @@
  * {@link TierService.resolveTier} → cost gate / entitlement / agent-turn
  * ceiling, with zero commerce dependency). It is written from a commercial
  * event in one place. This service lifts that write out of the Stripe webhook
- * so Stripe is one {@link TierGrantSource} among several (a cloud marketplace
- * is the next), each mapping a signed event to the same column write.
+ * so Stripe is one {@link TierGrantSource} among several (AWS Marketplace
+ * is another), each mapping a signed event to the same column write.
  *
  * A source only `resolve`s an event to an outcome; `apply` owns the D2
  * transaction (the dedup insert + the org UPDATE commit or roll back
@@ -29,7 +29,6 @@ import { createLogger } from "../utils/logger.util.js";
 
 const logger = createLogger({ module: "tier-grant" });
 
-/** Outcome vocabulary — unchanged from the Stripe webhook handler. */
 export type TierGrantOutcome =
   | "applied"
   | "noop"
@@ -71,7 +70,7 @@ export type GrantResolution =
  * resolves an event; {@link TierGrantService.apply} does the writing.
  */
 export interface TierGrantSource<E> {
-  /** The event's dedup identity (Stripe `event.id` today). */
+  /** The event's dedup identity (Stripe `event.id`, SNS `MessageId`). */
   idempotencyKey(event: E): string;
   /** Map the event to what to write, without touching the DB write path. */
   resolve(event: E): Promise<GrantResolution>;

@@ -314,7 +314,6 @@ export class FieldMappingValidationService {
 
       let counterpartCleared = false;
       if (mapping.refEntityKey && mapping.refNormalizedKey) {
-        // Look up the entity key for the mapping's connector entity
         const entity = await DbService.repository.connectorEntities.findById(
           mapping.connectorEntityId,
           tx

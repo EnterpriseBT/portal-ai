@@ -137,8 +137,8 @@ const CREATE_RULES: Record<ResourcePermissionType, CreateRule> = {
   portal: "owned", // POST /api/portals
   // POST /api/connector-entities (#829: also write on the connector).
   entity: "owned",
-  // POST /api/connector-instances. The Sheets/Excel/file-upload connect flows
-  // don't run this check yet (#710).
+  // POST /api/connector-instances, and the Sheets/Excel/file-upload connect
+  // flows (#710).
   connector_instance: "owned",
   connector_definition: "none",
   entity_group: "class", // POST /api/entity-groups
@@ -151,11 +151,10 @@ const CREATE_RULES: Record<ResourcePermissionType, CreateRule> = {
 export class PermissionService {
   /**
    * Load the caller's effective {@link PermissionSet}. Gathers the statements of
-   * every policy attached to the caller's role (mapped from `ctx.role` → the
-   * seeded role of that name) plus any direct user attachments, org-scoped, in a
-   * couple of indexed reads. No role/attachments ⇒ an empty set ⇒ fail-closed.
-   * #621 attaches the result on the request to resolve once per request for the
-   * list path; the guard below loads per call (one guard per mutation).
+   * every policy attached to the caller's roles (`ctx.roles`), groups and user,
+   * plus the grants made to them, org-scoped, in a few indexed reads. Nothing
+   * attached ⇒ an empty set ⇒ fail-closed. Each call reads again, so a route
+   * loads once and reuses the set.
    */
   static async loadSet(
     ctx: PermissionContext,

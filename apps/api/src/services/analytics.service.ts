@@ -1,7 +1,7 @@
 /**
  * Analytics Service — stateless service with static methods.
  *
- * Each method receives pre-loaded records and runs the analysis.
+ * The analysis methods take records, a record stream or a query handle.
  * All methods are organized by pack — there is no distinction between
  * "core" and "curated" at the service layer.
  */
@@ -55,9 +55,8 @@ export interface EntitySchema {
 
 export interface EntityGroupMemberContext {
   entityKey: string;
-  /** Wide-table connector_entity_id — needed by resolve_identity's
-   * Postgres-direct path (phase 3 slice 3) to call `fetchProjectedRows`
-   * without re-resolving the entity from its key. */
+  /** Matches the member to the curated views over its entity
+   * (`resolveIdentity`). */
   connectorEntityId: string;
   /** Field-mapping normalized_key — the public identifier the LLM and
    * the wide table use for this column (`c_<linkNormalizedKey>`). */
@@ -199,7 +198,7 @@ export class AnalyticsService {
   // -----------------------------------------------------------------------
 
   /**
-   * Load all data for a station into in-memory AlaSQL tables.
+   * Load a station's metadata: its entities, columns and entity groups.
    *
    * Loads the entities under the station's attached connector instances
    * and the entities behind its attached curated views (#1436: a view may be
@@ -308,19 +307,6 @@ export class AnalyticsService {
     return { entities, entityGroups };
   }
 
-  // -------------------------------------------------------------------------
-  // Cache surface — DELETED in Phase 3 slice 5.
-  //
-  // The 17 `apply*` methods + their `cache*` helpers existed to keep an
-  // in-memory AlaSQL station database coherent with each mutation tool's
-  // Postgres write. After slice 2 wired sql_query / visualize directly to
-  // Postgres and slice 3 routed every math tool through a direct Postgres
-  // row fetch, nothing read from the in-memory cache; the methods became
-  // dead weight. (#114 later made the math tools pure — they now receive
-  // rows as input rather than reading at all.) Mutation tools rely on
-  // Postgres' own read-after-write semantics now.
-  // -------------------------------------------------------------------------
-
   /**
    * Discover entity groups that have ≥2 member entities loaded in this station.
    */
@@ -334,7 +320,6 @@ export class AnalyticsService {
       loadedEntities.map((e) => [e.id, e.key])
     );
 
-    // For each loaded entity, find group memberships
     const allMemberships = (
       await Promise.all(
         loadedEntities.map((e) =>
@@ -343,13 +328,11 @@ export class AnalyticsService {
       )
     ).flat();
 
-    // Deduplicate by entityGroupId
     const groupIdSet = new Set(allMemberships.map((m) => m.entityGroupId));
 
     const entityGroups: EntityGroupContext[] = [];
 
     for (const groupId of groupIdSet) {
-      // Fetch full group + all members with related data
       const [group, members] = await Promise.all([
         repo.entityGroups.findById(groupId),
         repo.entityGroupMembers.findByEntityGroupId(groupId, {
@@ -402,9 +385,6 @@ export class AnalyticsService {
    * `LIMIT`, opens a `READ ONLY` transaction, materialises the
    * station's per-call temp view set, executes, and emits the
    * truncation envelope.
-   *
-   * The legacy AlaSQL execution path is still preloaded by
-   * `loadStation` (slice 5 deletes it) but is no longer read here.
    */
   static async sqlQuery(params: {
     sql: string;
@@ -1920,16 +1900,10 @@ export class AnalyticsService {
     return t >= 0 ? 1 - p : p;
   }
 
-  /**
-   * Chi-squared CDF.
-   */
   private static chiSquaredCDF(x: number, df: number): number {
     return this.regularizedIncompleteGamma(df / 2, x / 2);
   }
 
-  /**
-   * Two-tailed p-value for a t-statistic with df degrees of freedom.
-   */
   private static tTwoTailedPValue(t: number, df: number): number {
     return 2 * (1 - this.tCDF(Math.abs(t), df));
   }

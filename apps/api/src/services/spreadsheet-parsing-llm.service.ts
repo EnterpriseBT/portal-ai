@@ -2,11 +2,10 @@
  * LLM-backed deps factory for `@portalai/spreadsheet-parsing`.
  *
  * The parser module is a pure, leaf library — it never calls a model
- * directly. This service builds `InterpretDeps` that close over the
- * Anthropic client, the api's pino logger, and the selected model id, then
- * hand them to `interpret()` via the parser's `ClassifierFn` /
- * `AxisNameRecommenderFn` DI slots. Swapping provider, tuning retries,
- * changing the logger, or switching model families is a one-file change here.
+ * directly. This service builds `InterpretDeps` that close over the api's
+ * pino logger and the org's model selection and call the model through
+ * `AiService`, for `interpret()` to use via the parser's `ClassifierFn` /
+ * `AxisNameRecommenderFn` DI slots.
  */
 
 import type {

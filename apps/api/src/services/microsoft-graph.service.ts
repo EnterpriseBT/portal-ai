@@ -39,8 +39,8 @@ const XLSX_MIME =
  * - Depth 3 covers `/Folder/Subfolder/Sub-subfolder/file.xlsx`.
  * - Max items returned is 25 (the dropdown's display cap) so a deep
  *   drive doesn't overflow the response.
- * - The walk short-circuits once `MAX_NODES_VISITED` items have been
- *   examined to bound API cost on enormous drives.
+ * - The walk short-circuits once `ENUMERATION_MAX_NODES_VISITED` items
+ *   have been examined to bound API cost on enormous drives.
  */
 const ENUMERATION_MAX_DEPTH = 3;
 const ENUMERATION_MAX_RESULTS = 25;

@@ -2,7 +2,7 @@
  * Portal Service — orchestrates portal lifecycle.
  *
  * Responsibilities:
- *  - Creating portals and loading station data into memory
+ *  - Creating portals
  *  - Persisting portal messages (full ModelMessage[] representation)
  *  - Running the Claude agentic streaming loop and fanning out SSE events
  *  - Reconstructing full ModelMessage[] history for multi-turn continuity
@@ -100,15 +100,6 @@ import {
 const logger = createLogger({ module: "portal-service" });
 
 /**
- * #1422: a bulk transform's job report names each target's filled and added
- * counts when any target was matched by key, so neither the user nor the
- * model replaying the report reads an added record as a match. A cancelled or
- * failed job keeps the batches it wrote, so its report names them too. A job
- * that wrote only its source entity keeps the plain report. A label is
- * user-authored, and the report is replayed as the platform's note (#1423),
- * so it's quoted as data.
- */
-/**
  * #1422: a label in the report, which the model reads as the platform's note
  * and the chat renders as markdown. JSON quoting keeps its text a name for the
  * model; the code span keeps markdown from dropping the escapes or making a
@@ -139,6 +130,15 @@ function targetWritesCount(w: BulkTransformTargetWrites): string {
     : `${label}: ${w.recordsFilled} filled`;
 }
 
+/**
+ * #1422: a bulk transform's job report names each target's filled and added
+ * counts when any target was matched by key, so neither the user nor the
+ * model replaying the report reads an added record as a match. A cancelled or
+ * failed job keeps the batches it wrote, so its report names them too. A job
+ * that wrote only its source entity keeps the plain report. A label is
+ * user-authored, and the report is replayed as the platform's note (#1423),
+ * so it's quoted as data.
+ */
 function targetWritesReport(
   writesByTarget: BulkTransformTargetWrites[] | undefined
 ): string[] {
@@ -353,14 +353,6 @@ export interface PortalWithMessages {
 }
 
 // ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-// Display routing keys off each tool's declared `capability.resultKind`
-// (#121 child G) — see `resolveDisplayBlock`. The former `ROW_SET_TOOLS` /
-// `MUTATION_TOOLS` slug sets are gone; the routing reads metadata instead.
-
-// ---------------------------------------------------------------------------
 // Stream chunk handlers
 // ---------------------------------------------------------------------------
 
@@ -548,14 +540,6 @@ export function stepReminderMessage(
 }
 
 /**
- * The `prepareStep` for a portal turn (#1102): when results of the previous
- * step rendered display blocks (built-in or a custom tool's payload, both
- * via `resolveDisplayBlock`), that step gains {@link renderedBlockReminder}
- * naming those tools. The turn carries on, so a table can still be charted.
- * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
- * reminders follow the step's messages ({@link stepReminderMessage}).
- */
-/**
  * #1244: run `beforeStep` ahead of each step's own preparation, so a cancel
  * flag set while a step ran stops the turn before its next model call.
  */
@@ -569,6 +553,14 @@ export function cancellableStepPrep<A, R>(
   };
 }
 
+/**
+ * The `prepareStep` for a portal turn (#1102): when results of the previous
+ * step rendered display blocks (built-in or a custom tool's payload, both
+ * via `resolveDisplayBlock`), that step gains {@link renderedBlockReminder}
+ * naming those tools. The turn carries on, so a table can still be charted.
+ * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
+ * reminders follow the step's messages ({@link stepReminderMessage}).
+ */
 export function narrationStepPrep() {
   return ({
     steps,
@@ -653,7 +645,6 @@ export function asToolInput(value: unknown): Record<string, unknown> {
   return {};
 }
 
-/** Handle a text-delta chunk: accumulate text and send SSE. */
 /** Sent when the turn fails in our own handling rather than in the model
  *  call (#1172); fixed copy, like the AI service's. */
 export const PORTAL_TURN_FAILED_MESSAGE =
@@ -925,7 +916,7 @@ export function resolveDisplayBlock(
     // envelope instead of inline rows. Route it through the
     // streaming-table block so the frontend hydrates via the Redis
     // snapshot. The envelope is the block content verbatim (web layer
-    // detects `queryHandle` + renders QueryResultDataBlock).
+    // detects `queryHandle` + renders the table widget).
     if (toolResult != null && typeof toolResult.queryHandle === "string") {
       const handleContent = {
         type: "data-table" as const,
@@ -1019,10 +1010,6 @@ export function resolveDisplayBlock(
 }
 
 // ---------------------------------------------------------------------------
-// In-memory station data cache (keyed by portalId)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
 
@@ -1110,8 +1097,8 @@ export class PortalService {
   /**
    * Create a new portal for a station.
    *
-   * Validates the station, creates the DB row, loads station data into
-   * in-memory AlaSQL tables, and returns the portal ID plus station context.
+   * Validates the station, creates the DB row, and returns the portal ID
+   * plus station context.
    *
    * #1079: an `initialMessage` (already trimmed by the contract) is the
    * portal's first user turn. The order is fixed so an invalid or refused
@@ -1143,7 +1130,6 @@ export class PortalService {
   }): Promise<CreatePortalResult> {
     const repo = DbService.repository;
 
-    // Validate station exists and belongs to the org
     const station = await repo.stations.findById(stationId);
     if (!station || station.organizationId !== organizationId) {
       throw new ApiError(404, ApiCode.STATION_NOT_FOUND, "Station not found");
@@ -1153,8 +1139,8 @@ export class PortalService {
     // kind (#306). This used to count built-in slugs only, which made a
     // custom-only station unable to open a portal at all — a phase-1 rule that
     // outlived its era: since #214 `buildAnalyticsTools` accepts
-    // builtin-or-custom (`tools.service.ts:416`), so the executor already
-    // treats a custom-only station as valid.
+    // builtin-or-custom, so the executor already treats a custom-only
+    // station as valid.
     const enabled = await repo.stationToolpacks.findByStationId(stationId);
     const enabledPackCount = enabled.filter(
       (r) => r.builtinSlug !== null || r.organizationToolpackId !== null
@@ -2193,7 +2179,6 @@ function reconstructModelMessages(
     // matching results. Text after a tool-result belongs to the NEXT
     // assistant message (it was generated after seeing the result).
 
-    // Build a lookup for tool-result blocks keyed by toolCallId.
     const resultMap = new Map<string, Record<string, unknown>>();
     for (const block of blocks) {
       if (block.type === "tool-result" && block.toolCallId) {
@@ -2215,12 +2200,10 @@ function reconstructModelMessages(
 
     const flushStep = () => {
       if (pendingCalls.length > 0 && pendingResults.length > 0) {
-        // Emit assistant message with text + tool-calls
         coreMessages.push({
           role: "assistant",
           content: [...currentParts, ...pendingCalls],
         });
-        // Emit tool message with matching results
         coreMessages.push({ role: "tool", content: pendingResults });
         currentParts = [];
       }
@@ -2288,7 +2271,6 @@ function reconstructModelMessages(
       // they duplicate tool-result data.
     }
 
-    // Flush any remaining step
     flushStep();
 
     // Emit trailing text (assistant's final response after all tools)
@@ -2300,14 +2282,6 @@ function reconstructModelMessages(
   return { messages: coreMessages, settledCount };
 }
 
-/**
- * Load connector-instance contexts for the prompt.
- *
- * Pulled into a helper so the load order is explicit: station_instances
- * → connector_instances → connector_definitions. Returns the safe
- * projection: `id, name, display, slug`. Never includes
- * `config`, `credentials`, or `lastErrorMessage`.
- */
 /**
  * Build a fresh StationContext from current DB state. Called by both
  * the portal-creation path AND the per-message stream path
@@ -2478,6 +2452,14 @@ export async function buildStationContext(args: {
   };
 }
 
+/**
+ * Load connector-instance contexts for the prompt.
+ *
+ * Pulled into a helper so the load order is explicit: station_instances
+ * → connector_instances → connector_definitions. Returns the safe
+ * projection: `id, name, display, slug`. Never includes
+ * `config`, `credentials`, or `lastErrorMessage`.
+ */
 export async function loadConnectorInstanceContexts(
   stationId: string
 ): Promise<ConnectorInstanceContext[]> {

@@ -3,7 +3,7 @@
  * {@link TierPolicy} (#172).
  *
  * Definitions live in the DB (`tiers` table), so `resolveTier` is a read.
- * The cost gate (#169) will call it on every tool call, so it is backed by a
+ * The cost gate (#169) calls it on every tool call, so it is backed by a
  * short in-process TTL cache. An unknown/blank slug falls back to the default
  * tier and never throws — it runs inside the gate prelude on the hot path.
  */

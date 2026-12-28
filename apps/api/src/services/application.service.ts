@@ -395,7 +395,6 @@ export class ApplicationService {
       );
 
       // ── Audit (only on a fresh provision; post-commit, fail-open) ──
-      // Lifted from the webhook so both entry points audit identically.
       void AuditService.record({
         organizationId: provisioned.organization.id,
         userId: user.id,
@@ -527,7 +526,7 @@ export class ApplicationService {
 
   /** Provision a full organization for an EXISTING user (#190 — the
    *  portalai CLI's `org create` / `seed org` path). Same transaction body
-   *  the webhook uses: org + owner membership + system column definitions +
+   *  first login uses: org + owner membership + system column definitions +
    *  the Sandbox instance + the provisioned stations (#848) and their packs. */
   static async provisionOrganizationFor(
     userId: string,
@@ -712,7 +711,7 @@ export class ApplicationService {
 
     // Idempotently attach a role to a membership (org_user enum mirror +
     // user_role source of truth). lastLogin: 0 so the seeded membership never
-    // hijacks the user's current-org selector (`last_login DESC`, NULLS FIRST)
+    // hijacks the user's current-org selector (newest `last_login` wins)
     // — they switch into it explicitly.
     const ensureMembership = async (
       tx: DbTransaction,
@@ -840,7 +839,7 @@ export class ApplicationService {
     );
   }
 
-  /** The provisioning transaction body — shared by the webhook and CLI paths. */
+  /** The provisioning transaction body — shared by first login and the CLI paths. */
   private static async provisionOrganizationInTx(
     userId: string,
     tx: Parameters<Parameters<typeof DbService.transaction>[0]>[0],
@@ -859,7 +858,6 @@ export class ApplicationService {
       tx
     );
 
-    // link user to org as owner via organization_users table
     const orgUserModel = new OrganizationUserModelFactory()
       .create(systemId)
       .update({

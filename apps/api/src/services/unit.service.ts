@@ -32,7 +32,6 @@ import { ObjectAccessService } from "./object-access.service.js";
 import type { PermissionSet } from "./permission-set.js";
 import { lockOrgUnitCreates, lockUnit } from "../utils/unit-lock.util.js";
 
-/** The most units an organization can add. */
 export const MAX_ORG_UNITS = 200;
 
 const repos = () => DbService.repository;

@@ -2,7 +2,7 @@
  * Static deny-list validator for LLM-supplied SQL.
  *
  * The portal's `sql_query` tool feeds this validator before any
- * statement reaches Postgres. The check is a three-stage pipeline:
+ * statement reaches Postgres. The check is a four-stage pipeline:
  *
  *   1. Strip comments (line-by-line state machine over `--` and block
  *      comments). Stripping happens first so a reserved verb inside a
@@ -10,6 +10,9 @@
  *   2. Scan for `;` outside string literals → reject as multi-statement.
  *   3. Run the reserved-verb / system-catalog regex sweep over the
  *      stripped text.
+ *   4. Parse with Postgres's own grammar and check the shape: one plain
+ *      SELECT, unqualified names, allowlisted functions (#660). A
+ *      statement that doesn't parse is rejected.
  *
  * The deny-list is intentionally aggressive — every DML / DDL verb,
  * every server-side side-effect verb, every `pg_*` / `information_schema`
@@ -51,15 +54,11 @@ export interface PortalSqlValidationResult {
    * explicit `LIMIT` nor a top-level aggregation in the projection.
    * Callers wrap such queries in `SELECT * FROM (…) LIMIT <cap>` so an
    * unconstrained scan can't blow past the response envelope.
-   *
-   * Parser failure on otherwise-valid SQL flips this to `true` so the
-   * caller still applies the cap — a parser bug should not let an
-   * unbounded scan through.
    */
   needsImplicitLimit: boolean;
   /** #660: every relation the statement references (by relname, CTE names
    *  excluded) — checked against the session's allowed relations once the
-   *  views are resolved. Empty when the statement doesn't parse. */
+   *  views are resolved. */
   relations: ReadonlySet<string>;
 }
 
@@ -367,9 +366,8 @@ function assertNoMultiStatement(input: string): void {
       continue;
     }
     if (ch === ";") {
-      // Trailing semicolons would be fine, but the LLM consistently
-      // omits them; any `;` is treated as a multi-statement attempt.
-      // Skip trailing whitespace-only tail before flagging.
+      // A trailing `;` passes; anything after one but whitespace is a
+      // multi-statement attempt.
       const rest = input.slice(i + 1).trim();
       if (rest.length > 0) {
         throw new ApiError(

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
 /**
- * Shared row-import pipeline consumed by `CsvImportService` and `XlsxImportService`.
+ * Row-import pipeline, used by the demo seed (`DemoSeedService`).
  *
  * Takes an async iterable of raw rows (keyed by source field names) and:
  *   1. Fetches field mappings once for the entity

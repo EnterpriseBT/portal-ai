@@ -49,13 +49,6 @@ import { inflateSheetPreviewFromChunks } from "../utils/workbook-preview.util.js
 import { interpretFailure } from "../utils/interpret-error.util.js";
 
 /**
- * Connector slugs whose `resolveWorkbook` path the edit-context endpoint
- * knows how to drive — anything outside this list returns
- * `editable: false` so the UI shows a "not supported" affordance instead
- * of trying to mount the region editor against a workbook source it
- * doesn't understand.
- */
-/**
  * Connector slugs whose layout plans can be opened in the edit-plan
  * view. Cloud-only — `file-upload` is excluded because the source
  * file is a one-shot artifact: once committed, the original CSV /
