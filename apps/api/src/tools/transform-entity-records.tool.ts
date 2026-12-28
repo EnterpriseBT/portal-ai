@@ -933,9 +933,6 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
           // Surface as a structured envelope so the agent reads the
           // recommendation rather than a stringified throw.
           return toEnvelope(err);
-        } finally {
-          // No effect: `stationId` is already used above.
-          void stationId;
         }
       },
     });

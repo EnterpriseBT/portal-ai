@@ -43,7 +43,6 @@ import { WorkbookCacheService } from "./workbook-cache.service.js";
 import { xlsxToCache } from "./workbook-adapters/xlsx.adapter.js";
 import { environment } from "../environment.js";
 import { workbookCacheKey } from "../utils/connector-cache-keys.util.js";
-import { decryptCredentials } from "../utils/crypto.util.js";
 import { OAuthStateError, verifyState } from "../utils/oauth-state.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { createLogger } from "../utils/logger.util.js";
@@ -687,36 +686,6 @@ export class MicrosoftExcelConnectorService {
       nulStrippedValues: meta.nulStrippedValues ?? 0,
     };
   }
-
-  /**
-   * Linear scan over the org's microsoft-excel instances; matches by
-   * `(tenantId, microsoftAccountUpn)`. O(N) — acceptable for v1 (one
-   * human, 1–3 Microsoft accounts). Promote to a dedicated repository
-   * method when N becomes meaningful.
-   */
-  private static async findByTenantAndUpn(
-    organizationId: string,
-    connectorDefinitionId: string,
-    tenantId: string,
-    upn: string
-  ) {
-    const instances =
-      await DbService.repository.connectorInstances.findByOrgAndDefinition(
-        organizationId,
-        connectorDefinitionId
-      );
-    for (const instance of instances) {
-      const credentials = readCredentialsObject(instance.credentials);
-      if (!credentials) continue;
-      if (
-        credentials.microsoftAccountUpn === upn &&
-        credentials.tenantId === tenantId
-      ) {
-        return instance;
-      }
-    }
-    return undefined;
-  }
 }
 
 function stripXlsxExtension(name: string): string {
@@ -754,20 +723,6 @@ function mapGraphError(err: unknown): ApiError {
     ApiCode.MICROSOFT_EXCEL_FETCH_FAILED,
     err instanceof Error ? err.message : "Unknown error"
   );
-}
-
-function readCredentialsObject(value: unknown): Record<string, unknown> | null {
-  if (typeof value === "object" && value !== null) {
-    return value as Record<string, unknown>;
-  }
-  if (typeof value === "string") {
-    try {
-      return decryptCredentials(value) as unknown as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 /**

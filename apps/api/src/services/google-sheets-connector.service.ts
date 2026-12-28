@@ -30,7 +30,6 @@ import { WorkbookCacheService } from "./workbook-cache.service.js";
 import { googleSheetsAdapter } from "../adapters/google-sheets/google-sheets.adapter.js";
 import { environment } from "../environment.js";
 import { workbookCacheKey } from "../utils/connector-cache-keys.util.js";
-import { decryptCredentials } from "../utils/crypto.util.js";
 import { OAuthStateError, verifyState } from "../utils/oauth-state.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { stripNul } from "../utils/nul-character.util.js";
@@ -534,46 +533,6 @@ export class GoogleSheetsConnectorService {
       colEnd: input.colEnd,
     };
     return sliceSheetRectangleFromChunks(prefix, sheetMeta, query);
-  }
-
-  /**
-   * Linear scan over the org's google-sheets instances; decrypts each
-   * credentials blob to match by email. O(N) — acceptable for v1 (one
-   * human, 1–3 Google accounts). Promote to a dedicated repository
-   * method when N becomes meaningful.
-   */
-  private static async findByEmail(
-    organizationId: string,
-    connectorDefinitionId: string,
-    email: string
-  ) {
-    const instances =
-      await DbService.repository.connectorInstances.findByOrgAndDefinition(
-        organizationId,
-        connectorDefinitionId
-      );
-    for (const instance of instances) {
-      if (
-        typeof instance.credentials === "object" &&
-        instance.credentials !== null &&
-        (instance.credentials as Record<string, unknown>).googleAccountEmail ===
-          email
-      ) {
-        return instance;
-      }
-      // The repository's `findByOrgAndDefinition` already decrypts, so the
-      // string-credentials branch shouldn't normally fire. Keep a fallback
-      // for defensive coverage and to match other repository code paths.
-      if (typeof instance.credentials === "string") {
-        try {
-          const decoded = decryptCredentials(instance.credentials);
-          if (decoded.googleAccountEmail === email) return instance;
-        } catch {
-          /* skip rows with un-decryptable credentials */
-        }
-      }
-    }
-    return undefined;
   }
 }
 

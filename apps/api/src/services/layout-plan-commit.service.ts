@@ -1190,11 +1190,6 @@ export class LayoutPlanCommitService {
       }
     });
 
-    // `fieldMappings` is imported above only to satisfy the type-check that
-    // the soft-delete cascade tests reference this subtree consistently —
-    // actual mapping writes happen in reconcileFieldMappings.
-    void fieldMappings;
-
     return { created, updated, unchanged, invalid };
   }
 }

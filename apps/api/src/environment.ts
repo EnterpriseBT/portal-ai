@@ -340,13 +340,6 @@ export const environment = {
     process.env.LAYOUT_PLAN_COMMIT_LOCK_WAIT_MS || String(15 * 60 * 1000),
     10
   ),
-  // Read by nothing: it capped the multipart upload path, now replaced by the
-  // streaming pipeline (presigned-URL → S3 → server-side stream), whose cap
-  // is UPLOAD_MAX_FILE_SIZE_BYTES.
-  FILE_UPLOAD_PARSE_MAX_BYTES: parseInt(
-    process.env.FILE_UPLOAD_PARSE_MAX_BYTES || String(25 * 1024 * 1024),
-    10
-  ),
   // Body-parser cap for `express.json()`. Post-streaming-cutover, no
   // legitimate request body exceeds a few MB (layout plans + region hints).
   REQUEST_JSON_LIMIT_BYTES: parseInt(

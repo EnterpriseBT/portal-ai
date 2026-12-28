@@ -6,7 +6,6 @@ import {
 } from "../plan/index.js";
 import { makeWorkbook } from "../workbook/helpers.js";
 import type { Workbook, WorkbookData } from "../workbook/types.js";
-import { computeChecksum } from "./checksum.js";
 import { detectRegionDrift, missingSheetDrift, rollUpDrift } from "./drift.js";
 import { extractRecords } from "./extract-records.js";
 
@@ -59,8 +58,5 @@ export async function replay(
   }
 
   const drift = rollUpDrift(regionDrifts);
-  // Prevent unused-import warnings when downstream consumers import the
-  // `computeChecksum` re-export only for its type (rare but possible).
-  void computeChecksum;
   return { records, drift };
 }
