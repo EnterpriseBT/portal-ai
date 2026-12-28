@@ -50,8 +50,6 @@ export type MicrosoftExcelListWorkbooksResponsePayload = z.infer<
 
 // ── POST /api/connectors/microsoft-excel/instances/:id/select-workbook
 
-// #745: an unknown key is a 400 naming it, not silently dropped.
-
 /** SDK-side input bundles the path id with the body. */
 export const MicrosoftExcelSelectWorkbookRequestSchema = z.object({
   connectorInstanceId: z.string().min(1),
