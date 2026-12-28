@@ -500,9 +500,6 @@ export const BulkTransformExpressionSchema = z.discriminatedUnion("kind", [
     writes: z.array(BulkTransformWriteSchema).min(1),
   }),
 ]);
-export type BulkTransformExpression = z.infer<
-  typeof BulkTransformExpressionSchema
->;
 
 export const BulkTransformMetadataSchema = z.object({
   /** Source entity to scan; locked during the job (`JOB_LOCK_SCOPES`). */

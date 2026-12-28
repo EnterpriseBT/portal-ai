@@ -58,5 +58,3 @@ export const MarkdownCodeBlock: React.FC<MarkdownCodeProps> = (props) =>
       <code>{props.code}</code>
     </Box>
   );
-
-export default MarkdownCodeBlock;

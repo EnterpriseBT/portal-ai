@@ -4,7 +4,6 @@ import { UseQueryResult } from "@tanstack/react-query";
 import type {
   ConnectorInstanceApi,
   ConnectorInstanceListRequestQuery,
-  ConnectorInstanceListResponsePayload,
   ConnectorInstanceListWithDefinitionResponsePayload,
   ConnectorInstanceGetResponsePayload,
   ObjectCapabilities,
@@ -22,20 +21,6 @@ import { ApiError } from "../utils";
 import { RouterLink } from "./RouterLink.component";
 import { TagChipListUI } from "./TagChipList.component";
 import { ConnectorAvatarUI } from "./ConnectorAvatar.component";
-
-export interface ConnectorInstanceDataListProps {
-  query: ConnectorInstanceListRequestQuery;
-  children: (
-    data: UseQueryResult<ConnectorInstanceListResponsePayload, ApiError>
-  ) => React.ReactNode;
-}
-
-export const ConnectorInstanceDataList = (
-  props: ConnectorInstanceDataListProps
-) => {
-  const res = sdk.connectorInstances.list(props.query);
-  return props.children(res);
-};
 
 export interface ConnectorInstanceWithDefinitionDataListProps {
   query: ConnectorInstanceListRequestQuery;

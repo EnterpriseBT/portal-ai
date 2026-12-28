@@ -1,5 +1,4 @@
 import {
-  ConnectorDefinitionGetResponsePayload,
   ConnectorDefinitionListRequestQuery,
   ConnectorDefinitionListResponsePayload,
 } from "@portalai/core/contracts";
@@ -27,31 +26,6 @@ export const ConnectorDefinitionDataList = (
 ) => {
   const res = sdk.connectorDefinitions.list(props.query);
   return props.children(res);
-};
-
-export interface ConnectorDefinitionDataItemProps {
-  id: string;
-  children: (
-    data: UseQueryResult<ConnectorDefinitionGetResponsePayload, ApiError>
-  ) => React.ReactNode;
-}
-
-export const ConnectorDefinitionDataItem = (
-  props: ConnectorDefinitionDataItemProps
-) => {
-  const res = sdk.connectorDefinitions.get(props.id);
-  return props.children(res);
-};
-
-export interface ConnectorDefinitionItemProps {
-  connectorDefinition: ConnectorDefinition;
-  children: (data: ConnectorDefinition) => React.ReactNode;
-}
-
-export const ConnectorDefinitionItem = (
-  props: ConnectorDefinitionItemProps
-) => {
-  return props.children(props.connectorDefinition);
 };
 
 export interface ConnectorDefinitionCardUIProps {

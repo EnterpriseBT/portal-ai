@@ -28,9 +28,6 @@ export * from "./invitation.contract.js";
 export * from "./grant.contract.js";
 export * from "./rbac-authoring.contract.js";
 
-/** User-Organization contracts — schemas & types */
-export * from "./user-organization.contract.js";
-
 /** User-Membership contracts (org switcher, #201) — schemas & types */
 export * from "./user-membership.contract.js";
 

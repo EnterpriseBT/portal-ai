@@ -15,7 +15,6 @@ import {
   regionDraftsToHints,
   remapSelectedRegionId,
   splitPlanRegionsBySheet,
-  workbookToBackend,
 } from "../utils/layout-plan-mapping.util";
 
 const makeWorkbook = (): Workbook => ({
@@ -872,57 +871,6 @@ describe("overallConfidenceFromPlan", () => {
         confidence: { overall: 0.42, perRegion: {} },
       })
     ).toBe(0.42);
-  });
-});
-
-describe("workbookToBackend", () => {
-  it("converts dense cells to sparse 1-based WorkbookCell tuples", () => {
-    const wb = workbookToBackend(makeWorkbook());
-    expect(wb.sheets).toHaveLength(2);
-
-    const alpha = wb.sheets[0];
-    expect(alpha.name).toBe("Alpha");
-    expect(alpha.dimensions).toEqual({ rows: 3, cols: 2 });
-    expect(alpha.cells).toEqual(
-      expect.arrayContaining([
-        { row: 1, col: 1, value: "Name" },
-        { row: 1, col: 2, value: "Email" },
-        { row: 3, col: 2, value: "bob@example.com" },
-      ])
-    );
-
-    const beta = wb.sheets[1];
-    expect(beta.cells).toEqual(
-      expect.arrayContaining([
-        { row: 1, col: 1, value: "onlyvalue" },
-        { row: 2, col: 1, value: 42 },
-      ])
-    );
-  });
-
-  it("skips empty strings and null cells", () => {
-    const wb = workbookToBackend({
-      sheets: [
-        {
-          id: "s",
-          name: "S",
-          rowCount: 2,
-          colCount: 3,
-          cells: [
-            ["a", "", "b"],
-            [null, null, null],
-          ],
-        },
-      ],
-    });
-    const cells = wb.sheets[0].cells;
-    expect(cells).toHaveLength(2);
-    expect(cells).toEqual(
-      expect.arrayContaining([
-        { row: 1, col: 1, value: "a" },
-        { row: 1, col: 3, value: "b" },
-      ])
-    );
   });
 });
 

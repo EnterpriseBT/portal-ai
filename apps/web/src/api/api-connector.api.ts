@@ -6,7 +6,7 @@
  * established by `connector-entities.api`.
  */
 
-import type { ApiAuthConfig, ApiEndpointConfig } from "@portalai/core/models";
+import type { ApiEndpointConfig } from "@portalai/core/models";
 import type {
   CreateApiEndpointColumnDraft,
   DiscoverColumnsRequestBody,
@@ -53,10 +53,6 @@ export interface PatchApiEndpointBody {
   label?: string;
   config?: Partial<ApiEndpointConfig>;
 }
-
-// Re-exported here so consumers don't have to reach into the deeper
-// @portalai/core path for the auth shape.
-export type { ApiAuthConfig };
 
 // ── URL builders ─────────────────────────────────────────────────────
 

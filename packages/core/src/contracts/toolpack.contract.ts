@@ -54,7 +54,6 @@ export type BuiltinToolpackRecord = z.infer<typeof BuiltinToolpackRecordSchema>;
 export const AuthHeadersStatusSchema = z.object({
   has: z.boolean(),
 });
-export type AuthHeadersStatus = z.infer<typeof AuthHeadersStatusSchema>;
 
 /**
  * Signing-secret presence marker. The plaintext is returned only on
@@ -65,7 +64,6 @@ export type AuthHeadersStatus = z.infer<typeof AuthHeadersStatusSchema>;
 export const SigningSecretStatusSchema = z.object({
   has: z.boolean(),
 });
-export type SigningSecretStatus = z.infer<typeof SigningSecretStatusSchema>;
 
 export const CustomToolpackRecordSchema = z.object({
   id: z.string(),

@@ -81,6 +81,8 @@ _Auth: ambient AWS credentials (SSO / `AWS_PROFILE` / CI OIDC); per-env scoping 
 
 ## Auth0
 
+Runbook: [`docs/AUTH0_CLI_OPS.md`](AUTH0_CLI_OPS.md).
+
 _Auth: `auth0` CLI, authenticated per-tenant (`auth0 login`). **Each environment has its own Auth0 tenant — `local` and `app-dev` are separate** (`app-dev` → `portalsai-staging.us.auth0.com`); select the target tenant with `auth0 tenants use <tenant>` before running directory ops, and never assume a change in one tenant reflects in the other. `prod` has its own tenant. The `auth0` CLI is non-interactive with a global `--json` flag; exact subcommand syntax is pinned in [#226](https://github.com/EnterpriseBT/portal-ai/issues/226)._
 
 | Operation | Category | Envs | Owning CLI | Command | Operable? | Guide ref | Disposition |

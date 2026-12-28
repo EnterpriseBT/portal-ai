@@ -97,10 +97,6 @@ export const DemoOrganizationCreateInputSchema = z
   })
   .strict();
 
-export type DemoOrganizationCreateInput = z.infer<
-  typeof DemoOrganizationCreateInputSchema
->;
-
 /**
  * Request body for PATCH /api/organization/:id (#907): a rename, a time zone
  * (#1407), or both, which need `org.write`. #1114 removed

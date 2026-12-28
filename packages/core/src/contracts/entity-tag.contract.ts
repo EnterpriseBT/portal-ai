@@ -29,8 +29,6 @@ export const EntityTagWithUsageSchema = EntityTagSchema.extend({
   usage: TagUsageSchema.optional(),
 });
 
-export type EntityTagWithUsage = z.infer<typeof EntityTagWithUsageSchema>;
-
 // ── List ──────────────────────────────────────────────────────────────
 
 export const EntityTagListRequestQuerySchema =

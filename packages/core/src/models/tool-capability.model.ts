@@ -43,7 +43,6 @@ export const OnOverflowSchema = z.enum([
   "decompose", // map-assign + sample-reduce
   "error", // COMPUTE_INPUT_TOO_LARGE
 ]);
-export type OnOverflow = z.infer<typeof OnOverflowSchema>;
 
 /**
  * How a tool can take its dataset — a ceiling, not a mandate
@@ -114,7 +113,6 @@ export const OnLargeSchema = z.enum([
   "sample", // reservoir-sample to the threshold, flagged in the result
   "error", // throw COMPUTE_OUTPUT_TOO_LARGE
 ]);
-export type OnLarge = z.infer<typeof OnLargeSchema>;
 
 /**
  * Output cardinality — the declared mirror of `consumption` (#161). The
@@ -289,20 +287,6 @@ export const ToolCapabilitySchema = z
     }
   });
 export type ToolCapability = z.infer<typeof ToolCapabilitySchema>;
-
-/**
- * Producer/transformer/consumer role — a *derived view* over the
- * capability fields (discovery D2), not a declared field. Used for docs
- * and the agent prompt.
- */
-export type ToolRole = "producer" | "transformer" | "consumer" | "none";
-
-export function deriveToolRole(cap: ToolCapability): ToolRole {
-  if (cap.writes.length > 0) return "transformer"; // reads/consumes then writes
-  if (cap.computeShape === "scan") return "producer"; // emits a row set / handle
-  if (cap.consumption.mode !== "none") return "consumer"; // reduces/visualizes a consumed set
-  return "none"; // pure-math: no record input, no output dataset
-}
 
 /**
  * Validate a custom (webhook) tool's declared capability against the

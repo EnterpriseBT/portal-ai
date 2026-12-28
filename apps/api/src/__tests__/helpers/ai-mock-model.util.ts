@@ -173,13 +173,6 @@ export function mockHangingModel(): MockLanguageModelV3 {
   } as never);
 }
 
-/** The prompt text each call received, generate and stream calls in order. */
-export function promptsOf(model: MockLanguageModelV3): string[] {
-  return [...model.doGenerateCalls, ...model.doStreamCalls].map((c) =>
-    promptText(c as unknown as CallOptions)
-  );
-}
-
 /** The shape the old per-file `generateObject` fakes returned. */
 export interface LegacyObjectResult {
   object: unknown;

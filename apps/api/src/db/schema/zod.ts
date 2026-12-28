@@ -46,7 +46,6 @@ import { organizationAiModels } from "./organization-ai-models.table.js";
 import { organizationAiCredentials } from "./organization-ai-credentials.table.js";
 import { periodSets } from "./period-sets.table.js";
 import { units } from "./units.table.js";
-import { periodSetPeriods } from "./period-set-periods.table.js";
 import { periodSetReferences } from "./period-set-references.table.js";
 import { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
 import { fileUploads } from "./file-uploads.table.js";
@@ -547,20 +546,10 @@ export const PeriodSetInsertSchema = createInsertSchema(periodSets);
 export type PeriodSetSelect = z.infer<typeof PeriodSetSelectSchema>;
 export type PeriodSetInsert = z.infer<typeof PeriodSetInsertSchema>;
 
-export const PeriodSetPeriodSelectSchema = createSelectSchema(periodSetPeriods);
-export const PeriodSetPeriodInsertSchema = createInsertSchema(periodSetPeriods);
-export type PeriodSetPeriodSelect = z.infer<typeof PeriodSetPeriodSelectSchema>;
-export type PeriodSetPeriodInsert = z.infer<typeof PeriodSetPeriodInsertSchema>;
-
 export const PeriodSetReferenceSelectSchema =
   createSelectSchema(periodSetReferences);
-export const PeriodSetReferenceInsertSchema =
-  createInsertSchema(periodSetReferences);
 export type PeriodSetReferenceSelect = z.infer<
   typeof PeriodSetReferenceSelectSchema
->;
-export type PeriodSetReferenceInsert = z.infer<
-  typeof PeriodSetReferenceInsertSchema
 >;
 
 // ── Connector Instance Layout Plans ──────────────────────────────────
@@ -616,17 +605,9 @@ export const MapDissolveGeometrySelectSchema = createSelectSchema(
   mapDissolveGeometries
 );
 
-/** Zod schema for inserting into `map_dissolve_geometries`. */
-export const MapDissolveGeometryInsertSchema = createInsertSchema(
-  mapDissolveGeometries
-);
-
 /** Inferred types */
 export type MapDissolveGeometrySelect = z.infer<
   typeof MapDissolveGeometrySelectSchema
->;
-export type MapDissolveGeometryInsert = z.infer<
-  typeof MapDissolveGeometryInsertSchema
 >;
 
 // ── API Endpoint Configs ──────────────────────────────────────────────

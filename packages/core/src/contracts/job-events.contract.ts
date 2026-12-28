@@ -27,5 +27,3 @@ export const JobBatchEventSchema = z.object({
   rowIds: z.array(z.string()).optional(),
   failureCount: z.number().int().nonnegative().optional(),
 });
-
-export type JobBatchEvent = z.infer<typeof JobBatchEventSchema>;

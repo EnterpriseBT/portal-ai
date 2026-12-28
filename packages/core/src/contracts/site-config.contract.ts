@@ -43,7 +43,6 @@ export const PublicSiteRoleModelsSchema = z.strictObject({
     })
   ),
 });
-export type PublicSiteRoleModels = z.infer<typeof PublicSiteRoleModelsSchema>;
 
 /** One marketing pricing card. */
 export const PublicSiteTierSchema = z.strictObject({

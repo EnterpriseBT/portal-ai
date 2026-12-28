@@ -547,7 +547,6 @@ export function validateStatements(
 /** A policy/role is `system` (immutable, seeded) or `custom` (org-defined). */
 export const RBAC_KINDS = ["system", "custom"] as const;
 export const RbacKindSchema = z.enum(RBAC_KINDS);
-export type RbacKind = z.infer<typeof RbacKindSchema>;
 
 /** The principals a policy can attach to (#622 adds `group`). */
 export const POLICY_PRINCIPAL_TYPES = ["user", "role", "group"] as const;

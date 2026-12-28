@@ -111,17 +111,6 @@ export function isPackEntitled(
 }
 
 /**
- * The subset of `packs` that are built-in slugs outside `entitledSlugs`,
- * in input order. Non-built-in refs are never returned.
- */
-export function unentitledBuiltins(
-  packs: readonly string[],
-  entitledSlugs: ReadonlySet<string>
-): string[] {
-  return packs.filter((p) => isBuiltinToolpackSlug(p) && !entitledSlugs.has(p));
-}
-
-/**
  * #1055: how a station stands with entity data, for its attachment notice,
  * classified the way the API does for the assistant (`stationDataSetup`).
  * Built-in packs split by the plan; any other ref is a custom pack, usable

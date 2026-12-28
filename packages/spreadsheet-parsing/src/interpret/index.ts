@@ -232,13 +232,9 @@ export type { InterpretRuntimeInput } from "./state.js";
 export type { InterpretDeps } from "./deps.js";
 export type {
   AxisNameRecommenderFn,
-  AxisNameRecommenderResult,
   ClassifierFn,
   ClassifierCandidate,
-  ClassifierResult,
   ColumnClassification,
   ColumnDefinitionCatalogEntry,
-  LlmUsage,
-  ParserLogger,
   RecordsAxisNameSuggestion,
 } from "./deps.js";

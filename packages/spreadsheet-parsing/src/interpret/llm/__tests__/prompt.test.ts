@@ -2,7 +2,6 @@ import { describe, it, expect } from "@jest/globals";
 
 import {
   MAX_AXIS_LABELS,
-  MAX_SHEET_SAMPLE,
   buildAxisNameRecommenderPrompt,
   buildClassifierPrompt,
 } from "../prompt.js";
@@ -109,9 +108,5 @@ describe("buildAxisNameRecommenderPrompt", () => {
       axisLabels: ["Jan", "Feb", "Mar", "Apr"],
     });
     expect(prompt).toMatchSnapshot();
-  });
-
-  it("exposes MAX_SHEET_SAMPLE constants for downstream sampler coordination", () => {
-    expect(MAX_SHEET_SAMPLE).toEqual({ rows: 200, cols: 30 });
   });
 });

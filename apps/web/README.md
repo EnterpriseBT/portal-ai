@@ -31,7 +31,6 @@ Copy `apps/web/.env.example` to `apps/web/.env`; each variable is documented the
 |---|---|
 | `VITE_AUTH0_CLIENT_ID` / `_DOMAIN` / `_AUDIENCE` | Auth0 SPA config (SaaS and local dev) |
 | `VITE_AUTH0_QA_CONNECTION` | Enables the deployed QA sign-in (`/login?qa=1`); empty locally (#489) |
-| `VITE_DEPLOY_MODE` | `saas` locally; residency images read it at runtime instead |
 | `VITE_APP_VERSION` / `VITE_APP_SHA` | Build labels shown in the sidebar |
 | `VITE_API_BASE_URL` | API origin; empty means same origin (the Vite dev proxy) |
 | `VITE_SUPPORT_EMAIL` / `VITE_SALES_EMAIL` | Contact addresses shown in Help |
@@ -160,7 +159,7 @@ We use descriptive suffixes to indicate the type and purpose of each file:
   - `API_BASE_URL`, `DEFAULT_THEME`
 
 - **Interfaces & Types**: PascalCase
-  - `UserProfile`, `ApiResponse`, `ThemeName`
+  - `UserProfile`, `HttpErrorProps`, `ThemeName`
 
 ### Component Structure
 
@@ -235,7 +234,7 @@ workflows/
 - Tests (`*.test.tsx`) in the `__tests__/` subfolder — co-located with the workflow
 - Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the workflow
 - Each workflow exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
-- `index.ts` re-exports the public API
+- `index.ts` re-exports only what something outside the folder imports; an unused re-export fails `lint:unused`
 
 ### Modules
 
@@ -250,7 +249,7 @@ Use a module (not a workflow) when:
 ```
 modules/
   RegionEditor/
-    index.ts                              # Barrel exports — public surface for consumers
+    index.ts                              # Barrel exports: only what consumers import
     RegionEditor.component.tsx            # Container + pure UI component
     RegionDrawingStep.component.tsx       # Substep / panel (if multi-step)
     ReviewStep.component.tsx              # Substep / panel
@@ -271,7 +270,7 @@ modules/
 - Tests (`*.test.tsx`) in the `__tests__/` subfolder — co-located with the module
 - Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the module
 - Each module exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
-- `index.ts` re-exports the public API
+- `index.ts` re-exports only what something outside the folder imports; an unused re-export fails `lint:unused`
 
 **Bootstrap imports a module's `register.util`, never its barrel (#1131).** A barrel re-exports the module's heavy components, so importing it from `main.tsx` puts them in every page's first load: MapLibre did, despite its lazy gate. A heavy widget loads behind `React.lazy` in its gate (`MapWidgetGate`, `D3WidgetGate`). `bootstrap-imports.guard.test.ts` names the cause, and the bundle budget (below) measures the result.
 
@@ -374,7 +373,7 @@ export const Route = createFileRoute("/things/")({
 });
 ```
 
-The guard is an **in-React hook** (`useRequirePageView`), not a TanStack
+The guard is an **in-React wrapper** (`guardedComponent`), not a TanStack
 `beforeLoad`: the auth token is only reachable through `useAuth()`, so a
 `beforeLoad` (outside React) can't fetch the current-org query. It redirects a
 denied caller to the un-gated Dashboard; an unreadable **detail** object returns

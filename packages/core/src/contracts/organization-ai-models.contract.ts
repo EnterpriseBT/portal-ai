@@ -150,7 +150,5 @@ export type OrganizationAiModelsPatchRequestBody = z.infer<
   typeof OrganizationAiModelsPatchRequestBodySchema
 >;
 
-export const OrganizationAiModelsPatchResponsePayloadSchema =
-  OrganizationAiModelsGetResponsePayloadSchema;
 export type OrganizationAiModelsPatchResponsePayload =
   OrganizationAiModelsGetResponsePayload;

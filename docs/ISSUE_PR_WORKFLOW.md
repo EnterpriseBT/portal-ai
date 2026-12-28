@@ -95,6 +95,15 @@ Three automated and deployed tiers build on it (#489):
 - **Runbook:** setup, rotation and incidents are in `docs/E2E_DEPLOYED_QA.runbook.md`.
 - **Prod releases:** a prod release that first carries a new vendor-side step needs that step done first (#854).
 
+## Cleaning up with `/maid`
+
+`lint:unused` stops new unused code at the PR (`docs/CI.md` → "Unused code"). The `/maid` skill covers what takes judgment: needless comments, code only tests use, unused assets, stale guidance and duplicates.
+
+- **`/maid`, on a branch:** after implementation, before `/code-review`, so the review reads the smaller diff. It edits only files the branch changed and docs the change made stale, and leaves the edits uncommitted for you to check. It isn't a merge-gate row.
+- **`/maid sweep [area]`, on the whole repo:** run by hand; `/release` offers it. It opens one draft PR of at most 400 changed lines and 25 files, skips files other open PRs change, and opens nothing while an earlier sweep PR is open. The PR takes the chore row of the coverage matrix.
+
+Both report what was removed, with evidence, and what was left alone and why. Read the second list: an unused limit or validator can be a missing call.
+
 ## After merge
 
 - `git checkout main && git pull --ff-only origin main`

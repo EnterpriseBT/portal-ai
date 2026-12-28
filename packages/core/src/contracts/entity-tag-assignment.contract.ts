@@ -50,10 +50,6 @@ export const ConnectorEntityWithTagsSchema = ConnectorEntitySchema.extend({
   tags: z.array(EntityTagSchema),
 });
 
-export type ConnectorEntityWithTags = z.infer<
-  typeof ConnectorEntityWithTagsSchema
->;
-
 export const ConnectorEntityListWithTagsResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     /** #688: each row with the caller's capabilities. */

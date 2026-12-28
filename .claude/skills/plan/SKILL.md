@@ -120,7 +120,7 @@ Stop. Do **not** stage, commit, push, or open a PR. Report:
 
 - The doc you wrote, its line count, and the slice count.
 - 2–3 things to confirm: any slice boundary that was a judgment call, any slice whose test can't go green until a later one (a smell to resolve), any sequencing risk.
-- The next step: once discovery + spec + plan are confirmed, implementation starts — slice 1, tests-first, one commit per slice.
+- The next step: once discovery + spec + plan are confirmed, implementation starts — slice 1, tests-first, one commit per slice. After the last slice, `/maid` cleans up the branch, then `/code-review`.
 
 ## What this skill is not
 

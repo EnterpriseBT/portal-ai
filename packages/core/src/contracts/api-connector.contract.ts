@@ -226,7 +226,6 @@ export const ApiEndpointEntityWireSchema = z.object({
   key: z.string(),
   label: z.string(),
 });
-export type ApiEndpointEntityWire = z.infer<typeof ApiEndpointEntityWireSchema>;
 
 /**
  * Wire shape for a single api-endpoint row: the connector_entity
@@ -242,9 +241,6 @@ export type ApiEndpointWire = z.infer<typeof ApiEndpointWireSchema>;
 export const ApiEndpointListResponsePayloadSchema = z.object({
   endpoints: z.array(ApiEndpointWireSchema),
 });
-export type ApiEndpointListResponsePayload = z.infer<
-  typeof ApiEndpointListResponsePayloadSchema
->;
 
 /**
  * Per-column draft the workflow's ProbeReviewStep collects. When
@@ -322,9 +318,6 @@ export type PatchApiEndpointRequestBody = z.infer<
 export const DeleteApiEndpointResponsePayloadSchema = z.object({
   ok: z.literal(true),
 });
-export type DeleteApiEndpointResponsePayload = z.infer<
-  typeof DeleteApiEndpointResponsePayloadSchema
->;
 
 // ── testConnection contracts ────────────────────────────────────────
 

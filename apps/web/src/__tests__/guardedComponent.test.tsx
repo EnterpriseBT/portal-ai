@@ -1,6 +1,6 @@
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 import React from "react";
-import { render, renderHook, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 
 const mockCurrent = jest.fn();
 
@@ -12,7 +12,7 @@ jest.unstable_mockModule("../views/Forbidden.view", () => ({
     React.createElement("div", { "data-testid": "forbidden" }),
 }));
 
-const { useRequirePageView, guardedComponent } =
+const { guardedComponent } =
   await import("../utils/use-require-page-view.util");
 
 const withPages = (pages: Record<string, boolean> | undefined) => ({
@@ -29,16 +29,9 @@ const withPages = (pages: Record<string, boolean> | undefined) => ({
 
 const Wrapped = () => React.createElement("div", { "data-testid": "page" });
 
-describe("useRequirePageView / guardedComponent (#630)", () => {
+describe("guardedComponent (#630)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-  });
-
-  it("is allowed/known when the caller may view the page", () => {
-    mockCurrent.mockReturnValue(withPages({ connectors: true }));
-    const { result } = renderHook(() => useRequirePageView("connectors"));
-    expect(result.current.allowed).toBe(true);
-    expect(result.current.known).toBe(true);
   });
 
   it("guardedComponent renders the page when allowed", () => {

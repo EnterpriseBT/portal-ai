@@ -1,10 +1,6 @@
 import "@testing-library/jest-dom";
 
-import {
-  validateRegions,
-  hasRegionErrors,
-  regionsWithErrors,
-} from "../../../modules/RegionEditor";
+import { validateRegions } from "../../../modules/RegionEditor";
 import type {
   EntityOption,
   RegionDraft,
@@ -57,9 +53,7 @@ describe("file-upload-fixtures — SAMPLE_REGIONS", () => {
     for (const region of regions) {
       expect(region.targetEntityDefinitionId).toBeTruthy();
     }
-    const errors = validateRegions(regions);
-    expect(hasRegionErrors(errors)).toBe(false);
-    expect(regionsWithErrors(regions, errors)).toEqual([]);
+    expect(validateRegions(regions)).toEqual({});
   });
 
   test("every region references a sheet in DEMO_WORKBOOK", () => {

@@ -59,7 +59,6 @@ export const ToolpackEndpointsSchema = z.object({
   runtime: ToolpackUrlSchema,
   metadata: ToolpackUrlSchema.optional(),
 });
-export type ToolpackEndpoints = z.infer<typeof ToolpackEndpointsSchema>;
 
 // ── Bulk-dispatch metadata ──────────────────────────────────────────
 //

@@ -49,8 +49,6 @@ export const EntityGroupListItemSchema = EntityGroupSchema.extend({
   memberCount: z.number(),
 });
 
-export type EntityGroupListItem = z.infer<typeof EntityGroupListItemSchema>;
-
 export const EntityGroupListResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     /** #688: each row with the caller's capabilities. */

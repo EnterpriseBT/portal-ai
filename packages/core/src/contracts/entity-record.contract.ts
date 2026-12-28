@@ -56,11 +56,6 @@ export type ResolvedColumn = z.infer<typeof ResolvedColumnSchema>;
  */
 export const RECORD_REQUIRED_FIELD_MISSING_ERROR = "Required field is missing";
 
-/** @deprecated Use `ResolvedColumnSchema` instead. */
-export const ColumnDefinitionSummarySchema = ResolvedColumnSchema;
-/** @deprecated Use `ResolvedColumn` instead. */
-export type ColumnDefinitionSummary = ResolvedColumn;
-
 // ── List records ────────────────────────────────────────────────────
 
 export const EntityRecordListRequestQuerySchema =
@@ -220,11 +215,3 @@ export type EntityRecordCreateResponsePayload = z.infer<
 >;
 
 // ── Delete (clear) ──────────────────────────────────────────────────
-
-export const EntityRecordDeleteResponsePayloadSchema = z.object({
-  deleted: z.number(),
-});
-
-export type EntityRecordDeleteResponsePayload = z.infer<
-  typeof EntityRecordDeleteResponsePayloadSchema
->;

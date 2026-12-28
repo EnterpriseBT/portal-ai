@@ -1,5 +1,4 @@
 import {
-  activeDecorationKinds,
   anchorCellValue,
   computeIntersectionOverlays,
   computeRegionDecorations,
@@ -1260,22 +1259,5 @@ describe("computeIntersectionOverlays", () => {
     expect(overlays).toHaveLength(1);
     expect(overlays[0].cellValueName).toBe("");
     expect(overlays[0].cellValueOverridden).toBe(false);
-  });
-});
-
-describe("activeDecorationKinds", () => {
-  test("dedupes repeated kinds", () => {
-    const cells = [
-      ["h", "h"],
-      ["", ""],
-      ["", ""],
-    ];
-    const region = baseRegion({
-      bounds: { startRow: 0, endRow: 2, startCol: 0, endCol: 1 },
-      skipRules: [{ kind: "blank" }],
-    });
-    const s = sheet(cells);
-    const decos = computeRegionDecorations(region, s);
-    expect(activeDecorationKinds(decos).sort()).toEqual(["header", "skipped"]);
   });
 });

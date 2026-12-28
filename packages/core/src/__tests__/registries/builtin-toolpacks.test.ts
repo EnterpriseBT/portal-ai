@@ -6,10 +6,7 @@ import {
   TOOL_AUTHORIZATION,
 } from "../../registries/builtin-toolpacks.js";
 import { PART_OWNERS } from "../../models/permission.model.js";
-import {
-  ToolCapabilitySchema,
-  deriveToolRole,
-} from "../../models/tool-capability.model.js";
+import { ToolCapabilitySchema } from "../../models/tool-capability.model.js";
 
 /** Names that more than one distinct tool object is registered under. */
 function distinctSpecsByName(
@@ -179,19 +176,6 @@ describe("BUILTIN_TOOLPACKS", () => {
       expect(tool.capability.writes.length).toBeGreaterThan(0);
       expect(tool.capability.locks.length).toBeGreaterThan(0);
     }
-  });
-
-  // Case 13 — derived role lines up with privilege.
-  it("readers derive as producers, writers as transformers", () => {
-    const byName = new Map<string, ReturnType<typeof deriveToolRole>>();
-    for (const pack of BUILTIN_TOOLPACKS) {
-      for (const tool of pack.tools) {
-        byName.set(tool.name, deriveToolRole(tool.capability));
-      }
-    }
-    expect(byName.get("sql_query")).toBe("producer");
-    expect(byName.get("entity_record_create")).toBe("transformer");
-    expect(byName.get("hypothesis_test")).toBe("consumer");
   });
 });
 

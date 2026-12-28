@@ -15,7 +15,6 @@ import {
 
 import {
   orgEntriesForProvider,
-  orgEntriesForRole,
   AGENT_MIN_CONTEXT_TOKENS,
   CHART_CODEGEN_MIN_CONTEXT_TOKENS,
   DEFAULT_CATALOG,
@@ -1147,7 +1146,7 @@ describe("DEFAULT_CATALOG comes from core's BUILTIN_AI_MODELS (#1253)", () => {
   });
 });
 
-describe("orgEntriesForRole / orgEntriesForProvider (#1181)", () => {
+describe("orgEntriesForProvider (#1181)", () => {
   const config = resolveAiConfig(
     {
       ...TWO_CONNECTIONS,
@@ -1176,13 +1175,7 @@ describe("orgEntriesForRole / orgEntriesForProvider (#1181)", () => {
     NOW
   ).config;
 
-  it("lists the role's live entries on the provider, byoOnly included, in catalog order", () => {
-    expect(
-      orgEntriesForRole("agent", "bedrock", NOW, config).map((e) => e.id)
-    ).toEqual(["claude-bedrock", "bedrock-byo"]);
-    expect(
-      orgEntriesForRole("agent", "anthropic", NOW, config).map((e) => e.id)
-    ).toEqual([]);
+  it("lists the live entries on the provider, byoOnly included, in catalog order", () => {
     expect(
       orgEntriesForProvider("bedrock", NOW, config).map((e) => e.id)
     ).toEqual(["claude-bedrock", "bedrock-byo", "bedrock-setup"]);

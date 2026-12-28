@@ -556,7 +556,6 @@ export const THEME_MAP = {
 };
 
 export type ThemeName = keyof typeof THEME_MAP;
-export type ThemeMode = "light" | "dark";
 
 export const DEFAULT_THEME: ThemeName = "brand";
 

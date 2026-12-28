@@ -1,15 +1,6 @@
 import { z } from "zod";
 
 /**
- * Base API response schema — discriminated by `success`.
- */
-export const ApiResponseSchema = z.object({
-  success: z.boolean(),
-});
-
-export type ApiResponse = z.infer<typeof ApiResponseSchema>;
-
-/**
  * Generic API success response.
  * Usage: `ApiSuccessSchema(MyPayloadSchema)`
  */

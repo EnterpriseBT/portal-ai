@@ -129,6 +129,3 @@ export const USE_CASES: UseCase[] = [
     ],
   },
 ];
-
-export const useCaseBySlug = (slug: string): UseCase | undefined =>
-  USE_CASES.find((useCase) => useCase.slug === slug);

@@ -32,27 +32,22 @@ export const PinnedDataTableContentSchema = z
     pipeline: VizPipelineSchema,
   })
   .strict();
-export type PinnedDataTableContent = z.infer<
-  typeof PinnedDataTableContentSchema
->;
 
 /**
  * #1389: stored content of a pin of a saved view or an entity. It stores no
  * query: its base is the source's rows, derived when it's read, so it follows
  * the view's definition. `columns` is only a display-order hint.
+ *
+ * @keep the only record of this stored shape; nothing validates it yet
  */
 export const PinnedSourceTableContentSchema = z
   .object({ columns: z.array(z.string()).optional() })
   .strict();
-export type PinnedSourceTableContent = z.infer<
-  typeof PinnedSourceTableContentSchema
->;
 
 /** Stored content of a pinned d3 widget: the program and its query. */
 export const PinnedD3ContentSchema = D3BaseContentSchema.extend({
   pipeline: VizPipelineSchema,
 }).strict();
-export type PinnedD3Content = z.infer<typeof PinnedD3ContentSchema>;
 
 /** Stored content of a pinned map: the spec and its query. */
 export const PinnedGeoContentSchema = GeoBaseContentSchema.extend({
@@ -64,7 +59,6 @@ export const PinnedGeoContentSchema = GeoBaseContentSchema.extend({
    */
   tiled: z.boolean().optional(),
 }).strict();
-export type PinnedGeoContent = z.infer<typeof PinnedGeoContentSchema>;
 
 /**
  * Per-type stored-content validators. A pin attempt for a type without an

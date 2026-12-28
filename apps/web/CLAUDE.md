@@ -189,7 +189,7 @@ workflows/
 - **Tests** (`*.test.tsx`) go in the `__tests__/` subfolder — co-located with the workflow, not in the top-level `src/__tests__/`
 - **Stories** (`*.stories.tsx`) go in the `stories/` subfolder — co-located with the workflow, not in the top-level `src/stories/`
 - **Container vs. UI**: Each workflow exports both a container component (wires hooks) and a pure `*UI` component (props-only, no hooks) for Storybook and testing. Naming and file-shape follow the [Component File Policy](../../CLAUDE.md#component-file-policy-application-wide): the pair lives in one file, UI is suffixed `UI`, implementation is unsuffixed.
-- **Barrel export** (`index.ts`) re-exports the public API: container, UI component, UI props type, and hooks
+- **Barrel export** (`index.ts`) re-exports only what something outside the folder imports, usually just the container. Tests and stories import from the component files. An unused re-export fails `lint:unused` (#1451)
 
 ### Stepper Validation
 
@@ -209,7 +209,7 @@ Large-scale reusable building blocks live in `apps/web/src/modules/<ModuleName>/
 ```
 modules/
   <ModuleName>/
-    index.ts                            # Barrel exports — the public surface consumers embed
+    index.ts                            # Barrel exports: only what consumers import
     <ModuleName>.component.tsx          # Container + pure UI component
     <StepName>Step.component.tsx         # Sub-panels (if multi-step)
     utils/

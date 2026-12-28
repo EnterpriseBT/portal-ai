@@ -12,9 +12,6 @@ export const MAX_BULK_RECORDS = 1_000_000;
 /** Default batch size for bulk transforms (per-batch UPSERT count). */
 export const DEFAULT_BULK_BATCH = 1_000;
 
-/** Max concurrent non-terminal bulk jobs per organization. */
-export const MAX_CONCURRENT_BULK_PER_ORG = 2;
-
 /** Max bytes of serialized row payload per `job:batch` SSE event. */
 export const BATCH_ROW_PAYLOAD_LIMIT = 256 * 1024;
 
@@ -121,7 +118,6 @@ export const AGG_DENSITY_MAX = 5000;
  * per-tile feature count (`resolveTileMode`).
  */
 export const AGG_GRID_LEVELS = 4;
-export const AGG_CELLS_PER_AXIS = 2 ** AGG_GRID_LEVELS; // 16
 
 /**
  * Tile-generation version salt (#532). Folded into the map-tile ETag hash so a

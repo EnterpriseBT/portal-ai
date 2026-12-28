@@ -18,12 +18,6 @@ export function newKeyValueRow(key = "", value = ""): KeyValueRow {
   return { id: `kv-${nextRowId}`, key, value };
 }
 
-export function recordToKeyValueRows(
-  record: Record<string, string> | undefined
-): KeyValueRow[] {
-  return Object.entries(record ?? {}).map(([k, v]) => newKeyValueRow(k, v));
-}
-
 const isBlank = (row: KeyValueRow): boolean =>
   row.key.trim() === "" && row.value === "";
 

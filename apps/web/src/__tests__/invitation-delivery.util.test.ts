@@ -3,7 +3,6 @@ import type { InvitationResponse } from "@portalai/core/contracts";
 import {
   invitationOutcomeMessage,
   invitationOutcomeSeverity,
-  wasEmailed,
 } from "../utils/invitation-delivery.util";
 
 const inv = (
@@ -35,7 +34,6 @@ describe("invitation delivery copy (#1184)", () => {
       "Invitation emailed to sam@example.com."
     );
     expect(invitationOutcomeSeverity(sent)).toBe("success");
-    expect(wasEmailed(sent)).toBe(true);
   });
 
   it("warns, pointing at the link, when the send failed or hit the limit", () => {
@@ -44,7 +42,6 @@ describe("invitation delivery copy (#1184)", () => {
       "We couldn't email sam@example.com. Copy the link below and send it yourself."
     );
     expect(invitationOutcomeSeverity(failed)).toBe("warning");
-    expect(wasEmailed(failed)).toBe(false);
 
     const limited = inv({ status: "rate_limited", retryAfterSeconds: 60 });
     expect(invitationOutcomeMessage(limited)).toMatch(

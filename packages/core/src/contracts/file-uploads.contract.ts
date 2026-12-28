@@ -41,7 +41,6 @@ export const FileUploadPresignItemSchema = z.object({
   putUrl: z.string().url(),
   expiresAt: z.number().int().positive(),
 });
-export type FileUploadPresignItem = z.infer<typeof FileUploadPresignItemSchema>;
 
 export const FileUploadPresignResponsePayloadSchema = z.object({
   uploads: z.array(FileUploadPresignItemSchema),

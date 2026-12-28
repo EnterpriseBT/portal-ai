@@ -1,7 +1,6 @@
 import {
   MAX_BULK_RECORDS,
   DEFAULT_BULK_BATCH,
-  MAX_CONCURRENT_BULK_PER_ORG,
   BATCH_ROW_PAYLOAD_LIMIT,
   READ_HANDLE_TTL_MS,
   STATEMENT_TIMEOUT_MS,
@@ -14,7 +13,6 @@ import {
   bandForZoom,
   AGG_ZOOM_THRESHOLD,
   AGG_GRID_LEVELS,
-  AGG_CELLS_PER_AXIS,
   AGG_TILE_VERSION,
 } from "../../constants/large-data-ops.constants.js";
 
@@ -26,7 +24,6 @@ describe("large-data-ops constants", () => {
   it("exports the resource-limit constants with the documented values", () => {
     expect(MAX_BULK_RECORDS).toBe(1_000_000);
     expect(DEFAULT_BULK_BATCH).toBe(1_000);
-    expect(MAX_CONCURRENT_BULK_PER_ORG).toBe(2);
     expect(BATCH_ROW_PAYLOAD_LIMIT).toBe(256 * 1024);
     expect(READ_HANDLE_TTL_MS).toBe(24 * 60 * 60 * 1000);
     expect(STATEMENT_TIMEOUT_MS).toBe(30_000);
@@ -73,13 +70,6 @@ describe("large-data-ops constants", () => {
 
   // #532 — nested aggregate grid + tile-version salt.
   describe("nested aggregate grid (#532)", () => {
-    it("cells-per-axis is a power of two so the grid nests across zoom", () => {
-      expect(AGG_CELLS_PER_AXIS).toBe(2 ** AGG_GRID_LEVELS);
-      // power of two ⇒ (n & (n-1)) === 0
-      expect(AGG_CELLS_PER_AXIS & (AGG_CELLS_PER_AXIS - 1)).toBe(0);
-      expect(AGG_CELLS_PER_AXIS).toBe(16);
-    });
-
     it("nesting property: cell size halves each zoom level (cellSize(z) = 2·cellSize(z+1))", () => {
       // cellSize(z) = WORLD / 2^(z + AGG_GRID_LEVELS); the world width cancels,
       // so the ratio is exactly 2 for any world width and any z.

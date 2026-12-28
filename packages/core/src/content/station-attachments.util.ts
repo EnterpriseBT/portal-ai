@@ -29,10 +29,6 @@ export interface StationAttachmentGaps {
   noAccess: string | null;
 }
 
-/** Follows a `missing` sentence: who can attach one. */
-export const STATION_ATTACHMENT_MISSING_ACTION =
-  "Anyone who can edit the station can attach them.";
-
 /**
  * #676: follows a `noAccess` sentence. It says the items ARE attached: without
  * it, an agent relaying the bare sentence told a user the station had nothing

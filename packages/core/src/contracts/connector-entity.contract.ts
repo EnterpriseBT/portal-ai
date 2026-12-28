@@ -40,10 +40,6 @@ export const ConnectorEntityWithInstanceSchema = ConnectorEntitySchema.extend({
   connectorInstance: ConnectorInstanceSchema,
 });
 
-export type ConnectorEntityWithInstance = z.infer<
-  typeof ConnectorEntityWithInstanceSchema
->;
-
 // ── List ──────────────────────────────────────────────────────────────
 
 export const ConnectorEntityListRequestQuerySchema =

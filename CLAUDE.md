@@ -44,6 +44,7 @@ npm run type-check       # TypeScript validation
 npm run test             # Jest tests across monorepo
 npm run storybook        # Storybook (core :7006, web :7007)
 npm run lint:release-notes                         # This branch carries a release note (#1128)
+npm run lint:unused                                # No new unused files, exports or dependencies (#1451); needs a build
 npm run release-notes:compile -- --version vX.Y.Z  # Release-prep: compile the notes into core
 ```
 
@@ -53,7 +54,7 @@ Prettier is enforced: a husky pre-commit hook (installed by `npm install`) runs 
 
 ### CI gating
 
-`build`, `type-check`, `lint` (zero-warning in every package) and the web bundle budget (`lint:web-bundle`, #1131) gate every PR through **Static Checks**, alongside the required **Unit Tests** and **Integration Tests**; a local failure of any of them fails the PR. How the suites are sharded and cached, why they don't re-run on merge, and the deploy-time image gate: [`docs/CI.md`](docs/CI.md).
+`build`, `type-check`, `lint` (zero-warning in every package), the web bundle budget (`lint:web-bundle`, #1131) and unused code (`lint:unused`, #1451) gate every PR through **Static Checks**, alongside the required **Unit Tests** and **Integration Tests**; a local failure of any of them fails the PR. How the suites are sharded and cached, why they don't re-run on merge, and the deploy-time image gate: [`docs/CI.md`](docs/CI.md).
 
 ## File Naming Conventions
 
@@ -77,6 +78,10 @@ Prettier is enforced: a husky pre-commit hook (installed by `npm install`) runs 
 - **Functions / Hooks / Variables**: `camelCase` — `useAuthFetch`, `formatDate`
 - **Constants**: `UPPER_SNAKE_CASE` — `API_BASE_URL`, `DEFAULT_THEME`
 - **API Error Codes**: `<DOMAIN>_<FAILURE>` — `USER_NOT_FOUND`, `PROFILE_MISSING_TOKEN`
+
+## Unused Code
+
+Remove code when its last use goes; `lint:unused` fails a PR that adds an unused file, export or dependency. To keep an unused export on purpose, put `/** @keep <reason> */` on it. `.knip-suppressions.json` only shrinks. Details: [`docs/CI.md`](docs/CI.md) → "Unused code".
 
 ## Import Ordering
 
@@ -204,7 +209,7 @@ Every non-trivial change lives on **one branch** with **one PR**, opened early (
 | 7. Smoke | `docs/<SLUG>.smoke.md`: acceptance walkthrough from the spec's criteria | Before merge; condensed tickets embed it in their single doc |
 | 8. Adversarial | `docs/<SLUG>.adversarial.md`: edge-case and misuse probes | After smoke, per the coverage matrix |
 
-Each phase has a skill: `/ticket` → `/discovery` → `/spec` → `/plan` → implementation → `/code-review` → `/security-review` → `/smoke` → `/adversarial-review` (`/smoke-walk` walks the smoke and adversarial checklists), with `/epic` for multi-ticket parents and `/release` for a prod release. **Implementation starts only after discovery/spec/plan are confirmed**: the skills draft, the user confirms.
+Each phase has a skill: `/ticket` → `/discovery` → `/spec` → `/plan` → implementation → `/maid` → `/code-review` → `/security-review` → `/smoke` → `/adversarial-review` (`/smoke-walk` walks the smoke and adversarial checklists), with `/epic` for multi-ticket parents and `/release` for a prod release. `/maid` removes what the branch left unused; it isn't a gate row. **Implementation starts only after discovery/spec/plan are confirmed**: the skills draft, the user confirms.
 
 The rest of the process (ticket kinds, sizing, filing, epics, branch protection) is in [`docs/ISSUE_PR_WORKFLOW.md`](docs/ISSUE_PR_WORKFLOW.md).
 

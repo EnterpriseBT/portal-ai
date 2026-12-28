@@ -10,14 +10,6 @@ import type {
  */
 export const MAX_AXIS_LABELS = 30;
 
-/**
- * Default cap on the sampled region a consumer forwards to the classifier.
- * 200 rows × 30 cols keeps the prompt under a typical model context budget
- * for the classification pass. Consumers may override when composing their
- * own prompt — this is the parser module's recommendation, not a hard limit.
- */
-export const MAX_SHEET_SAMPLE = { rows: 200, cols: 30 } as const;
-
 /** Maximum sample values emitted per candidate column in the prompt body. */
 const MAX_SAMPLES_PER_CANDIDATE = 8;
 

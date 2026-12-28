@@ -9,7 +9,6 @@
 
 export {
   MAX_AXIS_LABELS,
-  MAX_SHEET_SAMPLE,
   buildAxisNameRecommenderPrompt,
   buildClassifierPrompt,
 } from "./prompt.js";
@@ -22,6 +21,3 @@ export type {
   AxisNameRecommenderResponse,
   ClassifierResponse,
 } from "./schema.js";
-
-export { sampleWorkbookRegion } from "./sampler.js";
-export type { SampleBounds, SampleOptions, SampledRegion } from "./sampler.js";

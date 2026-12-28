@@ -8,26 +8,12 @@
  * stops the two paths from drifting.
  */
 
-import { sql, type SQL } from "drizzle-orm";
-
 import { AnalyticsService } from "../services/analytics.service.js";
-import { db } from "../db/client.js";
 import { fenceSql } from "../services/portal-sql-validation.util.js";
 import type { SqlExecutionScope } from "../services/portal-sql.service.js";
 
 const quoteIdent = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const quoteLit = (s: string) => `'${s.replace(/'/g, "''")}'`;
-
-/** A geometry value stored as PostGIS EWKB hex, e.g. `0101000020E6100000…`. */
-const WKB_HEX_RE = /^[0-9A-Fa-f]+$/;
-
-/**
- * Rows per re-encode round-trip (#371). A pin snapshot caps at a few thousand
- * rows, and each geometry hex is bound as its own scalar param via a `VALUES`
- * list — chunking keeps the serialized statement's AST shallow (the same
- * bound that #436 hit marshalling an id list through `sql.join`).
- */
-const REENCODE_CHUNK = 1000;
 
 /**
  * The reproject query is an INTERNAL render transform — its output goes to the
@@ -134,66 +120,4 @@ export async function geoInlineRows(
     }
     return (v ?? {}) as Record<string, unknown>;
   });
-}
-
-/**
- * Re-encode a handle snapshot's geometry values **in place**, EWKB hex →
- * GeoJSON (#371). Unlike `geoInlineRows`, this does NOT re-run the pipeline SQL
- * — a handle-backed map is > `INLINE_ROWS_THRESHOLD` rows, so a re-run resolves
- * to a handle and never reaches the inline conversion. It converts the exact
- * rows the pin snapshot already holds (preserving count, order, and every other
- * column), fixing only the geometry column's encoding — which is the sole thing
- * that differs from a correctly-rendered inline map.
- *
- * Per geometry column, the WKB-hex values are converted in batched queries — a
- * chunked `VALUES (idx, hex)` list feeding
- * `ST_AsGeoJSON(ST_GeomFromEWKB(decode(hex,'hex')))` — so there is no per-row
- * round-trip. A `VALUES` list (not `unnest(${jsArray}::text[])`) because
- * drizzle's `sql` template does not bind a JS array as a Postgres array: it
- * flattens the array to scalar params and the `::text[]` cast then fails at
- * runtime — which surfaced as an opaque pin error (#371). Values that aren't
- * WKB-hex strings (already-GeoJSON objects, or null) pass through untouched, so
- * the transform is idempotent and safe on already-inline pins.
- */
-export async function geoReencodeRows(
-  rows: Array<Record<string, unknown>>,
-  geometryColumns: string[],
-  deps: { execute?: (q: SQL) => Promise<unknown> } = {}
-): Promise<Array<Record<string, unknown>>> {
-  if (geometryColumns.length === 0 || rows.length === 0) return rows;
-  const execute = deps.execute ?? ((q: SQL) => db.execute(q));
-  const out = rows.map((r) => ({ ...r }));
-
-  for (const col of geometryColumns) {
-    const pairs: Array<[number, string]> = [];
-    out.forEach((r, i) => {
-      const v = r[col];
-      if (typeof v === "string" && WKB_HEX_RE.test(v)) pairs.push([i, v]);
-    });
-    if (pairs.length === 0) continue;
-
-    // A VALUES list of (idx, hex) pairs, chunked. `sql.join` binds each element
-    // as a scalar param — drizzle does NOT bind a JS array as a Postgres array
-    // (a bare `unnest(${jsArray}::text[])` flattens to scalars and the cast
-    // fails, which masked as a pin error, #371). Chunked at REENCODE_CHUNK to
-    // keep the serialized statement's AST shallow (#436).
-    for (let start = 0; start < pairs.length; start += REENCODE_CHUNK) {
-      const chunk = pairs.slice(start, start + REENCODE_CHUNK);
-      const values = sql.join(
-        chunk.map(([i, h]) => sql`(${i}, ${h})`),
-        sql`, `
-      );
-      const res = (await execute(sql`
-        SELECT t.idx AS idx,
-               ST_AsGeoJSON(ST_GeomFromEWKB(decode(t.hex, 'hex')))::jsonb AS gj
-        FROM (VALUES ${values}) AS t(idx, hex)
-      `)) as unknown as Array<{ idx: number | string; gj: unknown }>;
-
-      for (const { idx, gj } of res ?? []) {
-        const i = Number(idx);
-        if (out[i]) out[i][col] = gj;
-      }
-    }
-  }
-  return out;
 }

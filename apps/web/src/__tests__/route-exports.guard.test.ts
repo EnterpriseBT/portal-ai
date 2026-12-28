@@ -5,7 +5,7 @@
  * it can't move anything the file also exports: an exported component, or
  * one the component renders, stays in the main bundle with every view it
  * imports. Dashboard, Settings, Not-invited and the invitation accept page all
- * shipped that way. Type-only exports (`__root.tsx`'s `RouterContext`) emit no
+ * shipped that way. Type-only exports emit no
  * code, so they're allowed. A test that needs a route's component renders
  * `Route.options.component`.
  */

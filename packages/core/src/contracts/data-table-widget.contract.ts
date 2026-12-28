@@ -43,9 +43,6 @@ export const DataTableInlineContentSchema = DataTableBaseContentSchema.extend({
   /** #1349: the number columns, with their units. Absent before #1349. */
   numberColumns: ResultNumberColumnsSchema.optional(),
 });
-export type DataTableInlineContent = z.infer<
-  typeof DataTableInlineContentSchema
->;
 
 /**
  * Handle binding — the full query-handle envelope rides the content; the web
@@ -54,9 +51,6 @@ export type DataTableInlineContent = z.infer<
 export const DataTableHandleContentSchema = DataTableBaseContentSchema.extend(
   QueryHandleEnvelopeFieldsSchema.shape
 );
-export type DataTableHandleContent = z.infer<
-  typeof DataTableHandleContentSchema
->;
 
 /**
  * #1038: a persisted table — its recipe and what it showed, never its rows.
@@ -67,9 +61,6 @@ export const DataTableStoredContentSchema = DataTableBaseContentSchema.extend({
   columns: z.array(z.string()).optional(),
   rowCount: z.number().int().nonnegative().optional(),
 });
-export type DataTableStoredContent = z.infer<
-  typeof DataTableStoredContentSchema
->;
 
 /**
  * Handle branch first — same reason as `D3BlockContentSchema`: content

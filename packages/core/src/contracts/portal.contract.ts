@@ -51,8 +51,6 @@ const PortalWithIncludesSchema = PortalSchema.extend({
   stationName: z.string().optional(),
 });
 
-export type PortalWithIncludes = z.infer<typeof PortalWithIncludesSchema>;
-
 export const PortalListResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     /** #688: each row with the caller's capabilities. */
@@ -245,7 +243,6 @@ export const PinDefinerFieldsSchema = z.object({
     .optional(),
   viewerIsDefiner: z.boolean(),
 });
-export type PinDefinerFields = z.infer<typeof PinDefinerFieldsSchema>;
 
 /**
  * #1248: `PUT /api/portal-results/:id/definer` and its preview. Whose access
@@ -357,7 +354,6 @@ export const PinSourceKindSchema = z.enum([
   "curated_view",
   "connector_entity",
 ]);
-export type PinSourceKind = z.infer<typeof PinSourceKindSchema>;
 
 /** A pin as the list returns it: `portalName` is present with include=portal;
  *  `sourceKind`/`sourceName`/`sourceDeleted` with include=source (#1389). */
@@ -369,7 +365,6 @@ export const PortalResultListItemSchema = PortalResultSchema.extend({
   ...TaggedRowFields,
   ...FavoriteRowFields,
 }).extend(PinDefinerFieldsSchema.shape);
-export type PortalResultListItem = z.infer<typeof PortalResultListItemSchema>;
 
 /** #688: the pin list, each row with the caller's capabilities on it. */
 export const PortalResultListResponsePayloadSchema =
@@ -410,9 +405,6 @@ export type PortalResultGetResponsePayload = z.infer<
   typeof PortalResultGetResponsePayloadSchema
 >;
 
-/** #1248: `PUT /:id/definer` answers the pin as `GET /:id` does. */
-export const PinDefinerChangeResponsePayloadSchema =
-  PortalResultGetResponsePayloadSchema;
 export type PinDefinerChangeResponsePayload = PortalResultGetResponsePayload;
 
 export const PortalResultListRequestQuerySchema =
@@ -422,10 +414,6 @@ export const PortalResultListRequestQuerySchema =
     ...TagListQueryFields,
     ...FavoriteListQueryFields,
   });
-
-export type PortalResultListRequestQuery = z.infer<
-  typeof PortalResultListRequestQuerySchema
->;
 
 // Defined inline rather than as a named const because the schema is only
 // referenced via z.infer; ESLint flags a named const-as-type as unused
@@ -493,8 +481,6 @@ export const PortalBlockTypeSchema = z.enum([
   "invitation", // member_invite / invitation_show (#847); not pinnable, no link
 ]);
 
-export type PortalBlockType = z.infer<typeof PortalBlockTypeSchema>;
-
 /**
  * Block types that can be pinned as portal results.
  * Derived from `PortalResultTypeSchema` so that the model enum is the
@@ -503,14 +489,6 @@ export type PortalBlockType = z.infer<typeof PortalBlockTypeSchema>;
 export const PINNABLE_BLOCK_TYPES: ReadonlySet<PortalResultType> = new Set(
   PortalResultTypeSchema.options
 );
-
-export const DataTableContentBlockSchema = z.object({
-  type: z.literal("data-table"),
-  columns: z.array(z.string()),
-  rows: z.array(z.record(z.string(), z.unknown())),
-});
-
-export type DataTableContentBlock = z.infer<typeof DataTableContentBlockSchema>;
 
 /**
  * #1156: the most items, no-change items or refused items one block stores.
@@ -541,8 +519,6 @@ export const MutationItemSchema = z.object({
   summary: z.record(z.string(), z.unknown()).optional(),
 });
 
-export type MutationItem = z.infer<typeof MutationItemSchema>;
-
 export const MutationOperationSchema = z.enum([
   "created",
   "updated",
@@ -560,16 +536,12 @@ export const MutationOperationSchema = z.enum([
   "set",
 ]);
 
-export type MutationOperation = z.infer<typeof MutationOperationSchema>;
-
 /** #1156: the shared other side of a relationship verb. */
 export const MutationTargetSchema = z.object({
   entity: z.string(),
   label: z.string().optional(),
   ref: MutationRefSchema.optional(),
 });
-
-export type MutationTarget = z.infer<typeof MutationTargetSchema>;
 
 /** #1156: an item the call left as it was ("already attached"). */
 export const MutationUnchangedItemSchema = z.object({
@@ -578,8 +550,6 @@ export const MutationUnchangedItemSchema = z.object({
   reason: z.string(),
 });
 
-export type MutationUnchangedItem = z.infer<typeof MutationUnchangedItemSchema>;
-
 /** #1156: an item the call refused, with the typed reason. */
 export const MutationRefusedItemSchema = z.object({
   label: z.string(),
@@ -587,8 +557,6 @@ export const MutationRefusedItemSchema = z.object({
   code: z.string(),
   reason: z.string(),
 });
-
-export type MutationRefusedItem = z.infer<typeof MutationRefusedItemSchema>;
 
 const mutationExtras = {
   target: MutationTargetSchema.optional(),
@@ -620,10 +588,6 @@ export const SingleMutationResultContentBlockSchema = z.object({
   item: MutationItemSchema,
   ...mutationExtras,
 });
-
-export type SingleMutationResultContentBlock = z.infer<
-  typeof SingleMutationResultContentBlockSchema
->;
 
 export const BulkMutationResultContentBlockSchema = z
   .object({
@@ -777,8 +741,6 @@ export const PortalSSEEventSchema = z.discriminatedUnion("type", [
   TurnCancelledEventSchema,
 ]);
 
-export type PortalSSEEvent = z.infer<typeof PortalSSEEventSchema>;
-
 /**
  * #1156: what a built-in write tool returns for a `mutation-result` block.
  * `resolveDisplayBlock` parses it, caps the lists and builds the block; a
@@ -821,8 +783,6 @@ export type TurnCancelledBlockContent = z.infer<
 
 /** `POST /api/portals/:id/turn/cancel` takes no fields. */
 export const PortalTurnCancelBodySchema = z.object({}).strict();
-
-export type PortalTurnCancelBody = z.infer<typeof PortalTurnCancelBodySchema>;
 
 export const PortalTurnCancelResponsePayloadSchema = z.object({
   /** The user message whose turn is being cancelled. */

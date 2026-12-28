@@ -177,7 +177,8 @@ const { CHAT_INPUT_PLACEHOLDER } =
 // #349: handle-backed tables reach the snapshot fetch through the core
 // renderer registry now, not the retired `renderWebBlock` arm — so the test
 // has to perform the same registration `main.tsx` does at bootstrap.
-const { registerTableBlockRenderer } = await import("../modules/TableWidget");
+const { registerTableBlockRenderer } =
+  await import("../modules/TableWidget/utils/register.util");
 registerTableBlockRenderer();
 
 // ── Fixtures ─────────────────────────────────────────────────────────

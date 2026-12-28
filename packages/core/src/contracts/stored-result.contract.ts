@@ -16,4 +16,3 @@ export const NotKeptContentSchema = z.object({
   columns: z.array(z.string()),
   rowCount: z.number().int().nonnegative(),
 });
-export type NotKeptContent = z.infer<typeof NotKeptContentSchema>;
