@@ -159,7 +159,7 @@ We use descriptive suffixes to indicate the type and purpose of each file:
   - `API_BASE_URL`, `DEFAULT_THEME`
 
 - **Interfaces & Types**: PascalCase
-  - `UserProfile`, `ApiResponse`, `ThemeName`
+  - `UserProfile`, `HttpErrorProps`, `ThemeName`
 
 ### Component Structure
 

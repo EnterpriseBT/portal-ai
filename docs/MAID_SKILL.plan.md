@@ -4,7 +4,14 @@
 
 Spec: `docs/MAID_SKILL.spec.md`. Discovery: `docs/MAID_SKILL.discovery.md`. Issue: #1451.
 
-Nine slices, landing as **commits on `feat/1451-maid-skill`**: one feature, one PR. Slices 3–7 are the cleanup and hold several commits each, because the spec asks for one commit per category and package. Every commit leaves the repo compilable and `lint:unused` green.
+Nine slices, landing as commits in **two PRs**, split at the slice 4 checkpoint because the diff was already 165 files:
+
+| PR | Slices | Branch | Issue |
+|---|---|---|---|
+| 1 (#1454) | 1–4, 8, 9 | `feat/1451-maid-skill` | `Refs #1451` |
+| 2 | 5–7 | `chore/1451-cleanup`, off `main` once PR 1 merges | `Closes #1451` |
+
+PR 1 leaves the baseline empty, so slice 8 had nothing to settle. Slices 3–7 are the cleanup and hold several commits each, because the spec asks for one commit per category and package. Every commit leaves the repo compilable and `lint:unused` green.
 
 Run checks through the npm scripts, never jest directly, and test only affected files locally. CI runs the full suites.
 
@@ -142,8 +149,7 @@ About 60,000 comment lines in non-test source, and about 23,000 in tests. The la
 
 1. **Failing list.** Check each path, script, command and symbol these files name against the repo; list the ones that don't exist.
 2. Fix or remove those. Then read for contradictions and rules stated twice, keeping the copy in the file its scope calls for.
-3. Link `AUTH0_CLI_OPS.md` and `AWS_MARKETPLACE.runbook.md` from the operations docs.
-4. `npm run lint:doc-pointers`, `npm run lint:review-chain`, and the API and web `permission-copy` guards.
+3. `npm run lint:doc-pointers`, `npm run lint:review-chain`, and the API and web `permission-copy` guards.
 
 **Done when:** the list from step 1 is empty and the checks pass.
 
@@ -223,7 +229,7 @@ Starting candidates: `InfiniteScrollSelect` and its multi-select sibling, the re
 - **Stale builds.** `exports` point at `dist`. Rebuild core, `spreadsheet-parsing` and `cli-env` after editing them, and run a full `npm run build` before pushing a core change.
 - **Conflicts.** Merge `main` in at each slice boundary. A new finding from `main` is fixed, not added to the baseline.
 - **Evidence.** Keep the "Removed" and "Left alone" lists as you go; the PR body needs both.
-- **Order after slice 9:** `/code-review`, `/security-review`, `/smoke`, `/adversarial-review`. Security matters here because removals touch code near auth and org scoping.
+- **Order at the end of each PR:** `/code-review`, `/security-review`, `/smoke`, `/adversarial-review`. Security matters here because removals touch code near auth and org scoping.
 
 ## Next step
 

@@ -20,6 +20,30 @@ The suites do **not** re-run when a PR merges. `main` requires branches to be up
 
 A push to a branch cancels that branch's in-flight run, and a push that is docs-only **since the branch's last successful Integration Tests run** skips the integration suite while still reporting its check (#663; the decision lives in `scripts/integration-skip-base.mjs`, self-tested by `npm run lint:integration-skip`). Filtering happens *inside* the workflow, never via `paths-ignore`, because a required check that never runs never reports and GitHub blocks the PR forever waiting for it.
 
+### Unused code (#1451)
+
+Static Checks runs `npm run lint:unused` after the build (packages' `exports` point at `dist`, so rebuild a package you edited before running it locally). `scripts/check-unused.mjs` runs [Knip](https://knip.dev) over `knip.jsonc` for unused files, exports, types and dependencies, and adds the rules Knip lacks:
+
+| Rule | Fails when |
+|---|---|
+| 1 | an entry in `.knip-suppressions.json` has no `reason` |
+| 2 | that file holds a finding `main` doesn't: it only shrinks |
+| 3 | a `@keep` tag has no reason, or its export is used now |
+| 4 | `@public`, `@beta`, `@internal` or `@alias` is used; Knip would exempt the export with no reason given |
+| 5 | a value under an `ignore…` key in `knip.jsonc` has no comment on its line |
+| 6 | an exported name appears nowhere else in the code. Knip counts a module's every export as used once something imports it whole |
+
+**When it fails, remove the code.** If it has to stay:
+- **An export:** `/** @keep <reason> */` on it.
+- **A file reached by a string, glob or config:** an `entry` in `knip.jsonc`.
+- **A dependency:** an `ignoreDependencies` line with a comment saying why.
+
+A suppression that no longer applies also fails, so removing the code behind one means removing its entry. A finding that arrives from `main` is fixed, not suppressed.
+
+- **Not checked:** what `admin-cli` and `devops-cli` export from their index, and code that only tests use. `npm run unused:test-only` lists the second; it's advisory and over-reports.
+- **Comment-only commits:** `npm run check:comments-only [-- <base>]` proves that the commits since `<base>` (default `HEAD~1`) changed nothing but comments, and dropped none that a tool reads.
+- `/maid` covers what a tool can't prove: `docs/ISSUE_PR_WORKFLOW.md` → "Cleaning up with `/maid`".
+
 ### Sharded test suites (#857, #1091)
 
 Two suites run as **N shards behind one required check**: the integration suite (`Integration Tests`) and the web unit suite (`Unit Tests`). Both run on one lib, `scripts/test-shards.lib.mjs`, whose `SUITES` record holds each suite's specifics: budget, caps, durations file, shard var, artifact prefix and title. Every CLI subcommand takes `--suite integration|web`.

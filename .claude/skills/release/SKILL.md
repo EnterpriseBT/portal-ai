@@ -37,6 +37,7 @@ ls release-notes/unreleased/
 - **Release-order and vendor notes.** Read each merged PR's body for "prod", "release order", "vendor" or "before the next release" notes, and the release-checklist memory. Any vendor-side step happens **before** publishing.
 - **Migrations.** For each new `apps/api/drizzle/*.sql` since `$LAST`: a migration that drops something the live release still reads must not ship with the change that stopped reading it (runbook step 1).
 - **Version.** If none was given, propose the bump: any `kind: feature` entry → minor; otherwise patch; a breaking change for residency installs → say so and let the user decide. Confirm before going on.
+- **Cleanup sweep.** If no sweep has merged since `$LAST` (`gh pr list --repo EnterpriseBT/portal-ai --state merged --search "head:chore/maid-sweep merged:>=<date of $LAST>"`), offer to run `/maid sweep`. It never blocks the release.
 
 ### 3. Check the release notes are complete
 

@@ -145,7 +145,7 @@ An added or deleted file, or any other file type, fails with "review by hand". I
 | Where | The current branch. Refuses on `main` | A new `chore/maid-sweep-<date>` branch off `main` |
 | Looks at | Files the branch changed, plus docs its change made stale | The baseline, `unused:test-only`, then a part of the repo it names |
 | Stops if | Nothing to do: says so | Nothing to do, or a `chore/maid-sweep-*` PR is open: says so, opens nothing |
-| Skips | Everything else | Files changed by any open PR |
+| Skips | Everything else | Files changed by any open PR, listed through the paginated API: `gh pr view --json files` stops at 100 |
 | Size | No cap | 400 changed lines and 25 files, not counting `package-lock.json` |
 | Ends with | Edits left uncommitted, plus a report | One draft PR, marked ready only when CI is green |
 
@@ -164,6 +164,8 @@ Both reports have two parts: **Removed** (item and evidence) and **Left alone** 
 | `.claude/skills/release/SKILL.md` | A step 2 bullet: offer a sweep if none has merged since the last release. It never blocks a release |
 
 ### One-time cleanup
+
+Lands in two PRs (see the plan): exports, files, dependencies and assets with the check and skill; comments, guidance and duplicates after it merges.
 
 - Covers every category in the issue, across all workspaces, under the skill's shared rules but not its size cap.
 - Commits, in order: exports and files by package; dependencies; assets and strays; comments by package; guidance; duplicates. A temporary baseline of every current finding lands with the check and shrinks with each commit; the last step leaves only entries with a real reason.
