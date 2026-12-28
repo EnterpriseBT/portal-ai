@@ -34,6 +34,11 @@
       // Named by a @jest-environment docblock.
       "entry": ["src/__tests__/environments/*.cjs"],
       "includeEntryExports": true,
+      "ignoreIssues": {
+        "src/__tests__/environments/*.cjs": [
+          "exports", // Jest takes the default export itself
+        ],
+      },
     },
     "packages/e2e": {
       // Playwright's setup project loads these by pattern.

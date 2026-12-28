@@ -83,11 +83,8 @@ export type {
   AxisNameRecommenderFn,
   ClassifierFn,
   ClassifierCandidate,
-  ClassifierResult,
-  AxisNameRecommenderResult,
   ColumnClassification,
   ColumnDefinitionCatalogEntry,
-  LlmUsage,
   ParserLogger,
   RecordsAxisNameSuggestion,
 } from "./types.js";

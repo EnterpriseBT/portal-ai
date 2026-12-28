@@ -284,34 +284,6 @@
         }
       }
     },
-    "packages/core/src/__tests__/environments/new-york-jsdom.environment.cjs": {
-      "exports": {
-        "default": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/core/src/contracts/job-events.contract.ts": {
-      "types": {
-        "JobBatchEvent": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/core/src/ui/MarkdownCodeBlock.tsx": {
-      "exports": {
-        "default": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/core/src/ui/MarkdownLink.tsx": {
-      "exports": {
-        "default": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
     "packages/demo-toolpack/src/index.ts": {
       "exports": {
         "METADATA": {
@@ -468,64 +440,6 @@
           "reason": "cleanup backlog (#1451)"
         },
         "SetResult": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/spreadsheet-parsing/src/interpret/deps.ts": {
-      "types": {
-        "AxisNameRecommenderResult": {
-          "reason": "cleanup backlog (#1451)"
-        },
-        "ClassifierResult": {
-          "reason": "cleanup backlog (#1451)"
-        },
-        "LlmUsage": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/spreadsheet-parsing/src/interpret/index.ts": {
-      "types": {
-        "AxisNameRecommenderResult": {
-          "reason": "cleanup backlog (#1451)"
-        },
-        "ClassifierResult": {
-          "reason": "cleanup backlog (#1451)"
-        },
-        "LlmUsage": {
-          "reason": "cleanup backlog (#1451)"
-        },
-        "ParserLogger": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/spreadsheet-parsing/src/interpret/stages/pivoted.util.ts": {
-      "exports": {
-        "fieldNamesAxis": {
-          "reason": "cleanup backlog (#1451)"
-        },
-        "isPivoted": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/spreadsheet-parsing/src/warnings/index.ts": {
-      "files": {
-        "packages/spreadsheet-parsing/src/warnings/index.ts": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      }
-    },
-    "packages/spreadsheet-parsing/src/workbook/index.ts": {
-      "exports": {
-        "WorkbookFingerprintSchema": {
-          "reason": "cleanup backlog (#1451)"
-        }
-      },
-      "types": {
-        "WorkbookFingerprint": {
           "reason": "cleanup backlog (#1451)"
         }
       }

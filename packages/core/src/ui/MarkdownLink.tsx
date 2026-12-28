@@ -55,5 +55,3 @@ export const MarkdownLink: React.FC<MarkdownLinkProps> = ({
       {children}
     </Link>
   );
-
-export default MarkdownLink;
