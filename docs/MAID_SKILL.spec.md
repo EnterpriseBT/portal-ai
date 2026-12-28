@@ -103,8 +103,8 @@ The merge base is `git merge-base HEAD origin/main`, as in `scripts/release-note
 
 `node scripts/check-comments-only.mjs [<base-ref>]`, default `HEAD~1`. For every `.ts`, `.tsx`, `.mjs`, `.cjs` and `.js` file changed since the base:
 
-1. **Same code.** The TypeScript syntax tokens are identical once comments and empty JSX comment braces are ignored. Types are compared too, which comparing compiled output would miss.
-2. **No working comment lost.** The count of each of these is unchanged: `eslint-disable*`, `@ts-*`, `@openapi`, `@jest-environment`, `istanbul ignore`, `/// <reference`, `@keep`, `prettier-ignore`, `@vite-ignore`. The text of each `@openapi` block is unchanged.
+1. **Same code.** The TypeScript syntax tokens are identical once comments are ignored, along with what Prettier changes when one goes: empty JSX braces, whitespace between JSX elements and trailing commas. Types are compared too, which comparing compiled output would miss.
+2. **No working comment lost.** The count of each of these is unchanged: `eslint-disable*`, `@ts-*`, `@openapi`, `@jest-environment`, `istanbul ignore`, `/// <reference`, `@keep`, `prettier-ignore`, `@vite-ignore`, `#__PURE__`. The text of each `@openapi` block is unchanged.
 
 An added or deleted file, or any other file type, fails with "review by hand". It is run on comment commits, not in CI. A prototype of rule 1 parsed all 3,358 source files in 5 seconds.
 
@@ -186,16 +186,16 @@ The two scripts test themselves with embedded fixtures, as the other check scrip
 - Rule 4: `@public` fails; the word in a string passes.
 - Rule 5: uncommented ignore fails.
 
-### `scripts/check-comments-only.mjs` — 10 cases
+### `scripts/check-comments-only.mjs` — 15 cases
 
-- Pass: line comment, JSDoc and JSX comment removed.
-- Fail: value changed; type changed; string containing `//` changed; `eslint-disable` removed; `@openapi` text edited; `@keep` removed; file added.
+- Pass: line comment, JSDoc and JSX comment removed; a call Prettier then joins onto one line.
+- Fail: value changed; type changed; string containing `//` changed; `eslint-disable` removed; `@openapi` text edited; `@keep` removed; code removed at the end of a file; array hole removed; JSX text joined; file added; another file type.
 
 ### Existing checks
 
 `lint:review-chain`, `lint:ci-cache` and `lint:doc-pointers` pass unchanged. After each cleanup commit: type-check, lint and the affected package's unit tests, through the npm scripts. The full suites run in CI.
 
-**Totals ≈ 24 cases.** No migration test is needed.
+**Totals: 29 cases.** No migration test is needed.
 
 ## Acceptance criteria
 

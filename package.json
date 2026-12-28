@@ -23,6 +23,7 @@
 		"lint:publish-web-assets": "node scripts/publish-web-assets.mjs --self-test",
 		"lint:release-notes": "node scripts/release-notes.mjs --self-test && node scripts/release-notes.mjs check",
 		"lint:unused": "node scripts/check-unused.mjs",
+		"check:comments-only": "node scripts/check-comments-only.mjs",
 		"unused:test-only": "knip --production --exclude files,dependencies --no-exit-code",
 		"release-notes:compile": "node scripts/release-notes.mjs compile",
 		"format": "turbo run format",

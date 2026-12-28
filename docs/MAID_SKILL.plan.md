@@ -62,11 +62,11 @@ Each slice: (1) write the failing test, or for cleanup take the findings as the 
 
 **Steps**
 
-1. **Tests (spec: `check-comments-only.mjs`, 10 cases).** Fixtures first; fail.
+1. **Tests (spec: `check-comments-only.mjs`, 15 cases).** Fixtures first; fail.
 2. **Implement** the token comparison and the working-comment counts. Green.
 3. Try it on a real file: remove one comment and it passes; change one type and it fails. Revert.
 
-**Done when:** the 10 cases pass and both trials behave.
+**Done when:** the 15 cases pass and both trials behave.
 
 **Risk:** a comment that does something is missing from the list. Adding one is a one-line change, so extend the list if slice 5 turns one up.
 
@@ -208,7 +208,7 @@ Starting candidates: `InfiniteScrollSelect` and its multi-select sibling, the re
 | Slice | Lands | Gate |
 |---|---|---|
 | 1 | Unused-code check, full temporary baseline, CI step | 14 cases; seen to fail |
-| 2 | Comment-only check | 10 cases |
+| 2 | Comment-only check | 15 cases |
 | 3 | Unused exports and files removed | `lint:unused`, affected tests |
 | 4 | Dependencies, assets and strays removed | Apps and images build and start |
 | 5 | Comments removed | `check:comments-only` per commit |
