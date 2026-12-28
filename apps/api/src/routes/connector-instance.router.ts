@@ -1643,7 +1643,6 @@ connectorInstanceRouter.delete(
             tx
           );
 
-          // Find all connector entities for this instance
           const entities =
             await DbService.repository.connectorEntities.findByConnectorInstanceId(
               id,

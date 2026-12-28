@@ -15,9 +15,6 @@ export interface CapabilityFlags {
   push?: boolean;
 }
 
-/**
- * Connector definitions table.
- */
 export const connectorDefinitions = pgTable(
   "connector_definitions",
   {

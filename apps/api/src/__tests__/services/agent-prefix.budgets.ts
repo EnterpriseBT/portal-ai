@@ -19,77 +19,77 @@ import type { StationContext } from "../../prompts/system.prompt.js";
 // Measured 2026-12-07, before any trim.
 export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   bulk_geocode_records: 1_550, // column keys from station_context + geometry-only target (#1232 sweep)
-  cluster: 1_550, // trimmed (slice 7)
-  connector_entity_create: 1_000, // trimmed (slice 5)
-  connector_entity_delete: 800, // trimmed (slice 5)
+  cluster: 1_550,
+  connector_entity_create: 1_000,
+  connector_entity_delete: 800,
   connector_entity_update: 750,
-  curated_view_attach: 900, // trimmed (slice 6)
-  curated_view_create: 2_350, // trimmed (slice 6)
-  curated_view_delete: 500, // trimmed (slice 6)
-  curated_view_detach: 800, // trimmed (slice 6)
-  curated_view_entity_list: 850, // trimmed (slice 6)
-  curated_view_get: 550, // trimmed (slice 6)
+  curated_view_attach: 900,
+  curated_view_create: 2_350,
+  curated_view_delete: 500,
+  curated_view_detach: 800,
+  curated_view_entity_list: 850,
+  curated_view_get: 550,
   curated_view_list: 850,
   curated_view_share: 2_150, // #845 group and role grantees in the input schema
-  curated_view_update: 2_150, // trimmed (slice 6)
+  curated_view_update: 2_150,
   current_time: 700, // #1407: 613, the viewer and organization zones, plus 10%
-  display_entity_records: 1_300, // trimmed (slice 7)
-  entity_record_create: 1_000, // trimmed (slice 5)
-  entity_record_delete: 700, // trimmed (slice 5)
-  entity_record_update: 1_000, // trimmed (slice 5)
-  field_mapping_create: 1_900, // trimmed (slice 5)
-  field_mapping_delete: 750, // trimmed (slice 5)
-  field_mapping_update: 1_500, // trimmed (slice 5)
-  forecast: 2_300, // shared compute input trimmed (slice 5)
-  geocode: 500, // trimmed (slice 7)
+  display_entity_records: 1_300,
+  entity_record_create: 1_000,
+  entity_record_delete: 700,
+  entity_record_update: 1_000,
+  field_mapping_create: 1_900,
+  field_mapping_delete: 750,
+  field_mapping_update: 1_500,
+  forecast: 2_300,
+  geocode: 500,
   grant_list: 550,
-  grant_revoke: 700, // trimmed (slice 6)
+  grant_revoke: 700,
   grant_share: 2_000, // #845 group and role grantees in the input schema
-  group_create: 600, // trimmed (slice 6)
-  group_delete: 300, // trimmed (slice 6)
+  group_create: 600,
+  group_delete: 300,
   group_list: 300,
   group_set_members: 750, // +: names where the current members come from (code review)
-  group_update: 600, // trimmed (slice 6)
-  hypothesis_test: 1_950, // trimmed (slice 7)
+  group_update: 600,
+  hypothesis_test: 1_950,
   invitation_list: 250,
-  invitation_revoke: 400, // trimmed (slice 6)
+  invitation_revoke: 400,
   invitation_show: 500,
-  logistic_regression: 1_400, // trimmed (slice 7)
+  logistic_regression: 1_400,
   member_invite: 1_250, // #1184 email delivery (sendEmail, emailDelivery.status), merged after the trim
-  member_list: 350, // trimmed (slice 6)
-  member_remove: 450, // trimmed (slice 6)
+  member_list: 350,
+  member_remove: 450,
   bulk_action_start: 3_700, // #1304: 3,323 measured; the filter expression schema is most of it
-  member_set_groups: 700, // trimmed (slice 6)
-  member_set_roles: 800, // trimmed (slice 6)
+  member_set_groups: 700,
+  member_set_roles: 800,
   period_lookup: 850, // #1350
   function_lookup: 700, // #1370
-  platform_help: 1_300, // trimmed (slice 7)
-  policy_create: 1_400, // trimmed (slice 6)
-  policy_delete: 400, // trimmed (slice 6)
+  platform_help: 1_300,
+  policy_create: 1_400,
+  policy_delete: 400,
   policy_list: 350,
-  policy_update: 1_350, // trimmed (slice 6)
-  regression: 1_700, // trimmed (slice 7)
-  resolve_identity: 800, // trimmed (slice 7)
-  reverse_geocode: 500, // trimmed (slice 7)
-  role_create: 500, // trimmed (slice 6)
-  role_delete: 350, // trimmed (slice 6)
+  policy_update: 1_350,
+  regression: 1_700,
+  resolve_identity: 800,
+  reverse_geocode: 500,
+  role_create: 500,
+  role_delete: 350,
   role_list: 350,
-  role_update: 550, // trimmed (slice 6)
+  role_update: 550,
   seat_usage: 300,
   share_grantee_search: 550, // #845
   sql_query: 2_550, // #1370: + the platform function list, the period-key rule and function units (2,307)
-  station_context: 1_950, // trimmed (slice 4); readOnlyReason (#1276)
-  station_list: 900, // trimmed (slice 7)
-  tag_assign: 1_150, // trimmed (slice 6)
-  tag_create: 550, // trimmed (slice 6)
-  tag_delete: 500, // trimmed (slice 6)
-  tag_list: 1_150, // trimmed (slice 6)
-  tag_target_list: 850, // trimmed (slice 6)
-  tag_unassign: 1_150, // trimmed (slice 6)
-  tag_update: 650, // trimmed (slice 6)
+  station_context: 1_950, // readOnlyReason (#1276)
+  station_list: 900,
+  tag_assign: 1_150,
+  tag_create: 550,
+  tag_delete: 500,
+  tag_list: 1_150,
+  tag_target_list: 850,
+  tag_unassign: 1_150,
+  tag_update: 650,
   transform_entity_records: 9_300, // #1441: 8,444 with matchBy (its field and the sentence on when to use it)
   visualize_d3: 1_200, // #1355: no summary (1,052)
-  visualize_map: 5_000, // trimmed (slice 4)
+  visualize_map: 5_000,
   web_search: 300,
 };
 

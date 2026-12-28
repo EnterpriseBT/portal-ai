@@ -18,7 +18,6 @@ jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   },
 }));
 
-// Mock Auth0Service
 jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
   Auth0Service: {
     hasAccessToken: jest.fn(),

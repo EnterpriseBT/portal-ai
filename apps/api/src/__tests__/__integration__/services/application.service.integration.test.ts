@@ -562,7 +562,6 @@ describe("ApplicationService Integration Tests", () => {
     it("should ignore soft-deleted organization_users links", async () => {
       const { user } = await seedUserWithOrg();
 
-      // Soft-delete the org-user link
       const orgUsersRepo = new Repository(organizationUsers);
       const links = await orgUsersRepo.findMany(undefined, {}, db);
       await orgUsersRepo.softDelete(links[0].id, "SYSTEM_TEST", db);

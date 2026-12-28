@@ -988,7 +988,6 @@ portalRouter.delete(
         // Hard-delete messages — no value without the portal
         await tx.delete(portalMessages).where(eq(portalMessages.portalId, id));
 
-        // Soft-delete the portal
         await DbService.repository.portals.softDelete(id, userId, tx);
       });
 

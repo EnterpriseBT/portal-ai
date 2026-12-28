@@ -16,7 +16,6 @@ import type { ConnectorAdapter } from "./adapter.interface.js";
 export class ConnectorAdapterRegistry {
   private static readonly adapters = new Map<string, ConnectorAdapter>();
 
-  /** Register an adapter for a connector definition slug. */
   static register(slug: string, adapter: ConnectorAdapter): void {
     this.adapters.set(slug, adapter);
   }

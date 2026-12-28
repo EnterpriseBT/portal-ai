@@ -629,7 +629,6 @@ export class ToolService {
     // membership — never gated by entitlements.
     const enabledPacks = new Set<string>(toolPacks);
 
-    // Load station data into memory
     const stationData = await AnalyticsService.loadStation(
       stationId,
       organizationId

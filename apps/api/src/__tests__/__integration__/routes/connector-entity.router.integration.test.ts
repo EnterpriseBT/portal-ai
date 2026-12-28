@@ -33,7 +33,6 @@ const MEMBER_SUB = "auth0|ci-ce-member";
 // Mutable so a single request can act as the owner or a plain member (#599).
 let currentSub = AUTH0_ID;
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: currentSub } } as never;

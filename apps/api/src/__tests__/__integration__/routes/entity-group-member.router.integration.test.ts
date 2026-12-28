@@ -563,7 +563,6 @@ describe("Entity Group Member Router", () => {
         .insert(fieldMappings)
         .values(mapping2 as never);
 
-      // Add member
       const addRes = await request(app)
         .post(`/api/entity-groups/${groupId}/members`)
         .set("Authorization", "Bearer test-token")

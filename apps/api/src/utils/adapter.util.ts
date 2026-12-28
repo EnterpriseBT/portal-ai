@@ -98,7 +98,6 @@ export async function importModeQueryRows(
   instance: ConnectorInstance,
   query: EntityDataQuery
 ): Promise<EntityDataResult> {
-  // Resolve the connector entity by key
   const entity = await connectorEntitiesRepo.findByKey(
     instance.id,
     query.entityKey
@@ -213,7 +212,6 @@ export async function importModeQueryRows(
     });
   }
 
-  // Filter columns to requested set
   const filteredColumns = requestedKeys
     ? columns.filter((c) => requestedKeys.has(c.key))
     : columns;

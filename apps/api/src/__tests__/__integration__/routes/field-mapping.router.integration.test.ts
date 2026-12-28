@@ -29,7 +29,6 @@ const MEMBER_AUTH0_ID = "auth0|ci-test-member";
 /** #685: the caller; tests flip it to the member. */
 let currentSub = AUTH0_ID;
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: currentSub } } as never;
@@ -1316,7 +1315,6 @@ describe("Field Mapping Router", () => {
         .set("Authorization", "Bearer test-token");
       expect(listBefore.body.payload.total).toBe(1);
 
-      // Delete
       await request(app)
         .delete(`/api/field-mappings/${mapping.id}`)
         .set("Authorization", "Bearer test-token");
@@ -2098,7 +2096,6 @@ describe("Field Mapping Router", () => {
         .insert(fieldMappings)
         .values(existing as never);
 
-      // Create a second column definition
       const colDef2 = createColDef(organizationId);
       await (db as ReturnType<typeof drizzle>)
         .insert(columnDefinitions)

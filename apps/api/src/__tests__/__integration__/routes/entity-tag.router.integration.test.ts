@@ -21,7 +21,6 @@ import {
 
 const AUTH0_ID = "auth0|ci-test-user";
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: AUTH0_ID } } as never;

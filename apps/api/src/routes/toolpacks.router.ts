@@ -757,7 +757,6 @@ toolpacksRouter.delete(
             tx
           );
         }
-        // Soft-delete the toolpack itself.
         await DbService.repository.organizationToolpacks.softDelete(
           id,
           userId,

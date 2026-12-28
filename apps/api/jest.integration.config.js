@@ -1,5 +1,4 @@
 export default {
-  // Use ts-jest preset for ESM
   preset: "ts-jest/presets/default-esm",
 
   // Node test environment for database integration tests
@@ -8,7 +7,6 @@ export default {
   // Root directory
   rootDir: ".",
 
-  // File extensions
   moduleFileExtensions: ["ts", "js", "json"],
 
   // Transform TypeScript files with ts-jest
@@ -22,7 +20,6 @@ export default {
     ],
   },
 
-  // Treat .ts files as ESM
   extensionsToTreatAsEsm: [".ts"],
 
   // Map .js imports back to .ts source files

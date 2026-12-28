@@ -6,9 +6,6 @@ import { baseColumns } from "./base.columns.js";
 import { portals } from "./portals.table.js";
 import { organizations } from "./organizations.table.js";
 
-/**
- * Portal message role enum.
- */
 export const portalMessageRoleEnum = pgEnum("portal_message_role", [
   "user",
   "assistant",

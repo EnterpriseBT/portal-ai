@@ -18,9 +18,6 @@ import { portals } from "./portals.table.js";
 import { curatedViews } from "./curated-views.table.js";
 import { connectorEntities } from "./connector-entities.table.js";
 
-/**
- * Portal result type enum.
- */
 export const portalResultTypeEnum = pgEnum("portal_result_type", [
   "text",
   "data-table",

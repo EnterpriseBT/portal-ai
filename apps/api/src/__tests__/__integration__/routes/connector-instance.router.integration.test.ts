@@ -36,7 +36,6 @@ beforeAll(() => {
   environment.ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
 });
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: AUTH0_ID } } as never;
@@ -171,7 +170,6 @@ describe("Connector Instance Router", () => {
         .insert(connectorDefinitions)
         .values(def as never);
 
-      // Insert 3 instances
       for (let i = 0; i < 3; i++) {
         await (db as ReturnType<typeof drizzle>)
           .insert(connectorInstances)
@@ -1037,7 +1035,6 @@ describe("Connector Instance Router", () => {
         .insert(connectorInstances)
         .values(instance as never);
 
-      // Delete it
       await request(app)
         .delete(`/api/connector-instances/${instance.id}`)
         .set("Authorization", "Bearer test-token");

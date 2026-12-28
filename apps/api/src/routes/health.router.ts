@@ -83,10 +83,6 @@ healthRouter.get("/", (_req: Request, res: Response, next: NextFunction) => {
       sha: environment.BUILD_SHA,
     };
 
-    // return next(
-    //   new ApiError(500, ApiCode.HEALTH_CHECK_FAILED, "Health check failed")
-    // );
-
     logger.info("Health check OK");
     return HttpService.success(res, payload);
   } catch (error) {

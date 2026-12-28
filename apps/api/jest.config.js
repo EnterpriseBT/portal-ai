@@ -4,7 +4,6 @@ export default {
   // 1 GB is restarted between test files, so memory held across files (ESM
   // module graphs under --experimental-vm-modules) can't accumulate.
   workerIdleMemoryLimit: "1GB",
-  // Use ts-jest preset for ESM
   preset: "ts-jest/presets/default-esm",
 
   // Node test environment for Express API
@@ -13,7 +12,6 @@ export default {
   // Root directory
   rootDir: ".",
 
-  // File extensions
   moduleFileExtensions: ["ts", "js", "json"],
 
   // Transform TypeScript files with ts-jest
@@ -27,7 +25,6 @@ export default {
     ],
   },
 
-  // Treat .ts files as ESM
   extensionsToTreatAsEsm: [".ts"],
 
   // Map .js imports back to .ts source files

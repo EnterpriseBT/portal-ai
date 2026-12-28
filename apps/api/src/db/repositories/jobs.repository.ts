@@ -42,7 +42,6 @@ export class JobsRepository extends Repository<
     super(jobs);
   }
 
-  /** Find all jobs with a given status. */
   async findByStatus(
     status: JobSelect["status"],
     options: ListOptions = {},

@@ -458,10 +458,8 @@ describe("buildAnalyticsTools()", () => {
     // statistics
     expect(tools.cluster).toBeDefined();
     expect(tools.hypothesis_test).toBeDefined();
-    // regression
     expect(tools.regression).toBeDefined();
     expect(tools.forecast).toBeDefined();
-    // web_search
     expect(tools.web_search).toBeDefined();
   });
 

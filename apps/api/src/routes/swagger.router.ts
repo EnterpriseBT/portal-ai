@@ -22,7 +22,6 @@ swaggerRouter.use(
   })
 );
 
-// Serve Swagger UI
 swaggerRouter.use("/", swaggerUi.serve);
 swaggerRouter.get(
   "/",

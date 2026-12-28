@@ -18,7 +18,6 @@ const COMPUTE_TOOL_FILES = [
   // statistics
   "cluster",
   "hypothesis-test",
-  // regression
   "regression",
   "logistic-regression",
   "forecast",

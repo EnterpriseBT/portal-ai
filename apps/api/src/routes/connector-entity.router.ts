@@ -48,7 +48,6 @@ const logger = createLogger({ module: "connector-entity" });
 
 export const connectorEntityRouter = Router();
 
-// Nest the entity records router under /:connectorEntityId/records
 connectorEntityRouter.use("/:connectorEntityId/records", entityRecordRouter);
 
 // Nest the tag assignment routes under /:connectorEntityId/tags (#1070)
