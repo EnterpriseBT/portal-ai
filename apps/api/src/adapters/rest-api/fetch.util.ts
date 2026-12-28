@@ -79,6 +79,51 @@ export function blockedRestRequest(url: string, err: unknown): ApiError | null {
   );
 }
 
+/**
+ * Send the request and return its 2xx response, body unread. Throws a typed
+ * `ApiError` for a refused request, a network failure, or any other status
+ * (with the endpoint's own message when its error body has one, #78).
+ */
+export async function openResponse(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof globalThis.fetch
+): Promise<{
+  response: Response;
+  status: number;
+  headers: Record<string, string>;
+}> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, init);
+  } catch (err) {
+    throw (
+      blockedRestRequest(url, err) ??
+      networkFailure(url, err, { phase: "connect" })
+    );
+  }
+
+  const headers = collectHeaders(response.headers);
+  const status = response.status;
+
+  if (!response.ok) {
+    const responseBody = await readErrorBody(response);
+    const friendlyMessage = extractUserMessage(responseBody);
+    const message =
+      friendlyMessage !== null
+        ? `Endpoint returned HTTP ${status}: ${friendlyMessage}`
+        : `Endpoint returned HTTP ${status}`;
+    throw new ApiError(502, ApiCode.REST_API_FETCH_FAILED, message, {
+      url,
+      status,
+      headers,
+      ...(responseBody !== null ? { responseBody } : {}),
+    });
+  }
+
+  return { response, status, headers };
+}
+
 export interface FetchJsonResult {
   status: number;
   body: unknown;
@@ -111,33 +156,11 @@ export async function fetchJson(
   init: RequestInit = {},
   fetchImpl: typeof globalThis.fetch = restFetch
 ): Promise<FetchJsonResult> {
-  let response: Response;
-  try {
-    response = await fetchImpl(url, init);
-  } catch (err) {
-    throw (
-      blockedRestRequest(url, err) ??
-      networkFailure(url, err, { phase: "connect" })
-    );
-  }
-
-  const headers = collectHeaders(response.headers);
-  const status = response.status;
-
-  if (!response.ok) {
-    const responseBody = await readErrorBody(response);
-    const friendlyMessage = extractUserMessage(responseBody);
-    const message =
-      friendlyMessage !== null
-        ? `Endpoint returned HTTP ${status}: ${friendlyMessage}`
-        : `Endpoint returned HTTP ${status}`;
-    throw new ApiError(502, ApiCode.REST_API_FETCH_FAILED, message, {
-      url,
-      status,
-      headers,
-      ...(responseBody !== null ? { responseBody } : {}),
-    });
-  }
+  const { response, status, headers } = await openResponse(
+    url,
+    init,
+    fetchImpl
+  );
 
   // Fast path: trust Content-Length when set.
   const contentLengthHeader = response.headers.get("content-length");

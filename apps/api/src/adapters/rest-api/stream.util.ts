@@ -15,8 +15,7 @@ import StreamArray from "stream-json/streamers/stream-array.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { ApiError } from "../../services/http.service.js";
 import { networkFailure } from "./cause.util.js";
-import { blockedRestRequest, restFetch } from "./fetch.util.js";
-import { extractUserMessage, readErrorBody } from "./error-body.util.js";
+import { openResponse, restFetch } from "./fetch.util.js";
 
 export const DEFAULT_MAX_RECORD_BYTES = 50 * 1024 * 1024;
 
@@ -92,33 +91,11 @@ export async function streamFetchRecords(
   const fetchImpl = opts.fetchImpl ?? restFetch;
   const maxRecordBytes = opts.maxRecordBytes ?? DEFAULT_MAX_RECORD_BYTES;
 
-  let response: Response;
-  try {
-    response = await fetchImpl(url, init);
-  } catch (err) {
-    throw (
-      blockedRestRequest(url, err) ??
-      networkFailure(url, err, { phase: "connect" })
-    );
-  }
-
-  const headers = collectHeaders(response.headers);
-  const status = response.status;
-
-  if (!response.ok) {
-    const responseBody = await readErrorBody(response);
-    const friendlyMessage = extractUserMessage(responseBody);
-    const message =
-      friendlyMessage !== null
-        ? `Endpoint returned HTTP ${status}: ${friendlyMessage}`
-        : `Endpoint returned HTTP ${status}`;
-    throw new ApiError(502, ApiCode.REST_API_FETCH_FAILED, message, {
-      url,
-      status,
-      headers,
-      ...(responseBody !== null ? { responseBody } : {}),
-    });
-  }
+  const { response, status, headers } = await openResponse(
+    url,
+    init,
+    fetchImpl
+  );
 
   if (!response.body) {
     throw new ApiError(
@@ -140,14 +117,6 @@ export async function streamFetchRecords(
 }
 
 // ── Internals ─────────────────────────────────────────────────────────
-
-function collectHeaders(h: Headers): Record<string, string> {
-  const out: Record<string, string> = {};
-  h.forEach((value, key) => {
-    out[key.toLowerCase()] = value;
-  });
-  return out;
-}
 
 /**
  * Wires `response.body` → parser → (optional `Pick`) → `StreamArray`
