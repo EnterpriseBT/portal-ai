@@ -94,10 +94,10 @@ Watch the browser console throughout: no new errors, and no 404 for a font or sc
 - [ ] Signed in, `/` renders. Then `/stations`, `/connectors`, `/entities`, `/entity-groups`, `/views`, `/jobs`, `/tags`, `/column-definitions`, `/toolpacks`, `/portal-results`, `/settings` and `/help` each render their content, not an error page
 - [ ] `/no-such-page` shows the not-found page
 - [ ] As a member without page access (the e2e `member` fixture), a page they can't view shows the refusal in place, with no content behind it
-- [ ] Fonts: on `/`, `document.fonts.check('16px "Exo 2"')` and `document.fonts.check('italic 16px "Exo 2"')` are both `true`, and `getComputedStyle(document.body).fontFamily` starts with Exo 2
+- [ ] Fonts: on `/`, `document.fonts.check('16px "Exo 2"')` is `true`, `(await document.fonts.load('italic 16px "Exo 2"')).length` is at least 1 (nothing on `/` is italic, so the browser fetches that file only when asked), and `getComputedStyle(document.body).fontFamily` starts with Exo 2
 - [ ] Text looks right in both themes, italics included — manual
 - [ ] Upload a small CSV through the file connector, reach the region editor, draw or accept a region, and finish: a connector and its entity's records appear. The editor's utilities lost exports
-- [ ] Open the REST API connector workflow and go one step in: the form renders, and an empty required field shows its error on submit
+- [ ] Open the REST API connector workflow and go one step in: the form renders, Next stays disabled while a required field is empty, and a malformed URL shows "Must be a valid URL"
 - [ ] The Google Sheets and Microsoft Excel connector cards open their workflow's first step
 - [ ] Listing and choosing a workbook in either works with a real account — manual
 - [ ] In a portal, ask **"Show the first 10 records of `<entity>` as a table"**: a table block renders. Then **"Chart those by `<column>`"**: a chart block renders
