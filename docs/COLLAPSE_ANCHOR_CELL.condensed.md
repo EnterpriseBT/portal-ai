@@ -17,7 +17,7 @@ Paths are under `apps/web/src/modules/RegionEditor/`.
 | Anchor validation | `utils/region-editor-validation.util.ts:113` | An anchor on a region with no pivot is an error |
 | Anchor message and reset | `RegionConfigurationPanel.component.tsx:1277–1311` | Shown only while the region is pivoted |
 
-The ticket covers the collapse. Reading the code found two more ways in: converting or deleting the last pivot segment, and **shrinking the region past its last pivot**. The resize case comes from reading, and its test is written first to prove it.
+The ticket covers the collapse. Reading the code found two more ways in: converting or deleting the last pivot segment, and **shrinking the region past its last pivot**. The resize case came from reading, and a test failed on it before the fix.
 
 ## Decision — where to clear the anchor
 
@@ -25,7 +25,7 @@ The ticket covers the collapse. Reading the code found two more ways in: convert
 - **B. Stop treating it as an error, and ignore the anchor when there is no pivot.** This unblocks Interpret, but the stale anchor is still sent as a hint, and comes back if a pivot is added later.
 - **C. Keep showing the message and reset button.** The user would have to clear a setting that no longer applies.
 
-**Decision: A.** It follows what `cellValueField` already does. `withPivotSync` and `hasAnyPivot` move to their own util so the panel and the drawing step share one copy. The validation rule stays as a backstop.
+**Decision: A.** It follows what `cellValueField` already does. `withPivotSync` moves to its own util so the panel and the drawing step share one copy, and uses the existing `isDraftPivoted` in place of the panel's `hasAnyPivot`. The validation rule stays as a backstop.
 
 An anchor is kept while any pivot remains, on either axis. Once cleared it isn't restored: adding a pivot back starts from the top-left default.
 
@@ -33,14 +33,14 @@ An anchor is kept while any pivot remains, on either axis. Once cleared it isn't
 
 **Files**
 
-- New: `utils/pivot-sync.util.ts` — `withPivotSync` and `hasAnyPivot`, moved from the panel. With no pivot left, it also sets `axisAnchorCell: undefined` when one was set.
+- New: `utils/pivot-sync.util.ts` — `withPivotSync`, moved from the panel. With no pivot left, it also sets `axisAnchorCell: undefined` when one was set.
 - Edit: `RegionConfigurationPanel.component.tsx` — import it and delete the local copies.
 - Edit: `RegionDrawingStep.component.tsx` — pass the `handleBoundsChange` update through it.
 - New: `release-notes/unreleased/1466-collapse-anchor-cell.md` — `kind: fix`.
 
 **Tests** (written first; `npm run test:unit` in `apps/web`, these files only)
 
-- New `utils/__tests__/pivot-sync.util.test.ts`: last pivot removed clears the anchor and the cell-value field; a pivot left on either axis keeps both; no anchor set adds no `axisAnchorCell` key; the default cell-value field is still added with a first pivot.
+- New `__tests__/pivot-sync.util.test.ts`: last pivot removed clears the anchor and the cell-value field; a pivot left on either axis keeps both; no anchor set adds no `axisAnchorCell` key; the default cell-value field is still added with a first pivot.
 - `__tests__/RegionConfigurationPanel.test.tsx`: collapsing, converting and deleting the last pivot each clear the anchor.
 - `__tests__/RegionDrawingStep.test.tsx`: with an anchor set, Interpret still runs after collapsing the crosstab, and after shrinking the region past its only pivot. Shrinking with the pivot kept leaves the anchor alone.
 

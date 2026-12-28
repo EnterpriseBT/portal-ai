@@ -31,6 +31,7 @@ import { SegmentEditPopoverUI } from "./SegmentEditPopover.component";
 import { SegmentStripUI } from "./SegmentStrip.component";
 import { SkipAndTerminatorEditorUI } from "./SkipAndTerminatorEditor.component";
 import { colIndexToLetter, formatBounds } from "./utils/a1-notation.util";
+import { withPivotSync } from "./utils/pivot-sync.util";
 import { regionOverhang } from "./utils/region-overhang.util";
 import { buildPreviewRecords } from "./utils/preview-records.util";
 import { resizeSegment } from "./utils/segment-ops.util";
@@ -132,31 +133,6 @@ function writeSegments(
   return {
     segmentsByAxis: { ...(region.segmentsByAxis ?? {}), [axis]: segments },
   };
-}
-
-function hasAnyPivot(region: RegionDraft): boolean {
-  for (const axis of ["row", "column"] as const) {
-    if (axisSegments(region, axis).some((s) => s.kind === "pivot")) return true;
-  }
-  return false;
-}
-
-function withPivotSync(
-  region: RegionDraft,
-  updates: Partial<RegionDraft>
-): Partial<RegionDraft> {
-  const projected: RegionDraft = { ...region, ...updates };
-  const pivot = hasAnyPivot(projected);
-  if (pivot && !projected.cellValueField) {
-    return {
-      ...updates,
-      cellValueField: { name: "value", nameSource: "user" },
-    };
-  }
-  if (!pivot && projected.cellValueField) {
-    return { ...updates, cellValueField: undefined };
-  }
-  return updates;
 }
 
 function defaultTerminator(): Terminator {

@@ -30,6 +30,7 @@ import { EntityLegendUI } from "./EntityLegend.component";
 import { RegionConfigurationPanelUI } from "./RegionConfigurationPanel.component";
 import { adjustSegmentsForBoundsChange } from "./utils/adjust-segments-for-bounds.util";
 import { formatBounds } from "./utils/a1-notation.util";
+import { withPivotSync } from "./utils/pivot-sync.util";
 import { entitySlot } from "./utils/region-editor-colors.util";
 import { resizeSegment } from "./utils/segment-ops.util";
 import { orientationFromDraft } from "./utils/region-orientation.util";
@@ -304,11 +305,11 @@ export const RegionDrawingStepUI: React.FC<RegionDrawingStepUIProps> = ({
         nextBounds,
         region.segmentsByAxis
       );
-      onRegionUpdate(regionId, {
-        ...extra,
-        bounds: nextBounds,
-        segmentsByAxis,
-      });
+      // Shrinking can drop the region's last pivot.
+      onRegionUpdate(
+        regionId,
+        withPivotSync(region, { ...extra, bounds: nextBounds, segmentsByAxis })
+      );
       // Fire the legacy `onRegionResize` callback too, for back-compat
       // with consumers (and stories) wired to it. The full update has
       // already gone through `onRegionUpdate`; this is just a

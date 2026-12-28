@@ -753,3 +753,109 @@ describe("RegionDrawingStepUI — region past its sheet", () => {
     expect(onInterpret).toHaveBeenCalledTimes(1);
   });
 });
+
+// #1466: the anchor cell is an error on a region with no pivot, and its
+// controls are hidden there, so a stale one blocked Interpret for good.
+describe("RegionDrawingStepUI — anchor cell after the last pivot goes", () => {
+  const pivot = (positionCount: number) => ({
+    kind: "pivot" as const,
+    id: "p1",
+    axisName: "Quarter",
+    axisNameSource: "user" as const,
+    positionCount,
+  });
+
+  function StatefulStep({
+    region,
+    onInterpret,
+    onRegion,
+  }: {
+    region: RegionDraft;
+    onInterpret: () => void;
+    onRegion?: (region: RegionDraft) => void;
+  }) {
+    const [current, setCurrent] = React.useState(region);
+    React.useEffect(() => onRegion?.(current), [current, onRegion]);
+    return (
+      <RegionDrawingStepUI
+        {...baseProps({
+          regions: [current],
+          onRegionUpdate: (_id, updates) =>
+            setCurrent((prev) => ({ ...prev, ...updates })),
+          onInterpret,
+        })}
+      />
+    );
+  }
+
+  const interpret = () =>
+    fireEvent.click(screen.getByRole("button", { name: /^Interpret/ }));
+
+  const setEndCol = async (value: string) => {
+    const user = userEvent.setup();
+    const input = screen.getByLabelText("End col");
+    await user.clear(input);
+    await user.type(input, `${value}{Enter}`);
+  };
+
+  test("Interpret runs after collapsing the crosstab", () => {
+    const onInterpret = jest.fn();
+    render(
+      <StatefulStep
+        onInterpret={onInterpret}
+        region={baseRegion({
+          headerAxes: ["row", "column"],
+          segmentsByAxis: {
+            row: [{ kind: "field", positionCount: 3 }],
+            column: [pivot(3)],
+          },
+          cellValueField: { name: "Revenue", nameSource: "user" },
+          axisAnchorCell: { row: 1, col: 0 },
+        })}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /collapse crosstab/i }));
+    interpret();
+    expect(onInterpret).toHaveBeenCalledTimes(1);
+  });
+
+  const TAIL_PIVOT = baseRegion({
+    segmentsByAxis: { row: [{ kind: "field", positionCount: 1 }, pivot(2)] },
+    cellValueField: { name: "Revenue", nameSource: "user" },
+    axisAnchorCell: { row: 1, col: 0 },
+  });
+
+  test("Interpret runs after shrinking the region past its only pivot", async () => {
+    const onInterpret = jest.fn();
+    const onRegion = jest.fn<(region: RegionDraft) => void>();
+    render(
+      <StatefulStep
+        region={TAIL_PIVOT}
+        onInterpret={onInterpret}
+        onRegion={onRegion}
+      />
+    );
+    await setEndCol("A");
+    expect(onRegion.mock.lastCall![0].segmentsByAxis).toEqual({
+      row: [{ kind: "field", positionCount: 1 }],
+    });
+    interpret();
+    expect(onInterpret).toHaveBeenCalledTimes(1);
+  });
+
+  test("shrinking the region but keeping its pivot keeps the anchor", async () => {
+    const onRegion = jest.fn<(region: RegionDraft) => void>();
+    render(
+      <StatefulStep
+        region={TAIL_PIVOT}
+        onInterpret={jest.fn()}
+        onRegion={onRegion}
+      />
+    );
+    await setEndCol("B");
+    expect(onRegion.mock.lastCall![0]).toMatchObject({
+      bounds: { endCol: 1 },
+      axisAnchorCell: { row: 1, col: 0 },
+    });
+  });
+});
