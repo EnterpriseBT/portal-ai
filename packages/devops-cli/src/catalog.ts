@@ -1,9 +1,7 @@
 /**
- * The managed config-key catalog (#192) — data, not code. Mirrors the bash
- * SECRETS/PARAMS arrays (api-cli.sh:77-98) plus AUTH0_CLI_CLIENT_ID, which
- * #194 provisioned after the bash was written. Adding a managed key is a
- * one-line entry here; `vars describe/list/get/set/apply/template` all read
- * this table.
+ * The managed config-key catalog (#192) — data, not code. Adding a managed
+ * key is a one-line entry here; `vars describe/list/get/set/apply/template`
+ * all read this table.
  */
 
 import {
@@ -24,7 +22,7 @@ export interface CatalogEntry {
   /** SSM parameter type (ssm entries only). */
   ssmType?: "String" | "SecureString";
   /** #311: marketing-site business config — a successful `vars set` of a
-   *  marked key fires the site-rebuild dispatch (slice 4). */
+   *  marked key fires the site-rebuild dispatch. */
   siteConfig?: boolean;
 }
 
@@ -161,7 +159,7 @@ export function pathFor(
     : `${ssmPrefix(def)}/${entry.name}`;
 }
 
-/** Verbatim bash mask rules (api-cli.sh:345-352): empty → "(empty)";
+/** Mask rules: empty → "(empty)";
  *  len ≤ 8 → "********"; else first4…last2 with the length. */
 export function mask(value: string): string {
   if (value.length === 0) return "(empty)";

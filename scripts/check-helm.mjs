@@ -5,9 +5,7 @@
  * only automated gate short of a live `helm install` (the EKS smoke).
  *
  * It runs `helm lint` plus `helm template` over a set of value scenarios and
- * checks the rendered manifests string-by-string. Scenarios are added slice by
- * slice: slice 3 pins the api/web skeleton (both probes, non-root, image refs);
- * slice 4 adds the bundled-vs-external data-dep render paths. Since #946 the
+ * checks the rendered manifests string-by-string. Since #946 the
  * bundled deps are the chart's own templates, not Bitnami subcharts (whose
  * images are gone), so there is no dependency build and no network access.
  *
@@ -405,7 +403,6 @@ function run(args) {
   return execFileSync("helm", args, { encoding: "utf8" });
 }
 
-/** A rendered scenario plus the assertions it must satisfy. */
 // #660: the rendered manifest for one object, so an assertion can check what a
 // single workload carries (the migration credentials must stay off the API).
 const manifest = (out, kind, name) =>
@@ -2069,7 +2066,6 @@ function main() {
 
   const failures = [];
 
-  // helm lint
   try {
     run(["lint", CHART]);
     console.log("✓ helm lint clean");
@@ -2078,7 +2074,6 @@ function main() {
     failures.push("helm lint");
   }
 
-  // helm template scenarios
   for (const scenario of scenarios) {
     let out;
     try {
@@ -2101,7 +2096,6 @@ function main() {
     }
   }
 
-  // values the chart must refuse (#910)
   for (const scenario of rejectScenarios) {
     try {
       run(scenario.args);
@@ -2120,7 +2114,6 @@ function main() {
     }
   }
 
-  // install notes (#891)
   for (const scenario of notesScenarios()) {
     let notes;
     try {

@@ -1,6 +1,5 @@
 /**
- * Infra DB reset (#192) — ports `apps/api/src/db/reset-hard.ts`, NOT the
- * bash `do_reset`. Semantics (#106): dynamic `er__*` wide tables are created
+ * Infra DB reset (#192). Semantics (#106): dynamic `er__*` wide tables are created
  * by the reconciler, not migrations — TRUNCATE would orphan them once their
  * `connector_entities` rows are wiped, so they're DROPped outright (the next
  * reconciler run recreates what it needs); everything else TRUNCATEs in one

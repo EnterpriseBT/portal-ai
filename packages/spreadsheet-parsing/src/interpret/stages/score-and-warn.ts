@@ -77,7 +77,7 @@ function segmentMissingAxisName(segment: Segment, region: Region): boolean {
 }
 
 /**
- * Stage 8 — consolidate per-stage signals into the plan's `confidence` fields
+ * Stage 10 — consolidate per-stage signals into the plan's `confidence` fields
  * and emit structured `Warning`s on each region.
  */
 export function scoreAndWarn(state: InterpretState): InterpretState {

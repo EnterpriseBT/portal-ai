@@ -1,6 +1,6 @@
 /**
  * The SSM DB-tunnel primitive (#194, Decisions 5/6) — the shared piece #192
- * consumes. Ports api-cli.sh's tunnel (lines 182-214): resolve the bastion
+ * consumes: resolve the bastion
  * instance id from its CloudFormation export, then spawn
  * `aws ssm start-session` with the port-forward-to-remote-host document.
  *

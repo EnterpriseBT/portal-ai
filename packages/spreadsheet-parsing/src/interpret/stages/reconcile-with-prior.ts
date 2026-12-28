@@ -32,7 +32,7 @@ function identityStrategyFingerprint(s: IdentityStrategy): string {
 }
 
 /**
- * Stage 7 — only fires when a prior plan exists. Preserves region ids where
+ * Stage 9 — only fires when a prior plan exists. Preserves region ids where
  * fingerprints match; classifies added/removed/identityChanged.
  *
  * No-op when no prior plan is supplied (Mode A snapshot uploads).

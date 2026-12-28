@@ -25,7 +25,7 @@ export type EnvKind = z.infer<typeof EnvKindSchema>;
 const AwsConfigSchema = z
   .object({
     region: z.string().min(1),
-    /** The AWS-side env name — NOTE: app-dev's is "dev" (api-cli.sh:65,72-73). */
+    /** The AWS-side env name — NOTE: app-dev's is "dev". */
     envName: z.string().min(1),
   })
   .strict();
@@ -153,7 +153,7 @@ export function getEnvironment(name: string): EnvironmentDefinition {
   return def;
 }
 
-// ── AWS naming conventions (mirror api-cli.sh:68-74) ─────────────────
+// ── AWS naming conventions ───────────────────────────────────────────
 
 function requireAws(
   def: EnvironmentDefinition
