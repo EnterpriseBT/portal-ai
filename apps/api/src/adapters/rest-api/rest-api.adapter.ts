@@ -1,15 +1,9 @@
 /**
  * REST API connector adapter.
  *
- * Phase 1: `none` auth + `pagination: 'none'` + manual columns.
- * Single-shot fetch against each configured endpoint; records flow
- * into `entity_records` keyed by `idField` (or a synthetic source-id
- * when unset, which produces a full-replacement diff on every sync).
- *
- * Phases 2/3/4 extend this adapter rather than replacing it: phase 2
- * adds auth + testConnection, phase 3 adds pagination iterators +
- * templating + retry, phase 4 wires the probe-driven column discovery
- * into `discoverColumns`.
+ * Records from each configured endpoint flow into `entity_records`
+ * keyed by `idField` (or a synthetic source-id when unset, which
+ * produces a full-replacement diff on every sync).
  */
 
 import type {
@@ -930,10 +924,8 @@ export interface SyncRecordWriter {
  * classification, and one bulk write per batch — the shape
  * `record-import.util.ts`'s `flushBatch` already uses.
  *
- * Deliberately behaviour-preserving for now: unchanged records still get their
- * wide-row mirror re-upserted, exactly as the per-record path did. Removing
- * that no-op work is the next slice, so a reviewer can check "same tallies,
- * fewer statements" without also reasoning about skipped work.
+ * Unchanged records skip the wide-row mirror, except those `flush` finds
+ * missing from it.
  *
  * Identity and checksum are derived at `add` time, not at flush time, so
  * `recordIndex` advances in upstream order and synthetic source ids stay
@@ -1235,8 +1227,7 @@ function readAuth(instance: ConnectorInstance): ApiAuthConfig {
 }
 
 export function checksumRecord(record: Record<string, unknown>): string {
-  // Stable stringification (sorted keys) → SHA-1-equivalent via simple
-  // hash. The existing entity_records.checksum is a string; we mirror
+  // Stable stringification (sorted keys) → 32-bit FNV-1a. The existing entity_records.checksum is a string; we mirror
   // the spreadsheet pipeline's "any stable hash" approach.
   const sorted = stableStringify(record);
   let hash = 0x811c9dc5;
@@ -1854,8 +1845,6 @@ async function discoverColumns(
   }));
 }
 
-// Exposed for slice 6 — pre-commit probe-draft route synthesizes its
-// own ProbeContext from the request body and feeds it to runProbePipeline.
 export type { ProbeContext };
 export {
   buildProbeContextFromInstance,

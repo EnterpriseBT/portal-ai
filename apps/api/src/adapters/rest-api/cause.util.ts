@@ -11,8 +11,8 @@
  *
  * `describeCause` walks the chain so the real reason lands in
  * `details`, and `networkFailure` additionally attaches the original
- * error as the `ApiError`'s own `cause` — which `formatJobError`
- * (`queues/jobs.worker.ts:25`) already walks, so the operator-facing
+ * error as the `ApiError`'s own `cause` — which `jobErrorText`
+ * (`utils/job-error-text.util.ts`) already walks, so the operator-facing
  * job error becomes "other side closed | code: UND_ERR_SOCKET" instead
  * of "Fetch failed: fetch failed" with no extra plumbing.
  */
@@ -66,7 +66,6 @@ function linkOf(value: unknown): CauseLink {
   return link;
 }
 
-/** Format one link for human consumption. */
 function describeLink(link: CauseLink): string {
   const message = link.message ?? link.name ?? "unknown error";
   return link.code !== undefined ? `${link.code}: ${message}` : message;
@@ -123,7 +122,7 @@ export function networkFailure(
     `Fetch failed: ${described.cause}`,
     { url, ...extra, ...described }
   );
-  // Surfaced to `formatJobError`, which walks `.cause` to build the
+  // Surfaced to `jobErrorText`, which walks `.cause` to build the
   // job row's error text.
   apiError.cause = err;
   return apiError;

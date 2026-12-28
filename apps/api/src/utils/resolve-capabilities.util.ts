@@ -146,8 +146,9 @@ export interface EntityCapabilities extends ResolvedCapabilities {
 }
 
 /**
- * Resolve capabilities for every connector instance attached to a station.
- * Returns one entry per station-instance link with the merged capability flags.
+ * Resolve capabilities for every connector instance in a station's reach
+ * ({@link stationReach}). Returns one entry per instance with the merged
+ * capability flags.
  */
 export async function resolveStationCapabilities(
   stationId: string
@@ -158,7 +159,6 @@ export async function resolveStationCapabilities(
   const { instanceIds } = await stationReach(stationId);
   if (instanceIds.length === 0) return [];
 
-  // Load definitions for all instances
   const instances = await Promise.all(
     instanceIds.map((id) => connectorInstancesRepo.findById(id))
   );
@@ -284,7 +284,7 @@ export async function assertStationScope(
 
 /**
  * Build a map of entity ID → resolved capabilities for all entities
- * reachable from a station's attached connector instances.
+ * behind a station's attached curated views.
  */
 export async function resolveEntityCapabilities(
   stationId: string

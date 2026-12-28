@@ -300,7 +300,7 @@ export const createJobsWorker = (
         // outage looked identical to complete success, which is how app-dev's
         // geocoding stayed broken with nobody noticing.
         //
-        // The classifier reads the result's shape, so the seven all-or-nothing
+        // The classifier reads the result's shape, so the all-or-nothing
         // job types are unaffected and a future batch type is covered without
         // registering anything here.
         const outcome = classifyBatchOutcome(result);

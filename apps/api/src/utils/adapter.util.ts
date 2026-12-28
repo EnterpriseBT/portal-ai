@@ -92,7 +92,7 @@ function numericOrder(a: unknown, b: unknown): number | null {
  *
  * Reads cached entity records, resolves column metadata from field
  * mappings + column definitions, and applies pagination/sort/filter
- * on the `normalizedData` JSONB field.
+ * on `normalizedData`.
  */
 export async function importModeQueryRows(
   instance: ConnectorInstance,
@@ -106,10 +106,8 @@ export async function importModeQueryRows(
     return { rows: [], total: 0, columns: [], source: "cache" };
   }
 
-  // Load column metadata
   const columns = await resolveColumns(entity.id, entity.organizationId);
 
-  // Build a set of requested column keys for filtering
   const requestedKeys = query.columns ? new Set(query.columns) : null;
 
   // Fetch records from entity_records via the hydrated repo so
@@ -128,7 +126,6 @@ export async function importModeQueryRows(
   let rows: Record<string, unknown>[] = records.map((r) => {
     const data = (r.normalizedData ?? {}) as Record<string, unknown>;
     if (!requestedKeys) return data;
-    // Filter to requested columns only
     const filtered: Record<string, unknown> = {};
     for (const key of requestedKeys) {
       if (key in data) filtered[key] = data[key];
@@ -146,7 +143,6 @@ export async function importModeQueryRows(
   const orderOf = (key: string, a: unknown, b: unknown) =>
     numberKeys.has(key) ? numericOrder(a, b) : null;
 
-  // Apply filters on normalizedData
   if (query.filters) {
     for (const [key, filter] of Object.entries(query.filters)) {
       rows = rows.filter((row) => {
@@ -187,7 +183,6 @@ export async function importModeQueryRows(
     }
   }
 
-  // Apply sort on normalizedData
   if (query.sort) {
     const { column, direction } = query.sort;
     rows.sort((a, b) => {

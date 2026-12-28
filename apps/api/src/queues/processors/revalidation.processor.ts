@@ -24,7 +24,6 @@ export const revalidationProcessor: TypedJobProcessor<"revalidation"> = async (
 
   logger.info({ jobId, connectorEntityId }, "Revalidation started");
 
-  // 1. Fetch all field mappings for the entity (with column definitions)
   const mappings = await DbService.repository.fieldMappings.findMany(
     eq(fieldMappings.connectorEntityId, connectorEntityId),
     { include: ["columnDefinition"] }
@@ -32,7 +31,6 @@ export const revalidationProcessor: TypedJobProcessor<"revalidation"> = async (
 
   await bullJob.updateProgress(10);
 
-  // 2. Fetch all records for the entity
   const records =
     await DbService.repository.entityRecords.findByConnectorEntityId(
       connectorEntityId
@@ -51,7 +49,6 @@ export const revalidationProcessor: TypedJobProcessor<"revalidation"> = async (
 
   await bullJob.updateProgress(20);
 
-  // 3. Re-run normalization pipeline for each record
   let valid = 0;
   let invalid = 0;
   let geometryRejected = 0;

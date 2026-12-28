@@ -5,8 +5,7 @@
  * rectangle slicing) lives here as one source of truth.
  *
  * `inflateSheetPreviewFromChunks` and `sliceSheetRectangleFromChunks` read
- * the chunked Redis cache (see workbook-cache.service.ts and
- * docs/LARGE_FILE_PARSE_STREAMING.plan.md), so memory stays bounded
+ * the chunked Redis cache (see workbook-cache.service.ts), so memory stays bounded
  * regardless of total workbook size.
  */
 

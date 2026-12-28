@@ -390,7 +390,6 @@ const serverPromise = start().catch((err) => {
   process.exit(1);
 });
 
-// Graceful shutdown
 async function shutdown() {
   const server = await serverPromise;
   // Let a probe in progress finish before the pool closes.

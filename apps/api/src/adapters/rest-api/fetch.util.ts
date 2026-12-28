@@ -24,7 +24,7 @@ import { networkFailure } from "./cause.util.js";
 import { extractUserMessage, readErrorBody } from "./error-body.util.js";
 import { ALLOWLIST_HINT } from "../../utils/allowed-port.util.js";
 
-export const MAX_RESPONSE_BYTES = 500 * 1024 * 1024; // 500 MB
+export const MAX_RESPONSE_BYTES = 500 * 1024 * 1024;
 
 /** Redirects a REST request may follow (#931). */
 export const MAX_REST_REDIRECTS = 5;

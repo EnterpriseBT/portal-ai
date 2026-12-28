@@ -6,15 +6,12 @@ export default {
   workerIdleMemoryLimit: "1GB",
   preset: "ts-jest/presets/default-esm",
 
-  // Node test environment for Express API
   testEnvironment: "node",
 
-  // Root directory
   rootDir: ".",
 
   moduleFileExtensions: ["ts", "js", "json"],
 
-  // Transform TypeScript files with ts-jest
   transform: {
     "^.+\\.ts$": [
       "ts-jest",
@@ -41,13 +38,11 @@ export default {
     "<rootDir>/src/__tests__/__integration__/",
   ],
 
-  // Setup file run before tests
   setupFiles: [
     "<rootDir>/src/__tests__/setup.ts",
     "<rootDir>/src/__tests__/connector-type-settings.setup.ts",
   ],
 
-  // Coverage configuration
   collectCoverageFrom: [
     "src/**/*.ts",
     "!src/index.ts",
@@ -60,6 +55,5 @@ export default {
 
   coverageReporters: ["text", "lcov", "clover"],
 
-  // Silence logs during tests
   silent: true,
 };

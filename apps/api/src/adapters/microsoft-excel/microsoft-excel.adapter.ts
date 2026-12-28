@@ -1,7 +1,7 @@
 /**
  * Microsoft 365 Excel connector adapter.
  *
- * Mirror of `googleSheetsAdapter`: same eligibility model, same six-step
+ * Mirror of `googleSheetsAdapter`: same eligibility model, same
  * sync pipeline, same shape of progress reporting + `recordCounts`. The
  * single divergence is `fetchWorkbookForSync` calls Microsoft Graph
  * (head pre-flight + content download + xlsx parse) instead of Google's

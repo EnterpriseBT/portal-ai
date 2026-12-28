@@ -34,7 +34,6 @@ export const environment = {
   // saas; the boot guard (config/deploy-mode.ts) requires both when residency.
   OIDC_ISSUER: process.env.OIDC_ISSUER ?? "",
   OIDC_AUDIENCE: process.env.OIDC_AUDIENCE ?? "",
-  // Logging configuration
   LOG_LEVEL: (process.env.LOG_LEVEL || "info") as
     | "trace"
     | "debug"
@@ -43,7 +42,6 @@ export const environment = {
     | "error"
     | "fatal",
   LOG_FORMAT: (process.env.LOG_FORMAT || "pretty") as "pretty" | "json",
-  // Database configuration
   DATABASE_URL: process.env.DATABASE_URL || "",
   // #660: optional, migrations only. A privileged user (superuser or
   // CREATEROLE) that `db-migrate` / `db:upgrade` use only to provision the
@@ -84,7 +82,6 @@ export const environment = {
   STRIPE_AUTOMATIC_TAX: process.env.STRIPE_AUTOMATIC_TAX !== "false",
   // System-actor id used as createdBy/updatedBy for platform-initiated writes
   SYSTEM_ID: process.env.SYSTEM_ID,
-  // Anthropic configuration
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
   // Optional base-URL override for the Anthropic client (#567) — a proxy /
   // self-hosted gateway seam for off-AWS / residency installs. Unset ("") ⇒
@@ -109,7 +106,6 @@ export const environment = {
   AI_MODEL_VIEW_FILTER_SUGGESTER: process.env.AI_MODEL_VIEW_FILTER_SUGGESTER,
   // #1226: "off" stops every role asking the provider to cache prompts.
   AI_PROMPT_CACHING: process.env.AI_PROMPT_CACHING,
-  // Tavily configuration
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
   GEOCODING_API_KEY: process.env.GEOCODING_API_KEY,
   // Encryption key for securing sensitive data at rest (base64-encoded, 32 bytes)
@@ -288,8 +284,7 @@ export const environment = {
   //
   // Neither is 0: a same-day purge would destroy the evidence trail for the
   // sync failures this epic exists to fix, and a week of disk costs nothing.
-  // Deliberately env-level, not per-org — per-org retention is a surface
-  // (see docs/PURGE_SOFT_DELETED_ENTITY_RECORDS.condensed.md, Decision 1).
+  // Deliberately env-level, not per-org — per-org retention is a surface.
   ENTITY_RECORD_RETENTION_DAYS: parseInt(
     process.env.ENTITY_RECORD_RETENTION_DAYS || "30",
     10
@@ -345,9 +340,9 @@ export const environment = {
     process.env.LAYOUT_PLAN_COMMIT_LOCK_WAIT_MS || String(15 * 60 * 1000),
     10
   ),
-  // Size cap for the legacy multipart POST /api/file-uploads/parse path.
-  // The streaming pipeline (presigned-URL → S3 → server-side stream) does
-  // not consult this; see UPLOAD_MAX_FILE_SIZE_BYTES instead.
+  // Read by nothing: it capped the multipart upload path, now replaced by the
+  // streaming pipeline (presigned-URL → S3 → server-side stream), whose cap
+  // is UPLOAD_MAX_FILE_SIZE_BYTES.
   FILE_UPLOAD_PARSE_MAX_BYTES: parseInt(
     process.env.FILE_UPLOAD_PARSE_MAX_BYTES || String(25 * 1024 * 1024),
     10
@@ -398,7 +393,7 @@ export const environment = {
     10
   ),
   // Row-chunk granularity for the streaming workbook cache used by the
-  // file-upload pipeline (see docs/LARGE_FILE_PARSE_STREAMING.plan.md). Each
+  // file-upload pipeline. Each
   // chunk is a single Redis key — too small and we MGET dozens of keys per
   // slice; too large and parse buffers get fat. 1000 rows balances these for
   // typical CSV row widths.
@@ -413,7 +408,7 @@ export const environment = {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
   // ── sql_query job-tier escalation trigger (#130 E1b).
-  //    The hybrid trigger (TOOLPACK_TAXONOMY.spec.md D8a) EXPLAINs a
+  //    The hybrid trigger EXPLAINs a
   //    validated sql_query before running it; when PG's estimated total
   //    plan cost crosses this threshold the runtime escalates the read to
   //    the 120s off-thread job tier up front (cost-ack reject), skipping the

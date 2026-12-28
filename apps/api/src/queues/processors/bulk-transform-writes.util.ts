@@ -1,7 +1,6 @@
 /**
  * Value-shaping helpers for `bulk_transform`'s `writes[]` mapping
- * (#99 slice 1). Pure functions with no production consumers yet —
- * slice 4 wires them into the processor's per-batch loop.
+ * (#99). Pure functions, called from the processor's per-batch loop.
  *
  * Two exports:
  * - `getByPath(value, path)` — Lodash-style single-value read into

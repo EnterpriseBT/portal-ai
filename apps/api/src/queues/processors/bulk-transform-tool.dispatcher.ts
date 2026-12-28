@@ -26,9 +26,9 @@ export interface BulkDispatchMetadata {
   ratePerSec?: number;
   /** Documents whether retrying a failed call is safe (advisory). */
   idempotent?: boolean;
-  /** Used by the route's ETA pre-flight (Phase 4 slice 2). */
+  /** Used by `transform_entity_records`' ETA estimate. */
   estimatedMsPerCall?: number;
-  /** Drives the cost-acknowledgement gate at the tool route. */
+  /** Drives the cost-acknowledgement gate in `transform_entity_records`. */
   costHint?: "free" | "metered" | "expensive";
 }
 

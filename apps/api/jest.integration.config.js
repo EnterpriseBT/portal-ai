@@ -4,12 +4,10 @@ export default {
   // Node test environment for database integration tests
   testEnvironment: "node",
 
-  // Root directory
   rootDir: ".",
 
   moduleFileExtensions: ["ts", "js", "json"],
 
-  // Transform TypeScript files with ts-jest
   transform: {
     "^.+\\.ts$": [
       "ts-jest",
@@ -44,7 +42,6 @@ export default {
   // a shard is requested, so a plain local run is unaffected.
   testSequencer: "<rootDir>/jest.integration.sequencer.mjs",
 
-  // Coverage configuration
   collectCoverageFrom: [
     "src/**/*.ts",
     "!src/index.ts",
@@ -60,7 +57,6 @@ export default {
   // Don't silence logs for integration tests (helpful for debugging)
   silent: false,
 
-  // Increase timeout for integration tests
   testTimeout: 60000,
 
   // #220: under ESM + unstable_mockModule, per-suite module registries are

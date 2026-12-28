@@ -81,7 +81,7 @@ function systematicSample(rows: ComputeRecord[], cap: number): ComputeRecord[] {
 /**
  * Resolve a tool's dataset against its declared `consumption` contract.
  * Throws `COMPUTE_INPUT_TOO_LARGE` for the `error` overflow policy and for
- * any over-bound delivery that needs the cursor (until #129).
+ * any over-bound delivery that needs the cursor (`resolveRecordStream`, #129).
  */
 export async function resolveRecordSource(
   input: RecordSourceInput,

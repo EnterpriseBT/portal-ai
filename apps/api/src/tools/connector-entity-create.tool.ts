@@ -228,8 +228,8 @@ export class ConnectorEntityCreateTool extends Tool<typeof InputSchema> {
           // granted curated views (`resolveViewsForSession`), and no default
           // view is created (explicit views only). Raw data is reachable via
           // the Entities API (RBAC-gated); in-session view creation is #645.
-          // The route at
-          // `connector-entity.router.ts:459` does the same thing; this
+          // The create route in
+          // `connector-entity.router.ts` does the same thing; this
           // closes the gap between the route- and tool-driven creation
           // paths. Per-entity failures don't abort the tool result —
           // the entity row is already persisted; we just log so the

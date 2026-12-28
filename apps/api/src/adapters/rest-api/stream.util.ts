@@ -4,10 +4,6 @@
  * a time as bytes arrive — the whole-document buffered path in
  * `fetch.util.ts` is the fallback for callers that need a snapshot
  * (JSONata transform, Preview, probe).
- *
- * Spec: `docs/REST_API_STREAM_PARSE.spec.md`. Slice 0 of the plan in
- * `docs/REST_API_STREAM_PARSE.plan.md` — primitive only, no consumers
- * yet; `syncInstance` wires it in slice 4.
  */
 
 import { Readable, Transform } from "node:stream";

@@ -8,9 +8,7 @@
  *
  * Sheets here use `makeLazySheetAccessor` from `@portalai/spreadsheet-parsing`
  * — every parser stage that reads cells has been migrated to `await
- * sheet.loadRange(r0, r1)` before its sync `cell()` reads (slices 1 + 2).
- *
- * See `docs/SPREADSHEET_PARSER_ROW_ASYNC.spec.md` §Factory contract.
+ * sheet.loadRange(r0, r1)` before its sync `cell()` reads.
  */
 
 import {
