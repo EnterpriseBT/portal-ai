@@ -2575,8 +2575,8 @@ export class PortalSqlServiceImpl {
    * view, when either filter is SQL. Each filter renders to `w."c_…"` over
    * the source view, which carries both filters' columns; the reader-facing
    * view projects only `columns` (the two views' shared ones). The base's
-   * filter runs first, behind its own barrier (#1419): the pinned view's
-   * filter could otherwise fail on a row the reader can't see. A filter that
+   * filter runs first, behind its own barrier (#1419), when the pinned
+   * view's filter could fail on a row the base hides. A filter that
    * no longer renders creates the view empty (fail closed, never widened).
    */
   private async buildComposedGuardedView(
@@ -2628,6 +2628,12 @@ export class PortalSqlServiceImpl {
     try {
       const pinned = render(view);
       const own = render(base);
+      // Only a SQL filter can fail on a row, and only a base with a filter
+      // hides any. Otherwise a second barrier would just cost the pinned
+      // view's filter its indexes.
+      const needsBarrier =
+        view.filterSql !== null &&
+        (base.filterSql !== null || base.filter !== null);
       const filterColumns = [pinned, own].flatMap((p) =>
         p.keys.map((k) => {
           const name = columnNameByKey.get(k);
@@ -2638,8 +2644,12 @@ export class PortalSqlServiceImpl {
       return buildGuardedViewStatements({
         ...args,
         filterColumns,
-        renderedWhere: pinned.where,
-        base: { name: baseName, renderedWhere: own.where },
+        ...(needsBarrier
+          ? {
+              renderedWhere: pinned.where,
+              base: { name: baseName, renderedWhere: own.where },
+            }
+          : { renderedWhere: `(${pinned.where})\n  AND (${own.where})` }),
       });
     } catch (err) {
       return {

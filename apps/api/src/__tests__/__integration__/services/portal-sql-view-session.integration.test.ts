@@ -629,6 +629,64 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       }
     );
 
+    it.each([
+      ["both have a filter and the pinned one is SQL", "SQL", true, true],
+      ["the pinned filter is form-built", "form", true, false],
+      ["the base has no filter", "SQL", false, false],
+    ])(
+      "the base gets its own barrier only when needed: %s",
+      async (_label, pinnedKind, baseFiltered, expected) => {
+        const pinnedViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "pinned_view",
+          label: "Pinned",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        if (pinnedKind === "form") {
+          await setFormFilter(FORM_FILTER, pinnedViewId);
+        } else {
+          await (db as Db)
+            .update(schema.curatedViews)
+            .set({
+              filterSql: "amount > 50",
+              filterSqlKeys: ["amount"],
+            } as never)
+            .where(eq(schema.curatedViews.id, pinnedViewId));
+        }
+        if (baseFiltered) await setFilterSql(SQL_FILTER, ["name"]);
+        const scope = {
+          source: { kind: "curated_view", curatedViewId: pinnedViewId },
+          base: { kind: "curated_view", curatedViewId: parcelsViewId },
+        } as const;
+        const build = await portalSql.resolveViewsForSession(
+          { kind: "source", ...scope },
+          orgId,
+          userPrincipal(userId),
+          db
+        );
+        const guarded = build.guardedViews![0]!;
+        expect(guarded.sourceGrants).toHaveLength(expected ? 2 : 1);
+        expect(
+          guarded.statements.filter((s) => s.includes("security_barrier"))
+        ).toHaveLength(expected ? 2 : 1);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "c_name" FROM source ORDER BY "c_name"`,
+          stationId: null,
+          organizationId: orgId,
+          session: { source: scope },
+        } as never);
+        expect(
+          ("rows" in res ? res.rows : []).map(
+            (r) => (r as Record<string, unknown>).c_name
+          )
+        ).toEqual(["far", "near"]);
+      }
+    );
+
     it("puts a barrier on every filtered view and the meta views, and not on an unfiltered one", async () => {
       const ddlFor = async () => {
         const build = await portalSql.resolveViewsForSession(
