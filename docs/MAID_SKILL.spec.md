@@ -71,10 +71,12 @@ Follows the shape of `scripts/check-review-chain.mjs`: pure functions, embedded 
 
 ```js
 /** @returns {{rule: number, file: string, message: string}[]} */
-export function findViolations({ config, baseline, baseBaseline, sources }) {}
+export function findViolations({
+  config, baseline, baseBaseline, sources, rootFiles, manifest,
+}) {}
 ```
 
-`config` is the text of `knip.jsonc`; `baseline` and `baseBaseline` are parsed suppressions files (`baseBaseline` is `null` when the merge base has none); `sources` maps each tracked source path to its text.
+`config` is the text of `knip.jsonc`; `baseline` and `baseBaseline` are parsed suppressions files (`baseBaseline` is `null` when the merge base has none); `sources` maps each tracked source path to its text; `rootFiles` and `manifest` are the repo root's file names and parsed `package.json`.
 
 | Rule | Fails when |
 |---|---|
@@ -83,7 +85,8 @@ export function findViolations({ config, baseline, baseBaseline, sources }) {}
 | 3 | A `@keep` tag has no reason, or its export is mentioned elsewhere, so it isn't needed |
 | 4 | `@public`, `@beta`, `@internal` or `@alias` appears anywhere in a comment, as Knip reads them. Knip treats these as exemptions, and they carry no reason |
 | 5 | A value under any `ignore…` key has no comment on its line |
-| 6 | An exported name appears nowhere else in the code, `@keep` aside. Knip counts every export of a module as used once a test imports it whole (`import * as contracts`), which hid most of core. Stories are exempt, and Astro pages count as users |
+| 6 | An exported name appears nowhere else in the code, `@keep` aside. Knip counts every export of a module as used once a test imports it whole (`import * as contracts`), which hid most of core. A name in `export { … }` counts too, unless it is a re-export. Stories are exempt, and Astro pages count as users |
+| 7 | Knip's settings are loosened: a config outside `knip.jsonc`, a changed `include` or `tags`, `includeEntryExports` turned off, a setting this check doesn't know, or an `entry` with `**` |
 
 It then runs Knip once and passes its output through, less the tag hints rule 3 decides from:
 
@@ -106,9 +109,9 @@ The merge base is `git merge-base HEAD origin/main`, as in `scripts/release-note
 `node scripts/check-comments-only.mjs [<base-ref>]`, default `HEAD~1`. For every `.ts`, `.tsx`, `.mjs`, `.cjs` and `.js` file changed since the base:
 
 1. **Same code.** The TypeScript syntax tokens are identical once comments are ignored, along with what Prettier changes when one goes: empty JSX braces, whitespace between JSX elements and trailing commas. Types are compared too, which comparing compiled output would miss.
-2. **No working comment lost.** Every comment holding one of these has the same text, whitespace aside, and sits at the same code: `eslint-disable*`, `@ts-*`, `@openapi`, `@jest-environment`, `istanbul ignore`, `/// <reference`, `@keep`, `prettier-ignore`, `@vite-ignore`, `#__PURE__`, `@__PURE__`. The text of each `@openapi` block is unchanged.
+2. **No working comment lost.** Every comment holding one of these has the same text, whitespace aside, and sits at the same code: `eslint-disable*`, `@ts-*`, `@openapi`, `@jest-environment`, `istanbul ignore`, `/// <reference`, `@keep`, `prettier-ignore`, `@vite-ignore`, `#__PURE__`, `@__PURE__`, `@type {`, `@typedef {`, `@satisfies {`. The text of each `@openapi` block is unchanged.
 
-An added or deleted file, or any other file type, fails with "review by hand". It is run on comment commits, not in CI. A prototype of rule 1 parsed all 3,358 source files in 5 seconds.
+An added or deleted file, a changed file mode, or any other file type fails with "review by hand". It is run on comment commits, not in CI. A prototype of rule 1 parsed all 3,358 source files in 5 seconds.
 
 ### Root `package.json`
 
@@ -181,7 +184,7 @@ None. No schema change.
 
 The two scripts test themselves with embedded fixtures, as the other check scripts do. `npm run lint:unused` always runs its fixtures first; `check:comments-only -- --self-test` runs only its own.
 
-### `scripts/check-unused.mjs` — 22 cases
+### `scripts/check-unused.mjs` — 30 cases
 
 - Clean tree passes; missing merge-base baseline skips rule 2.
 - Rule 1: missing reason; blank reason.
@@ -190,18 +193,19 @@ The two scripts test themselves with embedded fixtures, as the other check scrip
 - Rule 4: `@public` fails; the word in a string passes.
 - Rules 3 and 4 also fire on a tag after other text or in a line comment.
 - Rule 5: uncommented ignore fails.
-- Rule 6: an unmentioned export fails, behind a whole-module import too; a story, and an export only an Astro page uses, pass; one with a `@keep` passes.
+- Rule 6: an unmentioned export fails, behind a whole-module import too; a story, and an export only an Astro page uses, pass; one with a `@keep` passes. A name only declared and listed in `export { … }` fails, renamed too; one used elsewhere, a re-export and a default pass.
+- Rule 7: a second config file, settings in `package.json`, a finding type left out, a changed tag, an unknown setting and a `**` entry each fail; an entry naming a folder passes.
 
-### `scripts/check-comments-only.mjs` — 20 cases
+### `scripts/check-comments-only.mjs` — 22 cases
 
 - Pass: line comment, JSDoc and JSX comment removed; a call Prettier then joins onto one line; a directive Prettier re-indents.
-- Fail: value changed; type changed; string containing `//` changed; `eslint-disable` removed, moved, or missing a rule; `@jest-environment` changed; `@__PURE__` removed; `@openapi` text edited; `@keep` removed; code removed at the end of a file; array hole removed; JSX text joined; file added; another file type.
+- Fail: value changed; type changed; string containing `//` changed; `eslint-disable` removed, moved, or missing a rule; `@jest-environment` changed; `@__PURE__` removed; `@openapi` text edited; `@keep` removed; JSDoc `@type` removed; file mode changed; code removed at the end of a file; array hole removed; JSX text joined; file added; another file type.
 
 ### Existing checks
 
 `lint:review-chain`, `lint:ci-cache` and `lint:doc-pointers` pass unchanged. After each cleanup commit: type-check, lint and the affected package's unit tests, through the npm scripts. The full suites run in CI.
 
-**Totals: 42 cases.** No migration test is needed.
+**Totals: 52 cases.** No migration test is needed.
 
 ## Acceptance criteria
 

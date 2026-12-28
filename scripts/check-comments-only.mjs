@@ -14,8 +14,8 @@
  *      differ.
  *   3. The text of its `@openapi` blocks is unchanged: the API docs are built
  *      from them.
- *   4. It was edited, not added, deleted or renamed, and is JS or TS. Anything
- *      else needs reading.
+ *   4. It was edited, not added, deleted, renamed or given another file mode,
+ *      and is JS or TS. Anything else needs reading.
  *
  * Run on a cleanup commit, not in CI. Compares commits, not the working tree.
  *
@@ -34,7 +34,7 @@ const SOURCE = /\.(ts|tsx|mjs|cjs|js)$/;
 
 /** Comments a tool reads. Losing one changes a check, a build or a test. */
 const WORKING =
-  /eslint-(?:disable|enable)(?:-next-line|-line)?|@ts-[a-z-]+|@jest-environment|istanbul ignore|\/\/\/ <reference|@keep\b|prettier-ignore|@vite-ignore|[#@]__PURE__/;
+  /eslint-(?:disable|enable)(?:-next-line|-line)?|@ts-[a-z-]+|@jest-environment|istanbul ignore|\/\/\/ <reference|@keep\b|prettier-ignore|@vite-ignore|[#@]__PURE__|@(?:type|typedef|satisfies)\s*\{/;
 
 // ── Rules ───────────────────────────────────────────────────────────────────
 
@@ -85,11 +85,12 @@ function checkOpenApi(file, before, after) {
 }
 
 /**
- * @param {{status: string, file: string, before?: string, after?: string}[]} changes
+ * @param {{status: string, file: string, modeChanged?: boolean, before?: string, after?: string}[]} changes
  * @returns {{rule: number, file: string, message: string}[]}
  */
 export function findViolations(changes) {
-  return changes.flatMap(({ status, file, before, after }) => {
+  return changes.flatMap(({ status, file, modeChanged, before, after }) => {
+    if (modeChanged) return [{ rule: 4, file, message: "its file mode changed" }];
     if (status !== "M" || !SOURCE.test(file)) {
       return [{ rule: 4, file, message: `review by hand (git status ${status})` }];
     }
@@ -171,6 +172,16 @@ const FIXTURES = [
     [3],
   ],
   ["an added file fails", [{ status: "A", file: "a.ts" }], [4]],
+  [
+    "a changed file mode fails",
+    [{ ...edit("// a\nb();", "b();")[0], modeChanged: true }],
+    [4],
+  ],
+  [
+    "a removed JSDoc type fails",
+    edit("/** @type {Config} */\nconst a = {};", "const a = {};", "a.mjs"),
+    [2],
+  ],
   ["another file type fails", edit("# a", "", "a.yml"), [4]],
 ];
 
@@ -198,14 +209,17 @@ const git = (args) =>
   });
 
 function readChanges(base) {
-  const fields = git(["diff", "--name-status", "--no-renames", "-z", base, "HEAD"]).split("\0");
+  const fields = git(["diff", "--raw", "--no-renames", "-z", base, "HEAD"]).split("\0");
   const changes = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [status, file] = [fields[i], fields[i + 1]];
+    // `:<old mode> <new mode> <old id> <new id> <status>`, then the path.
+    const [oldMode, newMode, , , status] = fields[i].slice(1).split(" ");
+    const file = fields[i + 1];
     const readable = status === "M" && SOURCE.test(file);
     changes.push({
       status,
       file,
+      modeChanged: status === "M" && oldMode !== newMode,
       before: readable ? git(["show", `${base}:${file}`]) : undefined,
       after: readable ? git(["show", `HEAD:${file}`]) : undefined,
     });

@@ -21,6 +21,9 @@
  *      export of a module as used once a test imports it whole
  *      (`import * as contracts`), which hides most of core. Any other mention
  *      of the name passes, so this misses some and never guesses.
+ *   7. Knip's settings aren't loosened: `knip.jsonc` is its only config, sets
+ *      nothing this file doesn't know, keeps the finding types and the tag, and
+ *      has no `**` entry, which would make dead files count as used.
  *
  * Fails closed: a crash, a bad config or a missing merge base is a failure.
  *
@@ -28,11 +31,11 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseTree } from "jsonc-parser";
+import { parse, parseTree } from "jsonc-parser";
 
 import { commentsOf } from "./source-comments.lib.mjs";
 
@@ -160,8 +163,69 @@ function checkIgnores(config) {
   return found;
 }
 
+/** Knip takes the first of its config names it finds, and merges the manifest's. */
+const OTHER_CONFIG = /^\.?knip\.(?!jsonc$)|^\.knip\.jsonc$|^knip\.config\./;
+
+const FIXED_SETTINGS = {
+  include: ["dependencies", "exports", "files", "types"],
+  tags: ["-keep"],
+};
+const TOP_SETTINGS = ["$schema", "include", "tags", "workspaces"];
+const WORKSPACE_SETTINGS = ["entry", "includeEntryExports"];
+
+function checkSettings(config, rootFiles, manifest) {
+  const found = [];
+  const fail = (file, message) => found.push({ rule: 7, file, message });
+  for (const file of rootFiles.filter((f) => OTHER_CONFIG.test(f))) {
+    fail(file, `Knip would read this too. Settings go in ${CONFIG}`);
+  }
+  if (manifest.knip) {
+    fail("package.json", `"knip" loosens the check. Settings go in ${CONFIG}`);
+  }
+  const settings = parse(config, [], { allowTrailingComma: true });
+  const onlyKnown = (where, object, known) => {
+    for (const key of Object.keys(object)) {
+      if (!known.includes(key) && !/^ignore/.test(key)) {
+        fail(CONFIG, `"${key}" in ${where} isn't a setting this check knows`);
+      }
+    }
+  };
+  onlyKnown("the top level", settings, TOP_SETTINGS);
+  for (const [key, expected] of Object.entries(FIXED_SETTINGS)) {
+    const value = Array.isArray(settings[key]) ? settings[key] : [];
+    if (String([...value].sort()) !== String(expected)) {
+      fail(CONFIG, `"${key}" must be ${JSON.stringify(expected)}`);
+    }
+  }
+  for (const [name, workspace] of Object.entries(settings.workspaces ?? {})) {
+    onlyKnown(name, workspace, WORKSPACE_SETTINGS);
+    if (workspace.includeEntryExports === false) {
+      fail(CONFIG, `"includeEntryExports" is off in ${name}`);
+    }
+    for (const entry of [workspace.entry ?? []].flat()) {
+      if (entry.includes("**")) {
+        fail(CONFIG, `entry "${entry}" in ${name} is too broad. Name a folder`);
+      }
+    }
+  }
+  return found;
+}
+
 const DECLARATION =
   /^export (?:declare )?(?:abstract )?(?:async )?(?:const|let|function\*?|class|interface|type|enum) ([A-Za-z_$][\w$]*)/gm;
+
+/** `export { a, b as c };`, but not a re-export (`… from "./a"`). */
+const EXPORT_LIST = /^export (?:type )?\{([^}]*)\}(?!\s*from\b)/gm;
+
+/** The names in an export list, with the one each is exported as. */
+const listed = (body) =>
+  body
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "")
+    .split(",")
+    .map((item) => item.trim().replace(/^type\s+/, ""))
+    .filter(Boolean)
+    .map((item) => item.split(/\s+as\s+/))
+    .map(([name, as = name]) => ({ name, as }));
 
 /** Astro pages use exports but have none to check; Storybook reads a story's. */
 const DECLARES = /(?<!\.stories)\.(?:ts|tsx|mjs|cjs|js)$/;
@@ -205,20 +269,34 @@ function checkMentions(sources) {
   const found = [];
   for (const [file, text] of Object.entries(sources)) {
     if (!DECLARES.test(file)) continue;
-    for (const match of text.matchAll(DECLARATION)) {
-      if (mentions.get(match[1]) > 1) continue;
-      const comment = commentsOf(text, file).findLast(
-        (c) => c.pos < match.index
-      );
+    // Naming an export to export it isn't a use, and nor is declaring it.
+    const exported = [
+      ...[...text.matchAll(DECLARATION)].map((m) => ({
+        index: m.index,
+        name: m[1],
+        own: 1,
+      })),
+      ...[...text.matchAll(EXPORT_LIST)].flatMap((m) =>
+        listed(m[1])
+          .filter(({ as }) => as !== "default")
+          .map(({ name, as }) => ({
+            index: m.index,
+            name: as,
+            own: as === name ? 2 : 1,
+          }))
+      ),
+    ];
+    for (const { index, name, own } of exported) {
+      if (mentions.get(name) > own) continue;
+      const comment = commentsOf(text, file).findLast((c) => c.pos < index);
       const attached =
-        comment &&
-        !text.slice(comment.pos + comment.text.length, match.index).trim();
+        comment && !text.slice(comment.pos + comment.text.length, index).trim();
       if (attached && /@keep\b/.test(comment.text)) continue;
-      const line = text.slice(0, match.index).split("\n").length;
+      const line = text.slice(0, index).split("\n").length;
       found.push({
         rule: 6,
         file: `${file}:${line}`,
-        message: `${match[1]} is exported and mentioned nowhere else`,
+        message: `${name} is exported and mentioned nowhere else`,
       });
     }
   }
@@ -231,15 +309,25 @@ function checkMentions(sources) {
  * @param {object} input.baseline the parsed suppressions file
  * @param {object | null} input.baseBaseline the merge base's, or null if it has none
  * @param {Record<string, string>} input.sources tracked source path → text
+ * @param {string[]} input.rootFiles file names in the repo root
+ * @param {object} input.manifest the parsed root `package.json`
  * @returns {{rule: number, file: string, message: string}[]}
  */
-export function findViolations({ config, baseline, baseBaseline, sources }) {
+export function findViolations({
+  config,
+  baseline,
+  baseBaseline,
+  sources,
+  rootFiles,
+  manifest,
+}) {
   return [
     ...checkReasons(baseline),
     ...checkGrowth(baseline, baseBaseline),
     ...checkTags(sources),
     ...checkIgnores(config),
     ...checkMentions(sources),
+    ...checkSettings(config, rootFiles, manifest),
   ];
 }
 
@@ -248,8 +336,16 @@ export function findViolations({ config, baseline, baseBaseline, sources }) {
 const suppressions = (byFile) => ({ version: 1, suppressions: byFile });
 const why = { reason: "used by a later slice" };
 const one = suppressions({ "a.ts": { exports: { dead: why } } });
+const settings = (overrides = {}) =>
+  JSON.stringify({
+    ignoreExportsUsedInFile: true,
+    ...FIXED_SETTINGS,
+    ...overrides,
+  });
 const CLEAN = {
-  config: `{ "ignoreExportsUsedInFile": true }`,
+  config: settings(),
+  rootFiles: ["package.json", "knip.jsonc"],
+  manifest: {},
   baseline: one,
   baseBaseline: one,
   sources: { "a.ts": "export const a = 1;", "b.ts": "a;" },
@@ -351,6 +447,8 @@ const FIXTURES = [
     "an ignored value with no comment fails",
     {
       config: `{
+        "include": ["files", "dependencies", "exports", "types"],
+        "tags": ["-keep"],
         "ignoreDependencies": [
           "x",
           "y", // needed by the image
@@ -389,6 +487,54 @@ const FIXTURES = [
       },
     },
     [],
+  ],
+  [
+    "a name only declared and listed in `export {}` fails, renamed too",
+    source(
+      "const a = 1;\nconst dead = 1;\nexport { a, dead };\nexport { a as gone };"
+    ),
+    [6, 6],
+  ],
+  [
+    "a listed export used elsewhere, a re-export and a default pass",
+    {
+      sources: {
+        "a.ts": "const a = 1;\nexport { a };\nexport { a as default };",
+        "b.ts": 'export { a } from "./a";\nexport {};',
+      },
+    },
+    [],
+  ],
+  [
+    "a second config file fails",
+    { rootFiles: ["knip.json", "knip.jsonc", ".knip.jsonc", "knip.config.ts"] },
+    [7, 7, 7],
+  ],
+  ["settings in package.json fail", { manifest: { knip: {} } }, [7]],
+  [
+    "a finding type left out fails",
+    { config: settings({ include: ["files"] }) },
+    [7],
+  ],
+  ["a changed tag fails", { config: settings({ tags: ["-keep", "-x"] }) }, [7]],
+  [
+    "a setting the check doesn't know fails, in a workspace too",
+    {
+      config: settings({
+        rules: { exports: "off" },
+        workspaces: { "apps/web": { project: ["x"] } },
+      }),
+    },
+    [7, 7],
+  ],
+  [
+    "a catch-all entry fails, and one naming a folder passes",
+    {
+      config: settings({
+        workspaces: { "apps/web": { entry: ["src/**/*", "scripts/*.mjs"] } },
+      }),
+    },
+    [7],
   ],
 ];
 
@@ -435,7 +581,8 @@ const git = (args) =>
 
 const readBaseline = (text, where) => {
   const parsed = JSON.parse(text);
-  if (parsed.version !== 1 || typeof parsed.suppressions !== "object") {
+  const { version, suppressions } = parsed;
+  if (version !== 1 || !suppressions || typeof suppressions !== "object") {
     throw new Error(`${where} is not a version 1 suppressions file`);
   }
   return parsed;
@@ -463,6 +610,8 @@ function readTree() {
   ]).split("\n");
   return {
     config: read(CONFIG),
+    rootFiles: readdirSync(REPO_ROOT),
+    manifest: JSON.parse(read("package.json")),
     baseline: readBaseline(read(BASELINE), BASELINE),
     baseBaseline: git(["ls-tree", "--name-only", base, "--", BASELINE])
       ? readBaseline(
