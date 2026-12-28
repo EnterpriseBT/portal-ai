@@ -757,7 +757,6 @@ export interface PaginationToolbarProps {
   appliedAdvancedFilters?: FilterExpression;
   /** Called when advanced filters change. */
   onAdvancedFiltersChange?: (expr: FilterExpression) => void;
-  /** Clear all advanced filters. */
   onAdvancedFiltersClear?: () => void;
   /** Number of active advanced filter conditions. */
   advancedFilterConditionCount?: number;

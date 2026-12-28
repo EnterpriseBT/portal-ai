@@ -136,15 +136,11 @@ export interface EntityDetailViewUIProps {
   onDelete?: () => void;
   /** Whether the delete mutation is in progress. */
   isDeleting?: boolean;
-  /** Server error from the delete mutation. */
   deleteServerError?: ServerError | null;
   /** Impact data for deletion. */
   deleteImpact?: ConnectorEntityImpactResponsePayload | null;
-  /** Whether impact is loading. */
   isLoadingDeleteImpact?: boolean;
-  /** Whether the delete dialog is open. */
   deleteDialogOpen?: boolean;
-  /** Open/close the delete dialog. */
   onOpenDeleteDialog?: () => void;
   onCloseDeleteDialog?: () => void;
   /** Called when user submits entity edit. */

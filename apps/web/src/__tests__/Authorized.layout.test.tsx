@@ -8,7 +8,6 @@ const mockAuth0Provider = {
   isLoading: false,
 };
 
-// Mock useAuth0 hook
 jest.mock("@auth0/auth0-react", () => ({
   Auth0Provider: ({ children }: { children: React.ReactNode }) => children,
   useAuth0: () => mockAuth0Provider,

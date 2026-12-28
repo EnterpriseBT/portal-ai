@@ -2,10 +2,8 @@ import { createRouter } from "@tanstack/react-router";
 import { queryClient } from "./client";
 import { registerNotInvitedHandler } from "./utils/auth-error.util";
 
-// Import the generated route tree
 import { routeTree } from "./routeTree.gen";
 
-// Create router with generated routes
 export const router = createRouter({
   routeTree,
   context: {

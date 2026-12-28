@@ -443,7 +443,6 @@ describe("ApiEndpointForm — Suggest button + onSuggest wiring", () => {
       ).not.toBeDisabled()
     );
 
-    // Click Suggest.
     await userEvent.click(screen.getByRole("button", { name: /^suggest$/i }));
 
     await waitFor(() => expect(onSuggest).toHaveBeenCalledTimes(1));

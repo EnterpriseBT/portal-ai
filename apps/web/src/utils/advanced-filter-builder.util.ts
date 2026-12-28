@@ -138,17 +138,14 @@ export function hasInvalidFilterValues(
 
 // ── Factory helpers ─────────────────────────────────────────────────
 
-/** Create an empty filter expression. */
 export function createEmptyExpression(): FilterExpression {
   return { combinator: "and", conditions: [] };
 }
 
-/** Create a default condition for a given field. */
 export function createDefaultCondition(field: string): FilterCondition {
   return { field, operator: "eq", value: "" };
 }
 
-/** Create an empty nested group. */
 export function createEmptyGroup(): FilterGroup {
   return { combinator: "and", conditions: [] };
 }

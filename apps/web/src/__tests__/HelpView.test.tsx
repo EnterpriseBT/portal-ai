@@ -430,7 +430,6 @@ describe("HelpViewUI", () => {
     );
     // Glossary entry visible
     expect(screen.getByTestId("glossary-entry-station")).toBeInTheDocument();
-    // scrollIntoView called
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 

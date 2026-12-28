@@ -268,7 +268,6 @@ describe("Cache invalidation — PortalMessage pin/unpin", () => {
       { queryClient }
     );
 
-    // Click unpin button
     fireEvent.click(screen.getByRole("button", { name: /unpin result/i }));
 
     // Wait for async unpin to complete

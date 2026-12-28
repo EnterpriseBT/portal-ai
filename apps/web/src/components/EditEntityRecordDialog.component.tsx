@@ -130,10 +130,8 @@ const EditForm: React.FC<{
     for (const col of columns) allTouched[col.normalizedKey] = true;
     setTouched(allTouched);
 
-    // Validate required fields
     const requiredErrors = validateRequiredFields(columns, values);
 
-    // Serialize values
     const { data: serializedData, errors: serializationErrors } =
       serializeRecordFields(columns, values);
 
