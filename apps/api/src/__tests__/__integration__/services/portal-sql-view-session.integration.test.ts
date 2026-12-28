@@ -422,7 +422,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       userPrincipal(userId),
       db
     );
-    const source = build.guardedViews?.[0]?.sourceGrant.relation;
+    const source = build.guardedViews?.[0]?.sourceGrants[0]?.relation;
     expect(source).toMatch(/^__src_/);
     await expect(query(`SELECT * FROM "${source}"`)).rejects.toMatchObject({
       code: ApiCode.PORTAL_SQL_FORBIDDEN,
@@ -446,7 +446,9 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       userPrincipal(userId),
       db
     );
-    expect(build.guardedViews?.[0]?.sourceGrant.relation).not.toBe("__src_0");
+    expect(build.guardedViews?.[0]?.sourceGrants[0]?.relation).not.toBe(
+      "__src_0"
+    );
     // The squatter is the plain, unfiltered view it claims to be.
     expect(await query(`SELECT "c_name" FROM "__src_0"`)).toHaveLength(3);
     expect(await query(`SELECT "c_name" FROM parcels_view`)).toHaveLength(2);
@@ -564,6 +566,52 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         const res = await portalSql.runSqlQuery({
           userId,
           sql: `SELECT "c_name" FROM source WHERE 1 / "c_amount" > 0 ORDER BY "c_name"`,
+          stationId: null,
+          organizationId: orgId,
+          session: {
+            source: {
+              source: { kind: "curated_view", curatedViewId: pinnedViewId },
+              base: { kind: "curated_view", curatedViewId: parcelsViewId },
+            },
+          },
+        } as never);
+        expect(
+          ("rows" in res ? res.rows : []).map(
+            (r) => (r as Record<string, unknown>).c_name
+          )
+        ).toEqual(["far", "near"]);
+      }
+    );
+
+    // The pinned view's filter belongs to its author, not the reader, so it
+    // must not run on a row the reader's own view hides either.
+    it.each([
+      ["form-built", false],
+      ["SQL", true],
+    ])(
+      "a pinned view's own SQL filter never runs on a row a %s base filter hides",
+      async (_label, baseIsSql) => {
+        const pinnedViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "pinned_view",
+          label: "Pinned",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        await (db as Db)
+          .update(schema.curatedViews)
+          .set({
+            filterSql: "100 / amount > 0",
+            filterSqlKeys: ["amount"],
+          } as never)
+          .where(eq(schema.curatedViews.id, pinnedViewId));
+        if (baseIsSql) await setFilterSql(SQL_FILTER, ["name"]);
+        else await setFormFilter(FORM_FILTER);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "c_name" FROM source ORDER BY "c_name"`,
           stationId: null,
           organizationId: orgId,
           session: {

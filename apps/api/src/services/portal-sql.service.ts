@@ -562,7 +562,7 @@ export function viewSafeWithoutBarrier(
  * soft-delete guard, with no user text) and the curated view over it,
  * declared `security_invoker` so its body — the author's fragment included —
  * runs with the reader role's privileges. The reader gets column-level SELECT
- * on the source view's columns (`sourceGrant`) and nothing else, so even a
+ * on the source view's columns (`sourceGrants`) and nothing else, so even a
  * fragment the validator missed can't read another relation or call a
  * privileged function.
  */
@@ -574,7 +574,11 @@ export interface GuardedSessionView {
   /** Run instead when `statements` fail: the curated view with no rows, so a
    *  broken filter fails closed (never widened) and alone. */
   fallback: ReadonlyArray<string>;
-  sourceGrant: { relation: string; columns: ReadonlyArray<string> };
+  /** The source view first, then the base view when there is one (#1419). */
+  sourceGrants: ReadonlyArray<{
+    relation: string;
+    columns: ReadonlyArray<string>;
+  }>;
   /** Why the stored filter couldn't be rendered at all, if it couldn't: the
    *  view is then created from `fallback` and reported degraded. */
   broken?: string;
@@ -687,21 +691,30 @@ export function buildGuardedViewStatements(args: {
   /** #1419: see `pushTempView`. Default true; false only for a session that
    *  runs no caller SQL. */
   barrier?: boolean;
+  /** #1419: a second filter that must run before `renderedWhere` (a reader's
+   *  own view under a pinned one). It gets its own view and barrier, since
+   *  Postgres orders the conditions inside one WHERE by cost. */
+  base?: { name: string; renderedWhere: string };
 }): GuardedSessionView {
   assertSessionIds(args.viewId, args.organizationId, args.connectorEntityId);
   const exposeCreated = args.exposeCreated ?? false;
   const view = quoteIdent(args.viewKey);
   const source = quoteIdent(args.sourceName);
+  const base = args.base && quoteIdent(args.base.name);
   const dataColumns = [
     "entity_record_id",
     "source_id",
     ...new Set([...args.projectedColumns, ...args.filterColumns]),
   ];
+  const grantedColumns = exposeCreated
+    ? [...dataColumns, "_created", "_er_id"]
+    : dataColumns;
   return {
     viewId: args.viewId,
     viewKey: args.viewKey,
     statements: [
       `DROP VIEW IF EXISTS ${view}`,
+      ...(base ? [`DROP VIEW IF EXISTS ${base}`] : []),
       `DROP VIEW IF EXISTS ${source}`,
       `CREATE TEMP VIEW ${source} AS\n` +
         `  SELECT ${[
@@ -713,20 +726,25 @@ export function buildGuardedViewStatements(args: {
         `  FROM ${quoteIdent(`er__${args.connectorEntityId}`)} w` +
         (exposeCreated ? createdJoinSql(args.connectorEntityId) : "") +
         `\n  WHERE ${orgGuardSql(args.organizationId)}`,
+      ...(base
+        ? [
+            `CREATE TEMP VIEW ${base} WITH (security_invoker = true, security_barrier = true) AS\n` +
+              `  SELECT ${grantedColumns.map((c) => `w.${quoteIdent(c)}`).join(", ")}\n` +
+              `  FROM ${source} w\n` +
+              `  WHERE (\n${args.base!.renderedWhere}\n)`,
+          ]
+        : []),
       `CREATE TEMP VIEW ${view} WITH (security_invoker = true` +
         (args.barrier === false ? "" : ", security_barrier = true") +
         `) AS\n` +
         `  SELECT ${viewProjections(args.connectorEntityId, args.projectedColumns, exposeCreated, true)}\n` +
-        `  FROM ${source} w\n` +
+        `  FROM ${base ?? source} w\n` +
         `  WHERE (\n${args.renderedWhere}\n)`,
     ],
     fallback: buildTableViewStatements({ ...args, where: "FALSE" }),
-    sourceGrant: {
-      relation: args.sourceName,
-      columns: exposeCreated
-        ? [...dataColumns, "_created", "_er_id"]
-        : dataColumns,
-    },
+    sourceGrants: [args.sourceName, ...(args.base ? [args.base.name] : [])].map(
+      (relation) => ({ relation, columns: grantedColumns })
+    ),
   };
 }
 
@@ -866,10 +884,10 @@ async function createGuardedViews(
   failOnError: boolean
 ): Promise<{
   degradedViewKeys: Set<string>;
-  sourceGrants: GuardedSessionView["sourceGrant"][];
+  sourceGrants: GuardedSessionView["sourceGrants"][number][];
 }> {
   const degradedViewKeys = new Set<string>();
-  const sourceGrants: GuardedSessionView["sourceGrant"][] = [];
+  const sourceGrants: GuardedSessionView["sourceGrants"][number][] = [];
   for (const [i, view] of guarded.entries()) {
     if (view.broken) {
       // A filter that can't render is as broken as one that can't create.
@@ -897,7 +915,7 @@ async function createGuardedViews(
         await tx.execute(sql.raw(statement));
       }
       await tx.execute(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
-      sourceGrants.push(view.sourceGrant);
+      sourceGrants.push(...view.sourceGrants);
     } catch (err) {
       const { code, message } = unwrapPgError(err);
       if (failOnError || code === QUERY_CANCELED) throw err;
@@ -1985,6 +2003,7 @@ export class PortalSqlServiceImpl {
             columns,
             organizationId,
             nextSourceName(),
+            nextSourceName(),
             client
           )
         );
@@ -2073,8 +2092,9 @@ export class PortalSqlServiceImpl {
         `  SELECT ${projections.join(", ")}\n` +
           `  FROM ${quoteIdent(tableName)} w\n` +
           `  WHERE ${whereParts.join("\n    AND ")}`,
-        // Without a filter the WHERE hides only soft-deleted rows, and
-        // `deleted IS NULL` is free, so it already runs first.
+        // Without a filter the WHERE hides only soft-deleted rows. A text or
+        // spatial index can still run a caller's condition on one of those
+        // first, and a barrier would cost these views both indexes (#1469).
         { barrier: whereParts.length > guardPartCount }
       );
       if (whereParts.length > guardPartCount) {
@@ -2554,7 +2574,9 @@ export class PortalSqlServiceImpl {
    * #1389: the guarded pair for a pinned view composed over a reader's base
    * view, when either filter is SQL. Each filter renders to `w."c_…"` over
    * the source view, which carries both filters' columns; the reader-facing
-   * view projects only `columns` (the two views' shared ones). A filter that
+   * view projects only `columns` (the two views' shared ones). The base's
+   * filter runs first, behind its own barrier (#1419): the pinned view's
+   * filter could otherwise fail on a row the reader can't see. A filter that
    * no longer renders creates the view empty (fail closed, never widened).
    */
   private async buildComposedGuardedView(
@@ -2563,6 +2585,7 @@ export class PortalSqlServiceImpl {
     columns: WideTableCachedColumn[],
     organizationId: string,
     sourceName: string,
+    baseName: string,
     client: DbClient
   ): Promise<GuardedSessionView> {
     const stmt = await this.deps.statementCache.get(
@@ -2603,8 +2626,9 @@ export class PortalSqlServiceImpl {
       return { where: rendered, keys: [...collectFilterFields(v.filter)] };
     };
     try {
-      const parts = [render(view), render(base)];
-      const filterColumns = parts.flatMap((p) =>
+      const pinned = render(view);
+      const own = render(base);
+      const filterColumns = [pinned, own].flatMap((p) =>
         p.keys.map((k) => {
           const name = columnNameByKey.get(k);
           if (!name) throw new Error(`unknown column: ${k}`);
@@ -2614,7 +2638,8 @@ export class PortalSqlServiceImpl {
       return buildGuardedViewStatements({
         ...args,
         filterColumns,
-        renderedWhere: parts.map((p) => `(${p.where})`).join("\n  AND "),
+        renderedWhere: pinned.where,
+        base: { name: baseName, renderedWhere: own.where },
       });
     } catch (err) {
       return {
