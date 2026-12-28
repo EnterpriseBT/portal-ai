@@ -13,6 +13,10 @@ import type { DbClient } from "../db/repositories/base.repository.js";
 import { fieldMappingsRepo } from "../db/repositories/field-mappings.repository.js";
 import { columnDefinitionsRepo } from "../db/repositories/column-definitions.repository.js";
 import type { ResolvedColumn } from "../adapters/adapter.interface.js";
+import type {
+  ColumnDefinitionSelect,
+  FieldMappingSelect,
+} from "../db/schema/zod.js";
 
 /**
  * #1349: the org units the given column definitions name, by id, in one read
@@ -51,6 +55,36 @@ export function numberColumnDisplay(
 }
 
 /**
+ * Each mapping joined to its column definition, in mapping order. A mapping
+ * whose definition isn't in `colDefs` is left out.
+ */
+export function toResolvedColumns(
+  mappings: readonly FieldMappingSelect[],
+  colDefs: readonly ColumnDefinitionSelect[],
+  orgUnits: ReadonlyMap<string, OrgUnit>
+): ResolvedColumn[] {
+  const colDefMap = new Map(colDefs.map((cd) => [cd.id, cd]));
+  return mappings.reduce<ResolvedColumn[]>((acc, m) => {
+    const cd = colDefMap.get(m.columnDefinitionId);
+    if (!cd) return acc;
+    acc.push({
+      key: cd.key,
+      label: cd.label,
+      type: cd.type as ColumnDataType,
+      normalizedKey: m.normalizedKey,
+      required: m.required,
+      enumValues: m.enumValues ?? null,
+      defaultValue: m.defaultValue ?? null,
+      format: m.format ?? null,
+      validationPattern: cd.validationPattern ?? null,
+      canonicalFormat: cd.canonicalFormat ?? null,
+      ...numberColumnDisplay(cd, orgUnits),
+    });
+    return acc;
+  }, []);
+}
+
+/**
  * Resolve an entity's columns (field mapping ⋈ column definition) into the
  * `ResolvedColumn[]` shape the filter layer + record serialization consume.
  *
@@ -71,25 +105,9 @@ export async function resolveColumns(
     inArray(columnDefinitions.id, colDefIds)
   );
 
-  const colDefMap = new Map(colDefs.map((cd) => [cd.id, cd]));
-  const orgUnits = await loadColumnOrgUnits(colDefs);
-
-  return mappings.reduce<ResolvedColumn[]>((acc, m) => {
-    const cd = colDefMap.get(m.columnDefinitionId);
-    if (!cd) return acc;
-    acc.push({
-      key: cd.key,
-      label: cd.label,
-      type: cd.type as ColumnDataType,
-      normalizedKey: m.normalizedKey,
-      required: m.required,
-      enumValues: m.enumValues ?? null,
-      defaultValue: m.defaultValue ?? null,
-      format: m.format ?? null,
-      validationPattern: cd.validationPattern ?? null,
-      canonicalFormat: cd.canonicalFormat ?? null,
-      ...numberColumnDisplay(cd, orgUnits),
-    });
-    return acc;
-  }, []);
+  return toResolvedColumns(
+    mappings,
+    colDefs,
+    await loadColumnOrgUnits(colDefs)
+  );
 }
