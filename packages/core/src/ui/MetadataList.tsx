@@ -7,7 +7,6 @@ import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
 
 export interface MetadataItem {
-  /** Label displayed for this entry. */
   label: string;
   /** Value to display. Accepts strings or custom JSX (links, chips, etc.). */
   value: React.ReactNode;
@@ -20,7 +19,6 @@ export interface MetadataItem {
 }
 
 export interface MetadataListProps {
-  /** The metadata entries to display. */
   items: MetadataItem[];
   /**
    * Layout mode.

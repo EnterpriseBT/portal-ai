@@ -41,7 +41,6 @@ export interface ColorPickerProps {
   wheelSize?: number;
   /** Label displayed above the picker */
   label?: string;
-  /** Whether the picker is disabled */
   disabled?: boolean;
   /** A form's required state, on the hex field (#793). */
   required?: boolean;

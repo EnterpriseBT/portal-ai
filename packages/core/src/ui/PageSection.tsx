@@ -19,7 +19,6 @@ export interface PageSectionProps {
   secondaryActions?: ActionMenuItem[];
   /** Renders `href` secondary actions as links (#1139); web passes RouterLink. */
   linkComponent?: React.ElementType;
-  /** Section body content. */
   children: React.ReactNode;
   /** Visual variant. "outlined" wraps in an outlined Paper (default), "divider" uses a top divider. */
   variant?: "divider" | "outlined";

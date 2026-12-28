@@ -4,8 +4,8 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
 /**
  * Station View attachment (#599).
  *
- * Attaches a curated view to a station — the sole data attachment,
- * replacing the connector-instance attachment (`station_instances`). A
+ * Attaches a curated view to a station, independent of the station's
+ * connector-instance attachments (`station_instances`, #674). A
  * station's session surfaces the views attached here that the caller can
  * read.
  *

@@ -20,9 +20,9 @@ export type OrgRole = z.infer<typeof OrgRoleSchema>;
 
 /**
  * The highest-privilege role in a set (owner > admin > member), or `member` when
- * empty. #620 transitional: the single scalar `role` on responses is derived
- * from the caller's `roles[]` via this while the FE migrates to `capabilities`;
- * it is **not** an authorization heuristic (the engine unions all roles' policies).
+ * empty. Setting a member's roles (#620) mirrors this onto the single
+ * `organization_users.role` column; it is **not** an authorization heuristic
+ * (the engine unions all roles' policies).
  */
 export function highestRole(roles: readonly OrgRole[]): OrgRole {
   if (roles.includes("owner")) return "owner";

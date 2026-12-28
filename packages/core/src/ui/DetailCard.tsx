@@ -13,7 +13,6 @@ import { followClick, isControlClick } from "./click-target.js";
 import type { ActionSuiteItem } from "./ActionsSuite.js";
 
 export interface DetailCardProps {
-  /** Card title. */
   title: string;
   /** Optional icon rendered before the title. Accepts any React node. */
   icon?: React.ReactNode;

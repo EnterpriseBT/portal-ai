@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Query-handle response envelope for the reads track (issue #85).
  *
- * Returned by `sql_query` / `visualize` / `visualize_tree` when the
+ * Returned by row-producing tools such as `sql_query` when the
  * result row count exceeds `INLINE_ROWS_THRESHOLD`. The agent sees row
  * count + schema + a small peek; the actual rows flow from the API to
  * the web client via the handle's SSE / snapshot endpoints, never
@@ -16,9 +16,7 @@ import { z } from "zod";
 /**
  * The bare envelope field object, exported separately so other contracts
  * can compose it via `.extend()` (#268 — `D3HandleContentSchema` rides
- * these fields on a `d3` block's content). `.superRefine()` below makes
- * `QueryHandleEnvelopeSchema` a `ZodEffects`, which cannot be extended —
- * hence the split. Behavior of the refined schema is unchanged.
+ * these fields on a `d3` block's content).
  */
 /**
  * #1349: a number column of an inline SQL result — its unit label and scale

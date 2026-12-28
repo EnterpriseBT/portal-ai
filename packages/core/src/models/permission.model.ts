@@ -277,8 +277,8 @@ export const RESOURCE_PERMISSION_TYPES = [
  * boundary (`assertStatementsWithinBoundary`) probes these by verb+id rather than
  * resolving a `createdBy`, so an admin who holds `view page` (or `* *`) can author
  * a role/group/policy granting a specific page — the composability guarantee.
- * `page` is the only one today; the privileged pseudo-resources
- * (`billing`/`org`/`member`/`audit`) are class-only in practice.
+ * The privileged pseudo-resources (`billing`/`org`/`member`/`audit`) aren't
+ * listed: they are class-only in practice.
  */
 export const OWNERSHIPLESS_RESOURCE_TYPES = [
   "page",
@@ -340,7 +340,7 @@ export type ResourcePermissionMap = z.infer<typeof ResourcePermissionMapSchema>;
  *
  * The `view`⟺`page` pairing is **not** special-cased: `view` simply appears in no
  * verb set except `page`'s, so it can only ever pair with `page` — the coupling
- * falls out of the matrix. A `verbForStatement` guard test pins these invariants.
+ * falls out of the matrix. `permission.model.test.ts` pins these invariants.
  */
 export interface ResourceCapability {
   readonly verbs: readonly PermissionVerb[];

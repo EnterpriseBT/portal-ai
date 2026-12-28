@@ -6,15 +6,12 @@ export default {
   workerIdleMemoryLimit: "1GB",
   preset: "ts-jest/presets/default-esm",
 
-  // Set test environment to jsdom for React
   testEnvironment: "jest-environment-jsdom",
 
-  // Specify root directory
   rootDir: ".",
 
   modulePaths: ["<rootDir>/src"],
 
-  // File extensions Jest should look for
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json"],
 
   transform: {
@@ -29,7 +26,6 @@ export default {
 
   extensionsToTreatAsEsm: [".ts", ".tsx"],
 
-  // Module name mapper for path aliases and static assets
   moduleNameMapper: {
     "^(\\.{1,2}/.*)\\.js$": "$1",
     "\\.svg$": "<rootDir>/src/__tests__/__mocks__/svgMock.ts",
@@ -38,13 +34,10 @@ export default {
       "<rootDir>/../spreadsheet-parsing/src/index.ts",
   },
 
-  // Setup files to run after Jest is initialized
   setupFilesAfterEnv: ["<rootDir>/src/__tests__/setup.ts"],
 
-  // Test match patterns
   testMatch: ["**/__tests__/**/*.test.ts?(x)"],
 
-  // Coverage configuration
   collectCoverageFrom: [
     "src/**/*.{ts,tsx}",
     "!src/**/*.d.ts",
@@ -63,9 +56,7 @@ export default {
 
   testPathIgnorePatterns: ["/node_modules/", "/dist/"],
 
-  // Clear mocks between tests
   clearMocks: true,
 
-  // Verbose output
   verbose: true,
 };

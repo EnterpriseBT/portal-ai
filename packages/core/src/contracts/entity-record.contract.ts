@@ -20,7 +20,7 @@ export const ResolvedColumnSchema = z.object({
   key: z.string(),
   label: z.string(),
   type: ColumnDataTypeEnum,
-  /** Key used in normalizedData JSONB — may differ from `key` (field-mapping-level). */
+  /** Key used in a record's `normalizedData` — may differ from `key` (field-mapping-level). */
   normalizedKey: z.string(),
   /** Whether this field is required (field-mapping-level). */
   required: z.boolean(),

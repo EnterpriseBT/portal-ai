@@ -80,7 +80,7 @@ export * from "./tier.model.js";
 /** Per-org usage balance model (#172) */
 export * from "./usage.model.js";
 
-/** Stripe webhook event dedup/audit model (#176) */
+/** Commercial event (Stripe, AWS Marketplace) dedup/audit model (#176, #568) */
 export * from "./commercial-event.model.js";
 
 /** Tool usage audit ledger entry (#179) */
@@ -98,5 +98,4 @@ export * from "./invitation.model.js";
 /** Invitation email sends (#1184) */
 export * from "./invitation-email.model.js";
 
-/** REST API connector config + credentials schemas */
 export * from "./api-connector.model.js";

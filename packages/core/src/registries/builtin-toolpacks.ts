@@ -1866,8 +1866,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
 // Attached to the pack tools at registry-build time; a missing entry throws
 // (the completeness guarantee that the required `capability` field would
 // give if declared inline). Capability semantics + refinements live in
-// `tool-capability.model.ts`; the disposition rationale is in
-// `docs/TOOLPACK_TAXONOMY.spec.md` (the census + the D4 spike).
+// `tool-capability.model.ts`.
 //
 // These drive behaviour: `ToolService` reads them for `alwaysAvailable`, the
 // station write gate (`writes`), the lock gate (`locks`), the cost gate
@@ -1876,7 +1875,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
 /** Pure compute consumer over a handed-in dataset. Today the runtime
  *  materializes the handle up to COMPUTE_MAX_ROWS and hard-errors past it
  *  (#114) — i.e. bounded(100k) + onOverflow:error. */
-// No tool claims this shape yet, but it is not dead: docs/GIS_TOOLPACK.discovery.md
+// No tool claims this shape yet, but it is not dead: the GIS toolpack design
 // names it as the capability shape the spatial tools take, and it sits with its
 // siblings (`streamingReduce`) documenting the
 // bounded(100k)+onOverflow:error contract from #114. Deleting it to satisfy a
@@ -2030,7 +2029,7 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   },
   display_entity_records: engineRead("data-table", "scan"),
   // visualize (#269) — an engine read like the above, but each call makes a
-  // dedicated claude-opus-4-8 codegen sub-call to synthesize the D3 program,
+  // dedicated codegen sub-call (the `chart_codegen` role's model) to synthesize the D3 program,
   // so it is application-metered `expensive` (not `free` like engineRead).
   visualize_d3: {
     pure: false,

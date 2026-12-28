@@ -4,15 +4,16 @@ import { z } from "zod";
  * Batch job outcome accounting (#410).
  *
  * A "batch" job processes many items independently and can partially fail:
- * `bulk_geocode` and `bulk_transform` today. Both wrap every item in a per-item
+ * `bulk_geocode` and `bulk_transform`, which wrap every item in a per-item
  * `try/catch`, so the loop completes even when every item failed — and the
  * worker's terminal status reflected *that*, not the outcome. A `bulk_geocode`
  * run that geocoded **0 of 10** rows reported `Completed`, which is how
  * app-dev's geocoding stayed broken indefinitely with nobody noticing.
  *
- * The accounting lives here so the two result schemas stop duplicating it, and
- * so `classifyBatchOutcome` has one shape to read. The other seven job types
- * are all-or-nothing, carry none of these fields, and are unaffected.
+ * The accounting lives here so the result schemas don't duplicate it, and so
+ * `classifyBatchOutcome` has one shape to read. `bulk_action` (#1304) carries
+ * the fields too, with `recordsFailed` always 0. The other job types are
+ * all-or-nothing, carry none of these fields, and are unaffected.
  */
 export const BatchOutcomeFieldsSchema = z.object({
   /**

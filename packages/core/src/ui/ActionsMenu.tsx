@@ -9,7 +9,6 @@ interface ActionMenuItemBase {
   /** Unique among the menu's items; its React key. Labels needn't be unique
    *  (two favorite stations named "Sales"), so lists of objects pass one. */
   id?: string;
-  /** Display label for the menu item. */
   label: string;
   /** A second line under the label (#1139), e.g. a portal's station. */
   description?: string;
@@ -46,7 +45,6 @@ export type ActionMenuItem = ActionMenuItemBase &
   ({ onClick: () => void; href?: never } | { href: string; onClick?: never });
 
 export interface ActionsMenuProps {
-  /** Menu items to render in the dropdown. */
   items: ActionMenuItem[];
   /** Accessible label for the trigger button. Defaults to "More actions". */
   ariaLabel?: string;

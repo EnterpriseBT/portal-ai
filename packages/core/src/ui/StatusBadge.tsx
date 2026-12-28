@@ -15,7 +15,6 @@ export interface StatusBadgeProps {
   status: StatusBadgeVariant;
   /** Override the displayed label. Defaults to the capitalized status. */
   label?: string;
-  /** MUI Chip size. */
   size?: ChipProps["size"];
   className?: string;
   [key: `data-${string}`]: string;

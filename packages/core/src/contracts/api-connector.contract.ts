@@ -98,7 +98,6 @@ export const DiscoverColumnsResultSchema = z.object({
 });
 export type DiscoverColumnsResult = z.infer<typeof DiscoverColumnsResultSchema>;
 
-/** Request body for the discoverColumns route. */
 // #745: an unknown key is a 400 naming it, not silently dropped.
 export const DiscoverColumnsRequestBodySchema = z
   .object({

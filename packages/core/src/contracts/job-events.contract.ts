@@ -13,7 +13,7 @@ import { z } from "zod";
  *     `BATCH_ROW_PAYLOAD_LIMIT` (256 KB).
  *  3. **Row-id fallback** — `rowIds` populated; row payload exceeded
  *     the cap. The widget fetches by id from the target wide table
- *     on demand (Phase 3 wires the per-entity row-fetch endpoint).
+ *     on demand (`POST /api/connector-entities/:id/rows-by-id`).
  *
  * The wire shape allows but does not enforce mutual exclusivity of
  * `rows` and `rowIds`; producers select the right shape per batch.

@@ -38,7 +38,7 @@ export const VizPipelineSchema = z.object({
   sql: z.string().min(1),
   stationId: z.string().min(1),
   organizationId: z.string().min(1),
-  /** Forward-looking (#270 Q4): mirrors the api `TransformDescriptor` for
+  /** Forward-looking (#270 Q4): reserved for
    *  aggregate-backed widgets. `visualize_d3` never sets it today. Opaque at
    *  the core layer. */
   transform: z.record(z.string(), z.unknown()).optional(),

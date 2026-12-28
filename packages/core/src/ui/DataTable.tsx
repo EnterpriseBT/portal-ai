@@ -101,13 +101,10 @@ export interface DataTableSelection {
 }
 
 export interface DataTableBaseProps {
-  /** Column definitions. */
   columns: DataTableColumn[];
   /** Row data — each entry is a key→value map matching column keys. */
   rows: Record<string, unknown>[];
-  /** Currently sorted column key. */
   sortColumn?: string;
-  /** Current sort direction. */
   sortDirection?: "asc" | "desc";
   /** Called when a column header is clicked for sorting. */
   onSort?: (column: string) => void;

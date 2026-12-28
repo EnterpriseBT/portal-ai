@@ -7,7 +7,6 @@ import { v4 } from "uuid";
  * strategy (UUIDv4, UUIDv5, nanoid, etc.).
  */
 export abstract class IDFactory {
-  /** Return a new unique identifier string. */
   constructor() {
     if (new.target === IDFactory) {
       throw new Error(
