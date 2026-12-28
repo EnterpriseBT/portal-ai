@@ -164,7 +164,7 @@ Both reports have two parts: **Removed** (item and evidence) and **Left alone** 
 ### One-time cleanup
 
 - Covers every category in the issue, across all workspaces, under the skill's shared rules but not its size cap.
-- Commits, in order: exports and files by package; dependencies; assets and strays; comments by package; guidance; duplicates. The baseline is written last.
+- Commits, in order: exports and files by package; dependencies; assets and strays; comments by package; guidance; duplicates. A temporary baseline of every current finding lands with the check and shrinks with each commit; the last step leaves only entries with a real reason.
 - Code used only by tests is removed with its tests when nothing plans to use it. Each one is listed in the PR for confirmation.
 - `.claude/scheduled_tasks.lock` is deleted and gitignored. `AUTH0_CLI_OPS.md` and `AWS_MARKETPLACE.runbook.md` stay and gain links.
 - The PR states files, lines and dependencies removed, and lists every duplicate group it left.
@@ -230,4 +230,4 @@ The two scripts test themselves with embedded fixtures, as the other check scrip
 
 ## Next step
 
-`docs/MAID_SKILL.plan.md` sequences this in about nine slices on this branch: the check without its CI step; the comment-only check; exports and files; dependencies, assets and strays; comments; guidance; duplicates; the baseline and CI step; then the skill and docs. The CI step comes after the cleanup so every commit stays green.
+`docs/MAID_SKILL.plan.md` sequences this in nine slices on this branch: the check with its CI step and a temporary baseline; the comment-only check; exports and files; dependencies, assets and strays; comments; guidance; duplicates; settling the baseline; then the skill and docs. The check runs from the first slice, so it guards every commit of the cleanup.
