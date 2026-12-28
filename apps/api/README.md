@@ -983,7 +983,7 @@ This makes it possible to search logs and error tracking tools by code (e.g. `US
 
 ### Postgres `28P01` — password authentication failed
 
-In a deployed environment the app reads the RDS-managed master password per new connection (`DB_MASTER_SECRET_ARN`, #500), cached for up to 5 minutes, so a rotation repairs itself. The password inside the `portalai/<env>/database-url` secret is only a fallback, and rewriting it fixes nothing.
+In a deployed environment the app reads the RDS-managed master password per new connection (`DB_MASTER_SECRET_ARN`, #500), cached for up to 5 minutes, so a rotation repairs itself. The password inside the `portalai/<env>/database-url` secret is only a fallback, used while the app has never read the master secret, so rewriting it (then restarting) is a stopgap, not the fix.
 
 If the error lasts longer than that, the app can't read the master secret. Check the API logs for the `db-credentials` module, then the task role's access to that secret.
 
