@@ -4,7 +4,6 @@ export default {
   // 1 GB is restarted between test files, so memory held across files (ESM
   // module graphs under --experimental-vm-modules) can't accumulate.
   workerIdleMemoryLimit: "1GB",
-  // Use ts-jest preset for ESM
   preset: "ts-jest/presets/default-esm",
 
   // Set test environment to jsdom for React
@@ -13,13 +12,11 @@ export default {
   // Specify root directory
   rootDir: ".",
 
-  // Module paths
   modulePaths: ["<rootDir>/src"],
 
   // File extensions Jest should look for
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json"],
 
-  // Transform files with ts-jest
   transform: {
     "^.+\\.tsx?$": [
       "ts-jest",
@@ -30,7 +27,6 @@ export default {
     ],
   },
 
-  // Treat these extensions as ESM
   extensionsToTreatAsEsm: [".ts", ".tsx"],
 
   // Module name mapper for path aliases and static assets
@@ -65,7 +61,6 @@ export default {
     },
   },
 
-  // Ignore patterns
   testPathIgnorePatterns: ["/node_modules/", "/dist/"],
 
   // Clear mocks between tests

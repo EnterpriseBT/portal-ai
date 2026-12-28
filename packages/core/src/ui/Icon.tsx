@@ -157,9 +157,6 @@ const ProviderMark = React.lazy(() => import("./ProviderMark.js"));
 const ConnectorMark = React.lazy(() => import("./ConnectorMark.js"));
 
 export interface IconProps extends Omit<MuiSvgIconProps, "children"> {
-  /**
-   * Name of icon.
-   */
   name: IconName;
 }
 

@@ -237,7 +237,6 @@ export const ApiEndpointWireSchema = z.object({
 });
 export type ApiEndpointWire = z.infer<typeof ApiEndpointWireSchema>;
 
-/** Response payload for the list route. */
 export const ApiEndpointListResponsePayloadSchema = z.object({
   endpoints: z.array(ApiEndpointWireSchema),
 });
@@ -264,7 +263,6 @@ export type CreateApiEndpointColumnDraft = z.infer<
   typeof CreateApiEndpointColumnDraftSchema
 >;
 
-/** Request body for the create route. */
 // #745: an unknown key is a 400 naming it, not silently dropped.
 export const CreateApiEndpointRequestBodySchema = z
   .object({
@@ -314,7 +312,6 @@ export type PatchApiEndpointRequestBody = z.infer<
   typeof PatchApiEndpointRequestBodySchema
 >;
 
-/** Response payload for the delete route. */
 export const DeleteApiEndpointResponsePayloadSchema = z.object({
   ok: z.literal(true),
 });

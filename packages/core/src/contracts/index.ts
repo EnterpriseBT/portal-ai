@@ -114,16 +114,12 @@ export * from "./audit-log.contract.js";
 /** Spreadsheet parsing contracts — re-exported from @portalai/spreadsheet-parsing */
 export * from "./spreadsheet-parsing.contract.js";
 
-/** Connector instance layout-plan endpoint contracts */
 export * from "./connector-instance-layout-plans.contract.js";
 
-/** File upload endpoint contracts */
 export * from "./file-uploads.contract.js";
 
-/** Google Sheets connector endpoint contracts */
 export * from "./google-sheets.contract.js";
 
-/** Microsoft 365 Excel connector endpoint contracts */
 export * from "./microsoft-excel.contract.js";
 
 /** Public marketing-site config contracts (#311) — schemas & types */

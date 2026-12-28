@@ -12,7 +12,6 @@ export type StatusBadgeVariant =
   | "awaiting_confirmation";
 
 export interface StatusBadgeProps {
-  /** The status to display. */
   status: StatusBadgeVariant;
   /** Override the displayed label. Defaults to the capitalized status. */
   label?: string;

@@ -48,7 +48,6 @@ import { visuallyHidden } from "./visually-hidden.js";
 export interface DataTableColumn {
   /** Unique key used to look up the value in each row. */
   key: string;
-  /** Display label for the column header. */
   label: string;
   /**
    * Accessible name for a header with no visible label (an actions column,
