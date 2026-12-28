@@ -34,7 +34,7 @@ const SOURCE = /\.(ts|tsx|mjs|cjs|js)$/;
 
 /** Comments a tool reads. Losing one changes a check, a build or a test. */
 const WORKING =
-  /eslint-(?:disable|enable)(?:-next-line|-line)?|@ts-[a-z-]+|@jest-environment|istanbul ignore|\/\/\/ <reference|@keep\b|prettier-ignore|@vite-ignore|[#@]__PURE__|@(?:type|typedef|satisfies)\s*\{/;
+  /^\/\*\s*(?:globals?|exported|eslint)\s|eslint-(?:disable|enable)(?:-next-line|-line)?|@ts-[a-z-]+|@jest-environment|istanbul ignore|\/\/\/ <reference|@keep\b|prettier-ignore|@vite-ignore|[#@]__PURE__|@(?:type|typedef|satisfies)\s*\{/;
 
 // ── Rules ───────────────────────────────────────────────────────────────────
 
@@ -132,6 +132,21 @@ const FIXTURES = [
     "a removed eslint-disable fails",
     edit("// eslint-disable-next-line x -- why\na();", "a();"),
     [2],
+  ],
+  [
+    "a removed /* global */ fails",
+    edit("/* global AbortController */\na();", "a();"),
+    [2],
+  ],
+  [
+    "a removed /* eslint rule */ fails",
+    edit('/* eslint no-empty: "off" */\na();', "a();"),
+    [2],
+  ],
+  [
+    "a removed comment that mentions global passes",
+    edit("// a global helper\na();", "a();"),
+    [],
   ],
   [
     "a removed @keep fails",
