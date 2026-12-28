@@ -51,15 +51,6 @@ function adjustTailSegment(
   return next;
 }
 
-function boundsEqual(a: CellBounds, b: CellBounds): boolean {
-  return (
-    a.startRow === b.startRow &&
-    a.endRow === b.endRow &&
-    a.startCol === b.startCol &&
-    a.endCol === b.endCol
-  );
-}
-
 /**
  * Recompute a region's `segmentsByAxis` to match a new bounds rect.
  * Pure — does NOT mutate; returns the new object (or undefined when
@@ -90,31 +81,4 @@ export function adjustSegmentsForBoundsChange(
     }
   }
   return Object.keys(adjusted).length > 0 ? adjusted : undefined;
-}
-
-/**
- * Merge a `Partial<RegionDraft>` patch into a region. When the patch
- * carries a `bounds` change, the region's segments are auto-adjusted
- * via `adjustSegmentsForBoundsChange` — so canvas drag-resize, the
- * manual bounds inputs, and any other future bounds-changing path
- * all keep `segmentsByAxis` consistent with the new span without
- * each caller re-implementing the math.
- */
-export function mergeRegionUpdate(
-  region: RegionDraft,
-  updates: Partial<RegionDraft>
-): RegionDraft {
-  if (!updates.bounds || boundsEqual(region.bounds, updates.bounds)) {
-    return { ...region, ...updates };
-  }
-  const segmentsByAxis = adjustSegmentsForBoundsChange(
-    region.bounds,
-    updates.bounds,
-    updates.segmentsByAxis ?? region.segmentsByAxis
-  );
-  return {
-    ...region,
-    ...updates,
-    segmentsByAxis,
-  };
 }

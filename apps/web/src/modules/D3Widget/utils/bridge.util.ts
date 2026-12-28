@@ -69,7 +69,6 @@ export const SandboxOutMessageSchema = z.discriminatedUnion("type", [
   ResizeMessageSchema,
   ErrorMessageSchema,
 ]);
-export type SandboxOutMessage = z.infer<typeof SandboxOutMessageSchema>;
 
 // ── Bridge surface ───────────────────────────────────────────────────
 

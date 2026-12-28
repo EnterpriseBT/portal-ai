@@ -142,5 +142,3 @@ export const HealthCheck: React.FC<HealthCheckProps> = ({
     </DataResult>
   );
 };
-
-export default HealthCheck;

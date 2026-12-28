@@ -10,7 +10,6 @@
 
 import {
   ApiEndpointConfigSchema,
-  GRAPHQL_VARIABLE_PLACEHOLDER,
   PAGINATION_MAX_PAGES_CEILING,
   PAGINATION_MAX_RECORDS_CEILING,
   graphqlVariablesUsePlaceholdersOnly,
@@ -250,9 +249,6 @@ export function graphqlVariablesValue(
   }
   return JSON.parse(text) as Record<string, unknown>;
 }
-
-// Re-exported for the GraphQL fields' helper text.
-export { GRAPHQL_VARIABLE_PLACEHOLDER };
 
 /** Project the flat draft into a structured `PaginationConfig`. */
 export function paginationDraftToConfig(d: PaginationDraft): PaginationConfig {

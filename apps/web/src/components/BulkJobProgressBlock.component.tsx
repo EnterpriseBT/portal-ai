@@ -56,8 +56,6 @@ interface State {
   writesByTarget: BulkTransformTargetWrites[];
 }
 
-export type BulkJobProgressState = State;
-
 /** #1422 / #1441: one target's counts. A target filled by a column never
  *  adds a record, so it reads its keys that matched none instead. */
 function targetWritesLine(w: BulkTransformTargetWrites): string {

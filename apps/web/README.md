@@ -235,7 +235,7 @@ workflows/
 - Tests (`*.test.tsx`) in the `__tests__/` subfolder — co-located with the workflow
 - Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the workflow
 - Each workflow exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
-- `index.ts` re-exports the public API
+- `index.ts` re-exports only what something outside the folder imports; an unused re-export fails `lint:unused`
 
 ### Modules
 
@@ -250,7 +250,7 @@ Use a module (not a workflow) when:
 ```
 modules/
   RegionEditor/
-    index.ts                              # Barrel exports — public surface for consumers
+    index.ts                              # Barrel exports: only what consumers import
     RegionEditor.component.tsx            # Container + pure UI component
     RegionDrawingStep.component.tsx       # Substep / panel (if multi-step)
     ReviewStep.component.tsx              # Substep / panel
@@ -271,7 +271,7 @@ modules/
 - Tests (`*.test.tsx`) in the `__tests__/` subfolder — co-located with the module
 - Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the module
 - Each module exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
-- `index.ts` re-exports the public API
+- `index.ts` re-exports only what something outside the folder imports; an unused re-export fails `lint:unused`
 
 **Bootstrap imports a module's `register.util`, never its barrel (#1131).** A barrel re-exports the module's heavy components, so importing it from `main.tsx` puts them in every page's first load: MapLibre did, despite its lazy gate. A heavy widget loads behind `React.lazy` in its gate (`MapWidgetGate`, `D3WidgetGate`). `bootstrap-imports.guard.test.ts` names the cause, and the bundle budget (below) measures the result.
 

@@ -34,7 +34,6 @@ export type {
   CellValueField,
   HeaderStrategyKind,
   IdentityStrategyKind,
-  RecordsAxisName,
   Segment,
   SkipRule,
   Terminator,
@@ -84,8 +83,6 @@ export type Workbook = {
   fetchedAt?: string;
   sourceLabel?: string;
 };
-
-export type ConfidenceBand = "green" | "yellow" | "red";
 
 // ── Warning shape reused from the canonical Warning but with a UI-friendly locator
 // (cell coords resolved against the preview, not the abstract Locator union).

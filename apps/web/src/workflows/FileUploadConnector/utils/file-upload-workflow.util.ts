@@ -11,7 +11,6 @@ import type {
   Workbook,
 } from "../../../modules/RegionEditor";
 import {
-  mintRegionId as sharedMintRegionId,
   toServerErrorFromUnknown,
   useSpreadsheetWorkflow,
 } from "../../_shared/spreadsheet/use-spreadsheet-workflow.util";
@@ -124,8 +123,6 @@ export interface UseFileUploadWorkflowReturn extends FileUploadWorkflowState {
   goBack: () => void;
   reset: () => void;
 }
-
-export const mintRegionId = sharedMintRegionId;
 
 function mergeFilesByName(existing: File[], incoming: File[]): File[] {
   const seen = new Set(existing.map((f) => f.name));
@@ -373,5 +370,3 @@ export function useFileUploadWorkflow(
     reset,
   };
 }
-
-export type { UploadPhase };

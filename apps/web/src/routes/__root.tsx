@@ -1,5 +1,4 @@
 import { createRootRoute, Outlet, useMatches } from "@tanstack/react-router";
-import { QueryClient } from "@tanstack/react-query";
 import { NotFoundView } from "../views/NotFound.view";
 import { ServerErrorView } from "../views/ServerError.view";
 import { LoadingView } from "../views/Loading.view";
@@ -11,11 +10,6 @@ import {
   useRegisterReleaseArrival,
   useRegisterUpdateNoticeHidden,
 } from "../utils/update-notice.context";
-
-// Define router context interface for type safety
-export interface RouterContext {
-  queryClient: QueryClient;
-}
 
 // Root route with minimal layout
 export const Route = createRootRoute({

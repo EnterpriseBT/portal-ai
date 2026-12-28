@@ -346,21 +346,3 @@ export function validateRegionBindings(
 
   return result;
 }
-
-/**
- * True when *any* binding in *any* region in the input has validation errors.
- * Used by `ReviewStepUI` to gate the Commit button.
- */
-export function hasAnyBindingErrors(
-  regions: RegionDraft[],
-  ctxByRegion: Record<
-    string,
-    Record<string, BindingValidationContext | undefined>
-  > = {}
-): boolean {
-  for (const region of regions) {
-    const errors = validateRegionBindings(region, ctxByRegion[region.id]);
-    if (Object.keys(errors).length > 0) return true;
-  }
-  return false;
-}

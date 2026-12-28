@@ -119,19 +119,3 @@ export const JobCard = ({
     </DetailCard>
   );
 };
-
-export interface JobDetailContentStream {
-  status: JobStatus | null;
-  progress: number;
-  error: string | null;
-  result: Record<string, unknown> | null;
-  startedAt: number | null;
-  completedAt: number | null;
-}
-
-export interface JobDetailContentProps {
-  job: Job;
-  stream: JobDetailContentStream;
-  onCancel: () => void;
-  isCancelling: boolean;
-}
