@@ -143,7 +143,6 @@ export const MyGroupsRequestQuerySchema = z.object({
   q: z.string().max(120).default(""),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
-export type MyGroupsRequestQuery = z.infer<typeof MyGroupsRequestQuerySchema>;
 
 export const MyGroupsResponseSchema = z.object({
   groups: z.array(z.object({ id: z.string(), name: z.string() })),

@@ -325,9 +325,6 @@ export const LayoutPlanEditContextEntityCatalogEntrySchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
 });
-export type LayoutPlanEditContextEntityCatalogEntry = z.infer<
-  typeof LayoutPlanEditContextEntityCatalogEntrySchema
->;
 
 export const LayoutPlanEditContextResponsePayloadSchema = z.object({
   planId: z.string().min(1),

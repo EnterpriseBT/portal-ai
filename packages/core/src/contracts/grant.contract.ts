@@ -38,9 +38,6 @@ export const ShareGranteeSearchRequestQuerySchema = z.object({
   q: z.string().max(120).default(""),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
-export type ShareGranteeSearchRequestQuery = z.infer<
-  typeof ShareGranteeSearchRequestQuerySchema
->;
 
 /** One grantee the caller may pick. */
 export const ShareGranteeOptionSchema = z.object({
@@ -63,7 +60,6 @@ export const GrantListRequestQuerySchema = z.object({
   resourceType: ShareResourceTypeSchema,
   resourceId: z.string().min(1),
 });
-export type GrantListRequestQuery = z.infer<typeof GrantListRequestQuerySchema>;
 
 /** #1173: the access a conditional share expects the principal to hold now,
  *  "none" for no share. */

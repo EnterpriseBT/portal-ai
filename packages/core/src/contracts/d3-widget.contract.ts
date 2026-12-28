@@ -19,7 +19,6 @@ import {
 
 /** Free-form parameters the program receives as `api.params`. */
 export const D3ProgramParamsSchema = z.record(z.string(), z.unknown());
-export type D3ProgramParams = z.infer<typeof D3ProgramParamsSchema>;
 
 /**
  * The durable, re-executable data pipeline behind a visualization (#270,
@@ -90,7 +89,6 @@ export const D3InlineContentSchema = D3BaseContentSchema.extend({
    *  field. Optional: inline blocks from before #1355 have none. */
   rowCount: z.number().int().nonnegative().optional(),
 });
-export type D3InlineContent = z.infer<typeof D3InlineContentSchema>;
 
 /**
  * Handle binding — the full query-handle envelope rides the content,
@@ -100,7 +98,6 @@ export type D3InlineContent = z.infer<typeof D3InlineContentSchema>;
 export const D3HandleContentSchema = D3BaseContentSchema.extend(
   QueryHandleEnvelopeFieldsSchema.shape
 );
-export type D3HandleContent = z.infer<typeof D3HandleContentSchema>;
 
 /**
  * #1038: a persisted chart — its program and recipe, never its rows. The
@@ -109,7 +106,6 @@ export type D3HandleContent = z.infer<typeof D3HandleContentSchema>;
 export const D3StoredContentSchema = D3BaseContentSchema.extend({
   pipeline: VizPipelineSchema,
 });
-export type D3StoredContent = z.infer<typeof D3StoredContentSchema>;
 
 /**
  * Handle branch first: content carrying a `queryHandle` must resolve to

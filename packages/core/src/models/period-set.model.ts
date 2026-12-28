@@ -219,16 +219,10 @@ export const PeriodSetDefinitionSchema = z.discriminatedUnion(
 
 export type MonthsPattern = z.infer<typeof MonthsPatternSchema>;
 export type WeeksPattern = z.infer<typeof WeeksPatternSchema>;
-export type CyclePattern = z.infer<typeof CyclePatternSchema>;
 export type ListedPeriod = z.infer<typeof ListedPeriodSchema>;
-export type ListedSet = z.infer<typeof ListedSetSchema>;
 export type PeriodSetDefinition = z.infer<typeof PeriodSetDefinitionSchema>;
-export type PeriodSetDefinitionInput = z.input<
-  typeof PeriodSetDefinitionSchema
->;
 
 export const PeriodSetKindSchema = z.enum(["pattern", "listed"]);
-export type PeriodSetKind = z.infer<typeof PeriodSetKindSchema>;
 
 export const PeriodSetKeySchema = z
   .string()

@@ -12,11 +12,15 @@
  *   2. The baseline holds nothing the merge base's doesn't. Entries match on
  *      finding type and symbol (a file by its basename), counting repeats, so
  *      a rename only needs its entry moved.
- *   3. A `@keep` tag says why.
+ *   3. A `@keep` tag says why, and is still needed.
  *   4. `@public`, `@beta`, `@internal` and `@alias` aren't used: Knip reads them
  *      as exemptions too, and they carry no reason.
  *   5. Every value under an `ignore…` key in `knip.jsonc` has a comment on its
  *      line.
+ *   6. An exported name appears somewhere else in the code. Knip counts every
+ *      export of a module as used once a test imports it whole
+ *      (`import * as contracts`), which hides most of core. Any other mention
+ *      of the name passes, so this misses some and never guesses.
  *
  * Fails closed: a crash, a bad config or a missing merge base is a failure.
  *
@@ -32,7 +36,10 @@ import { parseTree } from "jsonc-parser";
 
 import { commentsOf } from "./source-comments.lib.mjs";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  ".."
+);
 const CONFIG = "knip.jsonc";
 const BASELINE = ".knip-suppressions.json";
 
@@ -96,7 +103,11 @@ const TAG = /^[\s/*]*@(keep|public|beta|internal|alias)\b(.*)$/;
 function checkTags(sources) {
   const found = [];
   for (const [file, text] of Object.entries(sources)) {
-    if (!/@(keep|public|beta|internal|alias)\b/.test(text)) continue;
+    if (
+      file.endsWith(".astro") ||
+      !/@(keep|public|beta|internal|alias)\b/.test(text)
+    )
+      continue;
     for (const comment of commentsOf(text, file)) {
       const firstLine = text.slice(0, comment.pos).split("\n").length;
       comment.text.split("\n").forEach((line, i) => {
@@ -125,7 +136,10 @@ function checkIgnores(config) {
   const walk = (node, ignoring) => {
     if (node.type === "property") {
       const [key, value] = node.children;
-      walk(value, ignoring || (/^ignore/.test(key.value) && value.type !== "boolean"));
+      walk(
+        value,
+        ignoring || (/^ignore/.test(key.value) && value.type !== "boolean")
+      );
       return;
     }
     if (ignoring && node.type === "string") {
@@ -144,6 +158,71 @@ function checkIgnores(config) {
   return found;
 }
 
+const DECLARATION =
+  /^export (?:declare )?(?:abstract )?(?:async )?(?:const|let|function\*?|class|interface|type|enum) ([A-Za-z_$][\w$]*)/gm;
+
+/** Astro pages use exports but have none to check; Storybook reads a story's. */
+const DECLARES = /(?<!\.stories)\.(?:ts|tsx|mjs|cjs|js)$/;
+
+function countMentions(sources) {
+  const mentions = new Map();
+  for (const text of Object.values(sources)) {
+    for (const word of text.match(/[A-Za-z_$][\w$]*/g) ?? []) {
+      mentions.set(word, (mentions.get(word) ?? 0) + 1);
+    }
+  }
+  return mentions;
+}
+
+const TAG_HINT = /^Unused tag in (\S+): (\S+) → @keep$/;
+
+/**
+ * Splits Knip's output into what to print and the `@keep` tags no longer
+ * needed. Knip calls a tag unused when it sees a use, and it sees one for
+ * everything behind a whole-module import, so a tag rule 6 needs isn't stale.
+ */
+export function readKnipOutput(output, sources) {
+  const mentions = countMentions(sources);
+  const stale = [];
+  const lines = output.split("\n").filter((line) => {
+    const [, file, name] = TAG_HINT.exec(line.trim()) ?? [];
+    if (name && mentions.get(name) > 1) {
+      stale.push({
+        rule: 3,
+        file,
+        message: `@keep on ${name}, which is used now. Remove the tag`,
+      });
+    }
+    return !name && !/^Tag hints \(\d+\)$/.test(line.trim());
+  });
+  return { text: lines.join("\n").trim(), stale };
+}
+
+function checkMentions(sources) {
+  const mentions = countMentions(sources);
+  const found = [];
+  for (const [file, text] of Object.entries(sources)) {
+    if (!DECLARES.test(file)) continue;
+    for (const match of text.matchAll(DECLARATION)) {
+      if (mentions.get(match[1]) > 1) continue;
+      const comment = commentsOf(text, file).findLast(
+        (c) => c.pos < match.index
+      );
+      const attached =
+        comment &&
+        !text.slice(comment.pos + comment.text.length, match.index).trim();
+      if (attached && /@keep\b/.test(comment.text)) continue;
+      const line = text.slice(0, match.index).split("\n").length;
+      found.push({
+        rule: 6,
+        file: `${file}:${line}`,
+        message: `${match[1]} is exported and mentioned nowhere else`,
+      });
+    }
+  }
+  return found;
+}
+
 /**
  * @param {object} input
  * @param {string} input.config text of `knip.jsonc`
@@ -158,6 +237,7 @@ export function findViolations({ config, baseline, baseBaseline, sources }) {
     ...checkGrowth(baseline, baseBaseline),
     ...checkTags(sources),
     ...checkIgnores(config),
+    ...checkMentions(sources),
   ];
 }
 
@@ -170,9 +250,9 @@ const CLEAN = {
   config: `{ "ignoreExportsUsedInFile": true }`,
   baseline: one,
   baseBaseline: one,
-  sources: { "a.ts": "export const a = 1;" },
+  sources: { "a.ts": "export const a = 1;", "b.ts": "a;" },
 };
-const source = (text) => ({ sources: { "a.ts": text } });
+const source = (text) => ({ sources: { "a.ts": text, "b.ts": "a;" } });
 
 /** `[name, overrides on CLEAN, the rules expected to fire]` */
 const FIXTURES = [
@@ -189,12 +269,20 @@ const FIXTURES = [
   ],
   [
     "an entry with a blank reason fails",
-    { baseline: suppressions({ "a.ts": { exports: { dead: { reason: " " } } } }) },
+    {
+      baseline: suppressions({
+        "a.ts": { exports: { dead: { reason: " " } } },
+      }),
+    },
     [1],
   ],
   [
     "a new symbol fails",
-    { baseline: suppressions({ "a.ts": { exports: { dead: why, fresh: why } } }) },
+    {
+      baseline: suppressions({
+        "a.ts": { exports: { dead: why, fresh: why } },
+      }),
+    },
     [2],
   ],
   ["a removed symbol passes", { baseline: suppressions({}) }, []],
@@ -227,8 +315,16 @@ const FIXTURES = [
     source("/** @keep the Lambda handler */\nexport const a = 1;"),
     [],
   ],
-  ["@public fails", source("/**\n * Text.\n * @public\n */\nexport const a = 1;"), [4]],
-  ["a tag inside a string passes", source('export const a = "/** @public */";'), []],
+  [
+    "@public fails",
+    source("/**\n * Text.\n * @public\n */\nexport const a = 1;"),
+    [4],
+  ],
+  [
+    "a tag inside a string passes",
+    source('export const a = "/** @public */";'),
+    [],
+  ],
   [
     "an ignored value with no comment fails",
     {
@@ -241,6 +337,37 @@ const FIXTURES = [
     },
     [5],
   ],
+  [
+    "an export mentioned nowhere else fails, behind a whole-module import too",
+    {
+      sources: {
+        "a.ts": "export const used = 1;\nexport type Dead = string;",
+        "a.test.ts": 'import * as all from "./a";\nall.used;',
+      },
+    },
+    [6],
+  ],
+  [
+    "a story, and an export only an Astro page uses, pass",
+    {
+      sources: {
+        "a.stories.tsx": "export const Default = {};",
+        "b.ts": "export const b = 1;",
+        "c.astro": "---\nimport { b } from './b';\n---\n",
+      },
+    },
+    [],
+  ],
+  [
+    "an unmentioned export with a @keep passes",
+    {
+      sources: {
+        "a.ts":
+          "/** @keep read by a script outside the repo */\nexport const a = 1;",
+      },
+    },
+    [],
+  ],
 ];
 
 function runSelfTest() {
@@ -248,11 +375,29 @@ function runSelfTest() {
   for (const [name, overrides, expected] of FIXTURES) {
     const rules = findViolations({ ...CLEAN, ...overrides }).map((v) => v.rule);
     if (String(rules) !== String(expected)) {
-      console.error(`  ✗ self-test: ${name}: expected [${expected}], got [${rules}]`);
+      console.error(
+        `  ✗ self-test: ${name}: expected [${expected}], got [${rules}]`
+      );
       ok = false;
     }
   }
-  if (ok) console.log(`self-test: ${FIXTURES.length} fixture(s) passed`);
+  const hints =
+    "Tag hints (2)\nUnused tag in a.ts: a → @keep\nUnused tag in a.ts: hidden → @keep\n";
+  const read = readKnipOutput(`${hints}(1 suppressed)`, {
+    "a.ts": "export const a = 1; export const hidden = 1;",
+    "b.ts": "a;",
+  });
+  if (
+    read.stale.length !== 1 ||
+    !read.stale[0].message.includes("on a,") ||
+    read.text !== "(1 suppressed)"
+  ) {
+    console.error(
+      `  ✗ self-test: only a @keep on something mentioned elsewhere is stale: ${JSON.stringify(read)}`
+    );
+    ok = false;
+  }
+  if (ok) console.log(`self-test: ${FIXTURES.length + 1} fixture(s) passed`);
   return ok;
 }
 
@@ -285,41 +430,56 @@ function readTree() {
     );
   }
   const read = (file) => readFileSync(path.join(REPO_ROOT, file), "utf8");
-  const files = git(["ls-files", "*.ts", "*.tsx", "*.mjs", "*.cjs", "*.js"]).split("\n");
+  const files = git([
+    "ls-files",
+    "*.ts",
+    "*.tsx",
+    "*.mjs",
+    "*.cjs",
+    "*.js",
+    "*.astro",
+  ]).split("\n");
   return {
     config: read(CONFIG),
     baseline: readBaseline(read(BASELINE), BASELINE),
     baseBaseline: git(["ls-tree", "--name-only", base, "--", BASELINE])
-      ? readBaseline(git(["show", `${base}:${BASELINE}`]), `${BASELINE} at the merge base`)
+      ? readBaseline(
+          git(["show", `${base}:${BASELINE}`]),
+          `${BASELINE} at the merge base`
+        )
       : null,
     // A file deleted but not yet committed is still listed.
     sources: Object.fromEntries(
-      files.filter((f) => existsSync(path.join(REPO_ROOT, f))).map((f) => [f, read(f)])
+      files
+        .filter((f) => existsSync(path.join(REPO_ROOT, f)))
+        .map((f) => [f, read(f)])
     ),
   };
 }
 
 function runRealTree() {
   let found;
+  let tree;
   try {
-    found = findViolations(readTree());
+    tree = readTree();
+    found = findViolations(tree);
   } catch (err) {
     console.error(`✗ unused code: ${err.message}`);
     return false;
   }
-  for (const v of found) console.error(`  ✗ [rule ${v.rule}] ${v.file}: ${v.message}`);
-
   const knip = spawnSync(
     path.join(REPO_ROOT, "node_modules/.bin/knip"),
-    [
-      "--no-progress",
-      "--check-suppressions",
-      "--treat-tag-hints-as-errors",
-      "--treat-config-hints-as-errors",
-    ],
-    { cwd: REPO_ROOT, stdio: "inherit" }
+    ["--no-progress", "--check-suppressions", "--treat-config-hints-as-errors"],
+    { cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
   );
-  if (knip.error) console.error(`✗ unused code: Knip didn't run: ${knip.error.message}`);
+  const output = `${knip.stdout ?? ""}\n${knip.stderr ?? ""}`;
+  const { text, stale } = readKnipOutput(output, tree.sources);
+  if (text) console.log(text);
+  found.push(...stale);
+  for (const v of found)
+    console.error(`  ✗ [rule ${v.rule}] ${v.file}: ${v.message}`);
+  if (knip.error)
+    console.error(`✗ unused code: Knip didn't run: ${knip.error.message}`);
 
   // `status` is null when Knip was killed or never started.
   if (found.length || knip.status !== 0) {

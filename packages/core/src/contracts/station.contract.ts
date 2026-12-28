@@ -68,8 +68,6 @@ export const StationWithToolpacksSchema = StationSchema.extend({
   lastPortalAt: z.number().nullable().optional(),
 });
 
-export type StationWithToolpacks = z.infer<typeof StationWithToolpacksSchema>;
-
 export const StationListResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     /** #688: each row carries the caller's capabilities on it. */
@@ -204,10 +202,6 @@ export const StationAttachmentChangesSchema = z
     },
     { message: "An id can't be both added and removed" }
   );
-
-export type StationAttachmentChanges = z.infer<
-  typeof StationAttachmentChangesSchema
->;
 
 export const UpdateStationBodySchema = z
   .object({

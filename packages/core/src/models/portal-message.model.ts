@@ -14,8 +14,6 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
  */
 export const PortalMessageRoleSchema = z.enum(["user", "assistant"]);
 
-export type PortalMessageRole = z.infer<typeof PortalMessageRoleSchema>;
-
 export const PortalMessageSchema = CoreSchema.extend({
   portalId: z.string(),
   organizationId: z.string(),
@@ -46,6 +44,7 @@ export class PortalMessageModel extends CoreModel<PortalMessage> {
   }
 }
 
+/** @keep part of the documented schema, class, factory pattern */
 export class PortalMessageModelFactory extends ModelFactory<
   PortalMessage,
   PortalMessageModel

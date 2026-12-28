@@ -26,7 +26,6 @@ export type InvitationEmailStatus = z.infer<typeof InvitationEmailStatusSchema>;
 
 export const EMAIL_DELIVERY_PROVIDERS = ["ses", "smtp"] as const;
 export const EmailDeliveryProviderSchema = z.enum(EMAIL_DELIVERY_PROVIDERS);
-export type EmailDeliveryProvider = z.infer<typeof EmailDeliveryProviderSchema>;
 
 export const EMAIL_ERROR_CODES = [
   "timeout",

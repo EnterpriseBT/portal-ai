@@ -33,7 +33,6 @@ export const TierPeriodSchema = z.object({
   kind: z.literal("monthly"),
   anchorDay: z.number().int().min(1).max(28),
 });
-export type TierPeriod = z.infer<typeof TierPeriodSchema>;
 
 /** Behavior when an allocation is exhausted. Per-tier for v1. */
 export const OverageSchema = z.enum(["hard-deny", "soft-alert"]);
@@ -54,7 +53,6 @@ export const PerToolCapsSchema = z.record(
   z.string(),
   z.object({ unitsPerPeriod: z.number().int().nonnegative() })
 );
-export type PerToolCaps = z.infer<typeof PerToolCapsSchema>;
 
 /**
  * AI models a tier lets each role use on the platform's account (#1177),

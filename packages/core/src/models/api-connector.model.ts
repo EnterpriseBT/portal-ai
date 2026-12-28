@@ -19,20 +19,16 @@ import { z } from "zod";
 // ── Auth (config-side, non-secret) ───────────────────────────────────
 
 export const ApiAuthNoneSchema = z.object({ mode: z.literal("none") });
-export type ApiAuthNone = z.infer<typeof ApiAuthNoneSchema>;
 
 export const ApiAuthApiKeySchema = z.object({
   mode: z.literal("apiKey"),
   keyName: z.string().min(1),
   placement: z.enum(["header", "query"]),
 });
-export type ApiAuthApiKey = z.infer<typeof ApiAuthApiKeySchema>;
 
 export const ApiAuthBearerSchema = z.object({ mode: z.literal("bearer") });
-export type ApiAuthBearer = z.infer<typeof ApiAuthBearerSchema>;
 
 export const ApiAuthBasicSchema = z.object({ mode: z.literal("basic") });
-export type ApiAuthBasic = z.infer<typeof ApiAuthBasicSchema>;
 
 export const ApiAuthConfigSchema = z.discriminatedUnion("mode", [
   ApiAuthNoneSchema,
@@ -45,26 +41,22 @@ export type ApiAuthConfig = z.infer<typeof ApiAuthConfigSchema>;
 // ── Credentials (secret-side, encrypted at rest) ─────────────────────
 
 export const ApiCredentialsNoneSchema = z.object({ mode: z.literal("none") });
-export type ApiCredentialsNone = z.infer<typeof ApiCredentialsNoneSchema>;
 
 export const ApiCredentialsApiKeySchema = z.object({
   mode: z.literal("apiKey"),
   value: z.string().min(1),
 });
-export type ApiCredentialsApiKey = z.infer<typeof ApiCredentialsApiKeySchema>;
 
 export const ApiCredentialsBearerSchema = z.object({
   mode: z.literal("bearer"),
   token: z.string().min(1),
 });
-export type ApiCredentialsBearer = z.infer<typeof ApiCredentialsBearerSchema>;
 
 export const ApiCredentialsBasicSchema = z.object({
   mode: z.literal("basic"),
   username: z.string().min(1),
   password: z.string().min(1),
 });
-export type ApiCredentialsBasic = z.infer<typeof ApiCredentialsBasicSchema>;
 
 export const ApiCredentialsSchema = z.discriminatedUnion("mode", [
   ApiCredentialsNoneSchema,
@@ -126,7 +118,6 @@ export const PaginationNoneSchema = z.object({
   strategy: z.literal("none"),
   maxRecords: maxRecordsField.optional(),
 });
-export type PaginationNone = z.infer<typeof PaginationNoneSchema>;
 
 // pageOffset splits on `style`: page-style endpoints (`?page=1&per_page=…`)
 // are forgiving and can lean on schema defaults; offset-style endpoints
@@ -189,7 +180,6 @@ export const PaginationLinkHeaderSchema = z.object({
   strategy: z.literal("linkHeader"),
   ...PaginationLimitsShape,
 });
-export type PaginationLinkHeader = z.infer<typeof PaginationLinkHeaderSchema>;
 
 // `linkBody` mirrors `linkHeader` but reads the next URL from a dotted
 // path in the response body instead of the HTTP `Link` header. The

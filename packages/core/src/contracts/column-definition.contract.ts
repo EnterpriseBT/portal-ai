@@ -204,11 +204,3 @@ export type ColumnDefinitionImpactResponsePayload = z.infer<
 >;
 
 // ── Delete ───────────────────────────────────────────────────────────
-
-export const ColumnDefinitionDeleteResponsePayloadSchema = z.object({
-  id: z.string(),
-});
-
-export type ColumnDefinitionDeleteResponsePayload = z.infer<
-  typeof ColumnDefinitionDeleteResponsePayloadSchema
->;

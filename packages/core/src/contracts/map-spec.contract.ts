@@ -43,7 +43,6 @@ export const MapGeometrySourceSchema = z.union([
   z.object({ geometryColumn: z.string().min(1) }),
   z.object({ latColumn: z.string().min(1), lngColumn: z.string().min(1) }),
 ]);
-export type MapGeometrySource = z.infer<typeof MapGeometrySourceSchema>;
 
 // ── Style values & expressions ───────────────────────────────────────
 
@@ -110,7 +109,6 @@ export const MapLayerStyleSchema = z.object({
    *  heavier outline. */
   outlineWidth: styleValue(z.number().nonnegative()).optional(),
 });
-export type MapLayerStyle = z.infer<typeof MapLayerStyleSchema>;
 
 // ── Layer ────────────────────────────────────────────────────────────
 
@@ -246,7 +244,6 @@ export const GeoInlineContentSchema = GeoBaseContentSchema.extend({
    */
   tiled: z.boolean().optional(),
 });
-export type GeoInlineContent = z.infer<typeof GeoInlineContentSchema>;
 
 /**
  * Handle binding — the full query-handle envelope rides the content (large
@@ -257,7 +254,6 @@ export type GeoInlineContent = z.infer<typeof GeoInlineContentSchema>;
 export const GeoHandleContentSchema = GeoBaseContentSchema.extend(
   QueryHandleEnvelopeFieldsSchema.shape
 );
-export type GeoHandleContent = z.infer<typeof GeoHandleContentSchema>;
 
 /**
  * #1038: a persisted map — its spec and recipe, never its rows. The widget
@@ -266,7 +262,6 @@ export type GeoHandleContent = z.infer<typeof GeoHandleContentSchema>;
 export const GeoStoredContentSchema = GeoBaseContentSchema.extend({
   pipeline: VizPipelineSchema,
 });
-export type GeoStoredContent = z.infer<typeof GeoStoredContentSchema>;
 
 /**
  * Handle branch first: content carrying a `queryHandle` must resolve to the

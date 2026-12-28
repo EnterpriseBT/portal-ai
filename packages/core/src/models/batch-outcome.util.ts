@@ -51,7 +51,6 @@ export const BatchOutcomeFieldsSchema = z.object({
    */
   partialFailuresOmitted: z.number().int().nonnegative().optional(),
 });
-export type BatchOutcomeFields = z.infer<typeof BatchOutcomeFieldsSchema>;
 
 /** The terminal statuses this classifier can select between. */
 export type ClassifiedOutcome = "completed" | "failed";

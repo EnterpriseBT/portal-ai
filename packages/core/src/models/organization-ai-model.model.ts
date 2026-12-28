@@ -40,6 +40,7 @@ export class OrganizationAiModelModel extends CoreModel<OrganizationAiModel> {
   }
 }
 
+/** @keep part of the documented schema, class, factory pattern */
 export class OrganizationAiModelModelFactory extends ModelFactory<
   OrganizationAiModel,
   OrganizationAiModelModel

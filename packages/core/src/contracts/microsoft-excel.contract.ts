@@ -40,9 +40,6 @@ export const MicrosoftExcelListWorkbooksItemSchema = z.object({
   lastModifiedDateTime: z.string(),
   lastModifiedBy: z.string().nullable(),
 });
-export type MicrosoftExcelListWorkbooksItem = z.infer<
-  typeof MicrosoftExcelListWorkbooksItemSchema
->;
 
 export const MicrosoftExcelListWorkbooksResponsePayloadSchema = z.object({
   items: z.array(MicrosoftExcelListWorkbooksItemSchema),
@@ -54,14 +51,6 @@ export type MicrosoftExcelListWorkbooksResponsePayload = z.infer<
 // ── POST /api/connectors/microsoft-excel/instances/:id/select-workbook
 
 // #745: an unknown key is a 400 naming it, not silently dropped.
-export const MicrosoftExcelSelectWorkbookRequestBodySchema = z
-  .object({
-    driveItemId: z.string().min(1),
-  })
-  .strict();
-export type MicrosoftExcelSelectWorkbookRequestBody = z.infer<
-  typeof MicrosoftExcelSelectWorkbookRequestBodySchema
->;
 
 /** SDK-side input bundles the path id with the body. */
 export const MicrosoftExcelSelectWorkbookRequestSchema = z.object({

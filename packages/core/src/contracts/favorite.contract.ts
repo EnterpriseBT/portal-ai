@@ -7,7 +7,6 @@ import { FavoriteTargetSchema } from "../models/favorite.model.js";
  * resulting state, whether or not anything changed.
  */
 export const FavoriteParamsSchema = FavoriteTargetSchema.strict();
-export type FavoriteParams = z.infer<typeof FavoriteParamsSchema>;
 
 export const FavoriteResponsePayloadSchema = z.object({
   isFavorite: z.boolean(),

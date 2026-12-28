@@ -51,6 +51,7 @@ export class OrganizationAiCredentialModel extends CoreModel<OrganizationAiCrede
   }
 }
 
+/** @keep part of the documented schema, class, factory pattern */
 export class OrganizationAiCredentialModelFactory extends ModelFactory<
   OrganizationAiCredential,
   OrganizationAiCredentialModel

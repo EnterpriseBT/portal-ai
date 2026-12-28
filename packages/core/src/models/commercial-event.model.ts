@@ -20,7 +20,6 @@ export const CommercialEventSourceSchema = z.enum([
   "stripe",
   "aws_marketplace",
 ]);
-export type CommercialEventSource = z.infer<typeof CommercialEventSourceSchema>;
 
 /**
  * What processing the event resulted in:

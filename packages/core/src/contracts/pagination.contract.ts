@@ -35,10 +35,6 @@ export const PaginationRequestQuerySchema = z.object({
     .optional(),
 });
 
-export type PaginationRequestQuery = z.infer<
-  typeof PaginationRequestQuerySchema
->;
-
 /**
  * Generic pagination metadata included in list responses.
  */
@@ -52,10 +48,6 @@ export const PaginatedResponsePayloadSchema = z.object({
    */
   nextCursor: z.string().nullable().optional(),
 });
-
-export type PaginatedResponsePayload = z.infer<
-  typeof PaginatedResponsePayloadSchema
->;
 
 // ── Keyset cursors (#433) ───────────────────────────────────────────
 

@@ -43,7 +43,6 @@ export const OnOverflowSchema = z.enum([
   "decompose", // map-assign + sample-reduce
   "error", // COMPUTE_INPUT_TOO_LARGE
 ]);
-export type OnOverflow = z.infer<typeof OnOverflowSchema>;
 
 /**
  * How a tool can take its dataset — a ceiling, not a mandate
@@ -114,7 +113,6 @@ export const OnLargeSchema = z.enum([
   "sample", // reservoir-sample to the threshold, flagged in the result
   "error", // throw COMPUTE_OUTPUT_TOO_LARGE
 ]);
-export type OnLarge = z.infer<typeof OnLargeSchema>;
 
 /**
  * Output cardinality — the declared mirror of `consumption` (#161). The

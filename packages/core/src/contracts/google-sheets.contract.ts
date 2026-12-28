@@ -31,9 +31,6 @@ export const GoogleSheetsSelectSheetRequestBodySchema = z
     spreadsheetId: z.string().min(1),
   })
   .strict();
-export type GoogleSheetsSelectSheetRequestBody = z.infer<
-  typeof GoogleSheetsSelectSheetRequestBodySchema
->;
 
 /** SDK-side input bundles the path id with the body. */
 export const GoogleSheetsSelectSheetRequestSchema = z.object({
