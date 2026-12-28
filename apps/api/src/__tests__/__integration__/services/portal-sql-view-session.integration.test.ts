@@ -23,6 +23,11 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { eq, sql } from "drizzle-orm";
 
+import {
+  OPERATORS_BY_COLUMN_TYPE,
+  type FilterGroup,
+} from "@portalai/core/contracts";
+
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { WideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import {
@@ -480,6 +485,179 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       )
     );
     expect(after).not.toBe(before);
+  });
+
+  // #1419: Postgres orders conditions by cost, so a cheap one from the
+  // caller could run before the view's own filter and fail on a row that
+  // filter hides, which says something about the row. `loss` is the hidden
+  // row here, and the only one with a zero amount.
+  describe("a caller's condition never runs on a row the view hides (#1419)", () => {
+    /** Hides `loss`, and costs more than any condition below. */
+    const FORM_FILTER: FilterGroup = {
+      combinator: "or",
+      conditions: ["near", "far", "x1", "x2", "x3", "x4", "x5", "x6"].map(
+        (value) => ({ field: "name", operator: "eq" as const, value })
+      ),
+    };
+    const SQL_FILTER = ["near", "far", "x1", "x2", "x3", "x4", "x5", "x6"]
+      .map((name) => `name = '${name}'`)
+      .join(" OR ");
+
+    beforeEach(async () => {
+      await db.execute(
+        sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_amount" = 0 WHERE "c_name" = 'loss'`
+      );
+    });
+
+    async function setFormFilter(filter: FilterGroup, viewId = parcelsViewId) {
+      await (db as Db)
+        .update(schema.curatedViews)
+        .set({ filter, filterSql: null, filterSqlKeys: [] } as never)
+        .where(eq(schema.curatedViews.id, viewId));
+    }
+
+    const PROBES: Array<[string, string]> = [
+      ["a division", `1 / "c_amount" > 0`],
+      ["a function outside its domain", `SQRT("c_amount" - 1) > 0`],
+      ["a LIKE with a dangling escape", `"c_name" NOT LIKE 'los\\'`],
+    ];
+
+    it.each(PROBES)("%s, under a form-built filter", async (_label, probe) => {
+      await setFormFilter(FORM_FILTER);
+      const rows = await query(
+        `SELECT "c_name" FROM parcels_view WHERE ${probe} ORDER BY "c_name"`
+      );
+      expect(rows.map((r) => r.c_name)).toEqual(["far", "near"]);
+    });
+
+    it.each(PROBES)("%s, under a SQL filter", async (_label, probe) => {
+      await setFilterSql(SQL_FILTER, ["name"]);
+      const rows = await query(
+        `SELECT "c_name" FROM parcels_view WHERE ${probe} ORDER BY "c_name"`
+      );
+      expect(rows.map((r) => r.c_name)).toEqual(["far", "near"]);
+    });
+
+    it.each([
+      ["form-built", false],
+      ["SQL", true],
+    ])(
+      "a division, over a pinned view composed with a %s base filter",
+      async (_label, baseIsSql) => {
+        const pinnedViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "pinned_view",
+          label: "Pinned",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        if (baseIsSql) await setFilterSql(SQL_FILTER, ["name"]);
+        else await setFormFilter(FORM_FILTER);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "c_name" FROM source WHERE 1 / "c_amount" > 0 ORDER BY "c_name"`,
+          stationId: null,
+          organizationId: orgId,
+          session: {
+            source: {
+              source: { kind: "curated_view", curatedViewId: pinnedViewId },
+              base: { kind: "curated_view", curatedViewId: parcelsViewId },
+            },
+          },
+        } as never);
+        expect(
+          ("rows" in res ? res.rows : []).map(
+            (r) => (r as Record<string, unknown>).c_name
+          )
+        ).toEqual(["far", "near"]);
+      }
+    );
+
+    it("puts a barrier on every filtered view and the meta views, and not on an unfiltered one", async () => {
+      const ddlFor = async () => {
+        const build = await portalSql.resolveViewsForSession(
+          stationScope(stationId),
+          orgId,
+          userPrincipal(userId),
+          db
+        );
+        const all = [
+          ...build.views,
+          ...(build.guardedViews ?? []).flatMap((g) => g.statements),
+        ];
+        return (name: string) =>
+          all.find((d) => d.startsWith(`CREATE TEMP VIEW "${name}"`))!;
+      };
+      let ddl = await ddlFor();
+      expect(ddl("parcels_view")).not.toContain("security_barrier");
+      expect(ddl("_meta_entities")).toContain("security_barrier = true");
+      expect(ddl("_meta_columns")).toContain("security_barrier = true");
+      await setFormFilter(FORM_FILTER);
+      ddl = await ddlFor();
+      expect(ddl("parcels_view")).toContain("security_barrier = true");
+      await setFilterSql(SQL_FILTER, ["name"]);
+      ddl = await ddlFor();
+      expect(ddl("parcels_view")).toMatch(
+        /security_invoker = true, security_barrier = true/
+      );
+    });
+
+    // The records page's session view has no barrier, so its indexes still
+    // serve search and paging. That is safe only while no condition the
+    // server writes there can fail on a row.
+    it("no records-page filter operator or search fails on a hidden row", async () => {
+      await setFormFilter(FORM_FILTER);
+      const typeByKey = { name: "string", amount: "number", payload: "json" };
+      const values: Record<string, unknown[]> = {
+        string: ["\\", "%", "a\\", "los"],
+        number: [0, "0", 1e300],
+        json: ["\\", "active"],
+      };
+      const filterOf = (field: string, operator: string, value: unknown) =>
+        Buffer.from(
+          JSON.stringify({
+            combinator: "and",
+            conditions: [{ field, operator, value }],
+          })
+        ).toString("base64");
+      let ran = 0;
+      for (const [field, type] of Object.entries(typeByKey)) {
+        for (const operator of OPERATORS_BY_COLUMN_TYPE[
+          type as keyof typeof OPERATORS_BY_COLUMN_TYPE
+        ]) {
+          for (const value of values[type]!) {
+            const result = await portalSql.queryCuratedViewRecords(
+              parcelsViewId,
+              orgId,
+              userId,
+              {
+                limit: 10,
+                offset: 0,
+                filters: filterOf(
+                  field,
+                  operator,
+                  operator === "between" ? [String(value), "5"] : value
+                ),
+              }
+            );
+            expect(result!.records.map((r) => r.name)).not.toContain("loss");
+            ran += 1;
+          }
+        }
+      }
+      expect(ran).toBeGreaterThan(40);
+      for (const search of ["los\\", "%", "\\"]) {
+        const result = await portalSql.queryCuratedViewRecords(
+          parcelsViewId,
+          orgId,
+          userId,
+          { limit: 10, offset: 0, search }
+        );
+        expect(result!.records).toEqual([]);
+      }
+    });
   });
 
   describe("the records table and the identity lookup read the session view", () => {

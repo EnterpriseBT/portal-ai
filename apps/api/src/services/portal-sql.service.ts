@@ -331,14 +331,26 @@ function quoteLiteral(value: string): string {
  *  different user's narrower column set) can leave a same-named temp view with
  *  a different column set; CREATE OR REPLACE then fails ("cannot change name of
  *  view column" / "cannot drop columns from view"). DROP-first is schema-
- *  agnostic. Both statements are DDL — they run before the txn read-only flag. */
+ *  agnostic. Both statements are DDL — they run before the txn read-only flag.
+ *
+ *  `barrier` (#1419): run the view's WHERE before any of the caller's
+ *  conditions. Postgres otherwise orders them all by cost, and a caller's
+ *  condition that fails (`1/n`, a cast) on a row the WHERE hides tells them
+ *  about that row. Set it on every view whose WHERE hides rows. The price is
+ *  that conditions Postgres doesn't mark leakproof (`&&`, `ILIKE`, `numeric`
+ *  comparisons) can't use an index through the view. */
 function pushTempView(
   views: string[],
   quotedName: string,
-  selectBody: string
+  selectBody: string,
+  { barrier }: { barrier: boolean }
 ): void {
   views.push(`DROP VIEW IF EXISTS ${quotedName}`);
-  views.push(`CREATE TEMP VIEW ${quotedName} AS\n${selectBody}`);
+  views.push(
+    `CREATE TEMP VIEW ${quotedName}` +
+      (barrier ? " WITH (security_barrier = true)" : "") +
+      ` AS\n${selectBody}`
+  );
 }
 
 /**
@@ -641,6 +653,9 @@ export function buildGuardedViewStatements(args: {
   /** Also expose the record's `_created` and `_er_id` (the keyset sort on
    *  creation time), joined from `entity_records` in the source view. */
   exposeCreated?: boolean;
+  /** #1419: see `pushTempView`. Default true; false only for a session that
+   *  runs no caller SQL. */
+  barrier?: boolean;
 }): GuardedSessionView {
   assertSessionIds(args.viewId, args.organizationId, args.connectorEntityId);
   const exposeCreated = args.exposeCreated ?? false;
@@ -667,7 +682,9 @@ export function buildGuardedViewStatements(args: {
         `  FROM ${quoteIdent(`er__${args.connectorEntityId}`)} w` +
         (exposeCreated ? createdJoinSql(args.connectorEntityId) : "") +
         `\n  WHERE ${orgGuardSql(args.organizationId)}`,
-      `CREATE TEMP VIEW ${view} WITH (security_invoker = true) AS\n` +
+      `CREATE TEMP VIEW ${view} WITH (security_invoker = true` +
+        (args.barrier === false ? "" : ", security_barrier = true") +
+        `) AS\n` +
         `  SELECT ${viewProjections(args.connectorEntityId, args.projectedColumns, exposeCreated, true)}\n` +
         `  FROM ${source} w\n` +
         `  WHERE (\n${args.renderedWhere}\n)`,
@@ -1967,6 +1984,7 @@ export class PortalSqlServiceImpl {
         `w."organization_id" = ${quoteLiteral(organizationId)}`,
         `w."deleted" IS NULL`,
       ];
+      const guardPartCount = whereParts.length;
       // #599: a stored `FilterGroup` is rendered to a safe, escaped inline
       // WHERE (`renderFilterGroupToSql`) and ANDed inside parens so it cannot
       // break out of the org/soft-delete guard. A render failure fails closed —
@@ -2001,7 +2019,10 @@ export class PortalSqlServiceImpl {
         quoteIdent(view.key),
         `  SELECT ${projections.join(", ")}\n` +
           `  FROM ${quoteIdent(tableName)} w\n` +
-          `  WHERE ${whereParts.join("\n    AND ")}`
+          `  WHERE ${whereParts.join("\n    AND ")}`,
+        // Without a filter the WHERE hides only soft-deleted rows, and
+        // `deleted IS NULL` is free, so it already runs first.
+        { barrier: whereParts.length > guardPartCount }
       );
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
@@ -2031,7 +2052,9 @@ export class PortalSqlServiceImpl {
         `  FROM "curated_views"\n` +
         `  WHERE "organization_id" = ${orgLiteral}\n` +
         `    AND "id" IN (${grantedIdsLiteral})\n` +
-        `    AND "deleted" IS NULL`
+        `    AND "deleted" IS NULL`,
+      // The table holds every organization's views.
+      { barrier: true }
     );
     viewMap.set("_meta_entities", "_meta_entities");
 
@@ -2091,7 +2114,8 @@ export class PortalSqlServiceImpl {
         `    AND fm."deleted" IS NULL\n` +
         `    AND ce."deleted" IS NULL\n` +
         `    AND wtc."deleted" IS NULL\n` +
-        `    AND wtc."retired_at" IS NULL`
+        `    AND wtc."retired_at" IS NULL`,
+      { barrier: true }
     );
     viewMap.set("_meta_columns", "_meta_columns");
 
@@ -2113,7 +2137,8 @@ export class PortalSqlServiceImpl {
           `    "description" AS "description"\n` +
           `  FROM "column_definitions"\n` +
           `  WHERE "organization_id" = ${orgLiteral}\n` +
-          `    AND "deleted" IS NULL`
+          `    AND "deleted" IS NULL`,
+        { barrier: true }
       );
       viewMap.set("_meta_column_catalog", "_meta_column_catalog");
     }
@@ -2305,6 +2330,11 @@ export class PortalSqlServiceImpl {
    * a SQL-filtered view is the security_invoker pair, a FilterGroup view a
    * plain temp view with its rendered filter. `exposeCreated` adds the
    * record's `_created` / `_er_id` for the keyset sort on creation time.
+   *
+   * #1419: neither has a `security_barrier`, so search and paging keep their
+   * indexes. That is safe only because the server writes every condition run
+   * over {@link SINGLE_VIEW}, and none of them can fail on a row. Never run a
+   * caller's SQL over this session.
    */
   private async buildSingleViewSession(
     view: CuratedViewSelect,
@@ -2321,7 +2351,7 @@ export class PortalSqlServiceImpl {
         organizationId,
         `__src${SINGLE_VIEW}`,
         client,
-        opts.exposeCreated
+        { exposeCreated: opts.exposeCreated, barrier: false }
       );
       return { views: [], viewMap, guardedViews: [guarded] };
     }
@@ -2422,7 +2452,7 @@ export class PortalSqlServiceImpl {
     organizationId: string,
     sourceName: string,
     client: DbClient,
-    exposeCreated = false
+    opts: { exposeCreated?: boolean; barrier?: boolean } = {}
   ): Promise<GuardedSessionView> {
     const stmt = await this.deps.statementCache.get(
       view.connectorEntityId,
@@ -2438,7 +2468,7 @@ export class PortalSqlServiceImpl {
       connectorEntityId: view.connectorEntityId,
       organizationId,
       projectedColumns: columns.map((c) => c.columnName),
-      exposeCreated,
+      ...opts,
     };
     try {
       const { keys } = validateViewFilterSql(

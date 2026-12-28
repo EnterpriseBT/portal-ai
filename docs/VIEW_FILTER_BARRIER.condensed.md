@@ -34,6 +34,7 @@ Postgres runs only "leakproof" conditions ahead of a barrier. `&&`, `ILIKE` and 
 
 **Every filtered view in a session that runs a caller's SQL**: agent SQL, pins, map tiles and dissolves. That covers `pushTempView` and `buildGuardedViewStatements`.
 
+- **The `_meta_*` views do too** (added in slice 1). They read tables that hold every organization's rows. Postgres checks the organization first today, but only because of how it orders conditions by cost.
 - **Unfiltered views don't.** Their only guard is the organization and soft-delete check. All of the table's rows belong to that organization, and `deleted IS NULL` costs nothing, so Postgres already runs it first.
 - **Single-view reads don't.** The caller supplies values there, never SQL. The server writes the conditions from a fixed set (comparisons, `IN`, escaped `ILIKE`, `@>`, keyset) that can't fail on a row. A test pins that for every operator.
 
