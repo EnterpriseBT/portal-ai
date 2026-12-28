@@ -46,6 +46,7 @@ import {
   type SessionOptions,
   type SessionPrincipal,
   stationScope,
+  viewSafeWithoutBarrier,
 } from "./portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
@@ -1248,14 +1249,13 @@ export class PortalMapTileService {
       execution.session
     );
     // #660: the pipeline may reference only this caller's session views.
-    if (
-      (await this.validatedPipeline(
-        pipelineSql,
-        stationId,
-        organizationId,
-        execution
-      )) === null
-    ) {
+    const validatedSql = await this.validatedPipeline(
+      pipelineSql,
+      stationId,
+      organizationId,
+      execution
+    );
+    if (validatedSql === null) {
       return {
         mvt: null,
         featureCount: 0,
@@ -1277,6 +1277,8 @@ export class PortalMapTileService {
           statementTimeoutMs: TILE_STATEMENT_TIMEOUT_MS,
           timeZone,
           organizationId,
+          // #1419: a barrier keeps `geom && box` off the spatial index.
+          liftBarrierOf: viewSafeWithoutBarrier(build, validatedSql, "geom"),
         });
 
         // #727: a 42703 from the tile query (not from the session-view DDL

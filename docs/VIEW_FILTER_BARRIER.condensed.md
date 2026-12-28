@@ -44,7 +44,9 @@ Postgres runs only "leakproof" conditions ahead of a barrier. `&&`, `ILIKE` and 
 - **B. No barrier on tiles.** Leaves the leak open: a person can have the assistant write any map query.
 - **C. Barrier by default, lifted when the map's SQL can't fail on a row.**
 
-**Decision: C.** Most maps should be a plain column list, which is safe. A new `isRowSafeSelect` reads the parsed SQL and passes only this shape: one `SELECT` from one view, or from a subquery of this same shape (the map tool wraps its SQL in one); bare columns or `*`, optionally renamed; and an optional `WHERE` of `=`, `<>`, `<`, `<=`, `>`, `>=`, `IN`, `BETWEEN` and `IS NULL` on bare columns and constants, joined by `AND`, `OR` and `NOT`. Anything else keeps the barrier: functions, casts, arithmetic, joins, other subqueries, and `LIKE` (a pattern ending in `\` fails only on some rows; checked).
+**Decision: C.** Most maps should be a plain column list, which is safe. A new `rowSafeSelect` reads the parsed SQL and passes only this shape: one `SELECT` from one view, or from a subquery of this same shape (the map tool wraps its SQL in one); bare columns or `*`, optionally renamed; and an optional `WHERE` of `=`, `<>`, `<`, `<=`, `>`, `>=`, `IN`, `BETWEEN` and `IS NULL` on bare columns and constants, joined by `AND`, `OR` and `NOT`. Anything else keeps the barrier: functions, casts, arithmetic, joins, other subqueries, and `LIKE` (a pattern ending in `\` fails only on some rows; checked).
+
+Two rules were added while building it, because PostGIS turns text into a shape without being asked, and that fails on text that isn't one. A column may be compared only with constants, never with another column. And `geom` must be a real geometry column: with a text column, the server's own box check failed on a hidden row and quoted the start of its value. Latitude/longitude maps keep the barrier, since their point is computed.
 
 The view is always created with the barrier. For a passing tile, `openSqlSession` then runs `ALTER VIEW … RESET (security_barrier)` before switching role; checked, the spatial index is used again. If the check is skipped or unsure, the barrier stays.
 
@@ -55,10 +57,12 @@ The view is always created with the barrier. For a passing tile, `openSqlSession
 - Tests, `portal-sql-view-session.integration.test.ts`: for a form-built, a SQL and a composed filter, `1/n` and a cast that fail only on a hidden row return the visible rows. Single-view reads: no operator errors on a hidden row.
 
 **Slice 2: map tiles and docs**
-- Edit `services/portal-sql-parse.util.ts` (`isRowSafeSelect`), `openSqlSession` (an option to lift the barrier) and `portal-map-tile.service.ts` (pass it).
+- Edit `services/portal-sql-parse.util.ts` (`rowSafeSelect`), `openSqlSession` (an option to lift the barrier) and `portal-map-tile.service.ts` (pass it).
 - Tests: a unit table of passing and refused SQL; map-tile integration tests that a plain map lifts the barrier, a map with `1/n` doesn't, and neither shows a hidden row.
 - Docs: the "Agent SQL boundary" rows in `docs/DEPLOYMENT_SECURITY_REVIEW.md`, and `release-notes/unreleased/1419-view-filter-barrier.md` (`kind: fix`).
 - Repeat the measurements on the real code and record them in the PR. No timings in the suites.
+
+**Measured on the finished code** (300K points, half hidden, zoom 10, medians of two runs): one tile 28–34 ms with the barrier lifted, 58–62 ms with it kept; ten tiles at once 140–163 ms and 216–262 ms. The gap grows with the number of rows.
 
 ## Smoke (against your dev stack)
 

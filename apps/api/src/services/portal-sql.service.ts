@@ -87,7 +87,10 @@ import {
 import {
   executionValueError,
   functionTypeError,
+  parsePortalSql,
   periodSetError,
+  rowSafeSelect,
+  type ViewColumnTypes,
 } from "./portal-sql-parse.util.js";
 import {
   referencedColumns,
@@ -523,6 +526,34 @@ export interface SessionViewBuild {
   /** #644: the curated views with a SQL filter, each created under its own
    *  savepoint by {@link openSqlSession}. */
   guardedViews?: ReadonlyArray<GuardedSessionView>;
+  /** #1419: the columns of each view that has a `security_barrier` for its
+   *  row filter, for {@link viewSafeWithoutBarrier}. */
+  barrierViewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+}
+
+/**
+ * #1419: the one view `cleanedSql` reads, when nothing in it can fail on a
+ * row the view hides and its `geometryColumn` is a real geometry column. Its
+ * barrier can then be lifted ({@link OpenSqlSessionOptions.liftBarrierOf}),
+ * so a map tile's own `geom && box` uses the spatial index. Null otherwise.
+ *
+ * The geometry check matters because that condition is the server's: over a
+ * text column Postgres would parse each value as a shape, and fail on one
+ * that isn't.
+ */
+export function viewSafeWithoutBarrier(
+  build: SessionViewBuild,
+  cleanedSql: string,
+  geometryColumn: string
+): string | null {
+  if (!build.barrierViewColumns?.size) return null;
+  const safe = rowSafeSelect(
+    parsePortalSql(cleanedSql).statement,
+    build.barrierViewColumns
+  );
+  return safe?.columns.get(geometryColumn)?.startsWith("geometry")
+    ? safe.view
+    : null;
 }
 
 /**
@@ -746,6 +777,9 @@ export interface OpenSqlSessionOptions {
   /** #1370: the organization whose data the session reads. Required, so the
    *  platform scope (`applyPlatformSqlScope`) is always the caller's org. */
   organizationId: string;
+  /** #1419: run without this view's `security_barrier`. Only a view that
+   *  {@link viewSafeWithoutBarrier} returned for the SQL about to run. */
+  liftBarrierOf?: string | null;
 }
 
 /**
@@ -757,7 +791,8 @@ export interface OpenSqlSessionOptions {
  * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
  * 3. The platform scope (#1370, {@link applyPlatformSqlScope}), before any
  *    view DDL, so a view's SQL binds the platform functions.
- * 4. The caller's temp-view DDL (`build.views`).
+ * 4. The caller's temp-view DDL (`build.views`), less the one barrier
+ *    `liftBarrierOf` names (#1419).
  * 5. `beforeRole`, if given.
  * 6. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
  *    to it. From here Postgres allows reading only those views.
@@ -792,6 +827,13 @@ export async function openSqlSession(
     build.guardedViews ?? [],
     opts.failOnGuardedError ?? false
   );
+  if (opts.liftBarrierOf) {
+    await tx.execute(
+      sql.raw(
+        `ALTER VIEW pg_temp.${quoteIdent(opts.liftBarrierOf)} RESET (security_barrier)`
+      )
+    );
+  }
   if (opts.beforeRole) await opts.beforeRole(tx);
   // #1370: the period functions run as the reader and read the org's
   // period view, so it gets the same SELECT as the session's own views.
@@ -1907,6 +1949,15 @@ export class PortalSqlServiceImpl {
     const guardedViews: GuardedSessionView[] = [];
     const viewMap = new Map<string, string>();
     const grantedViewIds: string[] = [];
+    const barrierViewColumns = new Map<string, ViewColumnTypes>();
+    // Every session view has these three before its data columns.
+    const columnTypes = (columns: WideTableCachedColumn[]): ViewColumnTypes =>
+      new Map([
+        ["_record_id", "text"],
+        ["_connector_entity_id", "text"],
+        ["source_id", "text"],
+        ...columns.map((c) => [c.columnName, c.pgType] as const),
+      ]);
     // (viewKey, fieldMappingId) pairs feeding `_meta_columns`.
     const metaPairs: { viewKey: string; fieldMappingId: string }[] = [];
     // #644: a source view's name must not be any curated view's key in this
@@ -1943,6 +1994,7 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
+        barrierViewColumns.set(view.key, columnTypes(columns));
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -1963,6 +2015,7 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
+        barrierViewColumns.set(view.key, columnTypes(columns));
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -2024,6 +2077,9 @@ export class PortalSqlServiceImpl {
         // `deleted IS NULL` is free, so it already runs first.
         { barrier: whereParts.length > guardPartCount }
       );
+      if (whereParts.length > guardPartCount) {
+        barrierViewColumns.set(view.key, columnTypes(columns));
+      }
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
     }
@@ -2143,7 +2199,7 @@ export class PortalSqlServiceImpl {
       viewMap.set("_meta_column_catalog", "_meta_column_catalog");
     }
 
-    return { views, viewMap, guardedViews };
+    return { views, viewMap, guardedViews, barrierViewColumns };
   }
 
   /**

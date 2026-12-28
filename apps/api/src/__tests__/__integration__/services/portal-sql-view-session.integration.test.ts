@@ -42,6 +42,7 @@ import {
   userPrincipal,
   stationScope,
 } from "../../../services/portal-sql.service.js";
+import { PortalMapTileService } from "../../../services/portal-map-tile.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
@@ -50,6 +51,7 @@ import {
   teardownOrg,
   createUser,
   createOrganization,
+  createOrganizationUser,
   attachCuratedView,
 } from "../utils/application.util.js";
 
@@ -177,6 +179,10 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       [parcelsEntityId, "cost", "number"],
       [parcelsEntityId, "payload", "json"],
       [parcelsEntityId, "location", "geometry"],
+      [parcelsEntityId, "sold", "date"],
+      [parcelsEntityId, "seen", "datetime"],
+      [parcelsEntityId, "active", "boolean"],
+      [parcelsEntityId, "links", "reference-array"],
       [secretsEntityId, "secret", "string"],
     ];
     mappingIdByKey.clear();
@@ -604,16 +610,171 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       );
     });
 
+    describe("map tiles", () => {
+      // A pin runs as its definer, who must be a member.
+      beforeEach(async () => {
+        await (db as Db)
+          .insert(schema.organizationUsers)
+          .values(
+            createOrganizationUser(orgId, userId, { role: "member" }) as never
+          );
+      });
+
+      /** Render the world tile of a map over `pipelineSql`; report the tile
+       *  and the statements its session ran. */
+      async function tile(pipelineSql: string) {
+        const pinId = generateId();
+        await (db as Db).insert(schema.portalResults).values({
+          ...base(Date.now()),
+          id: pinId,
+          organizationId: orgId,
+          stationId,
+          portalId: null,
+          messageId: null,
+          blockIndex: null,
+          name: "Map",
+          type: "geo",
+          content: {
+            spec: {
+              layers: [{ kind: "points", source: { geometryColumn: "geom" } }],
+              popup: { template: "{{c_name}}" },
+            },
+            pipeline: { sql: pipelineSql, stationId, organizationId: orgId },
+            matchedCount: 2,
+          },
+          definerPrincipalType: "user",
+          definerPrincipalId: userId,
+        } as never);
+        const { db: appDb } = await import("../../../db/client.js");
+        const statements: string[] = [];
+        const original = appDb.transaction.bind(appDb);
+        const spy = jest.spyOn(appDb, "transaction").mockImplementation(((
+          fn: (tx: unknown) => unknown,
+          cfg?: never
+        ) =>
+          original(async (tx) => {
+            const exec = tx.execute.bind(tx);
+            (tx as { execute: unknown }).execute = (q: unknown) => {
+              statements.push(JSON.stringify(q));
+              return exec(q as never);
+            };
+            return fn(tx);
+          }, cfg)) as never);
+        try {
+          const result = await PortalMapTileService.renderTile({
+            ref: { kind: "pin", portalResultId: pinId },
+            z: 0,
+            x: 0,
+            y: 0,
+            organizationId: orgId,
+            userId,
+            authorizeSource: async () => true,
+          });
+          const at = (text: string) =>
+            statements.findIndex((s) => s.includes(text));
+          return {
+            status: result.status,
+            body: (result.body as Buffer | undefined)?.toString("latin1") ?? "",
+            liftedAt: at("RESET (security_barrier)"),
+            // The last: the reader role's first-use probe also switches to it.
+            roleAt: statements
+              .map((s) => s.includes("SET LOCAL ROLE"))
+              .lastIndexOf(true),
+          };
+        } finally {
+          spy.mockRestore();
+        }
+      }
+
+      const useFilter = {
+        form: () => setFormFilter(FORM_FILTER),
+        SQL: () => setFilterSql(SQL_FILTER, ["name"]),
+      };
+
+      it.each(["form", "SQL"] as const)(
+        "a plain map over a %s-filtered view lifts the barrier before the reader role, and still hides the row",
+        async (kind) => {
+          await useFilter[kind]();
+          const { status, body, liftedAt, roleAt } = await tile(
+            `SELECT _q.*, _q."c_location" AS geom FROM (\nSELECT "c_name", "c_location" FROM parcels_view WHERE "c_cost" > 1\n) _q`
+          );
+          expect(status).toBe(200);
+          expect(body).toContain("near");
+          expect(body).toContain("far");
+          expect(body).not.toContain("loss");
+          expect(liftedAt).toBeGreaterThan(-1);
+          expect(roleAt).toBeGreaterThan(liftedAt);
+        }
+      );
+
+      it.each(["form", "SQL"] as const)(
+        "a map whose SQL can fail on a row keeps the barrier over a %s-filtered view",
+        async (kind) => {
+          await useFilter[kind]();
+          const { status, body, liftedAt } = await tile(
+            `SELECT "c_name", "c_location" AS geom FROM parcels_view WHERE 1 / "c_amount" > 0`
+          );
+          expect(status).toBe(200);
+          expect(body).toContain("near");
+          expect(body).not.toContain("loss");
+          expect(liftedAt).toBe(-1);
+        }
+      );
+
+      it("a map of a text column keeps the barrier, so a hidden value is never parsed as a shape", async () => {
+        await setFormFilter({
+          combinator: "or",
+          conditions: [50, 60, 70, 80, 90, 95].map((value) => ({
+            field: "amount",
+            operator: "gt" as const,
+            value,
+          })),
+        });
+        await db.execute(
+          sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_name" = 'SRID=4326;POINT(1 1)' WHERE "c_name" <> 'loss'`
+        );
+        const { status, liftedAt } = await tile(
+          `SELECT "c_name", "c_name" AS geom FROM parcels_view`
+        );
+        expect(status).toBe(200);
+        expect(liftedAt).toBe(-1);
+      });
+
+      it("a map over an unfiltered view has no barrier to lift", async () => {
+        const { status, body, liftedAt } = await tile(
+          `SELECT "c_name", "c_location" AS geom FROM parcels_view`
+        );
+        expect(status).toBe(200);
+        expect(body).toContain("loss");
+        expect(liftedAt).toBe(-1);
+      });
+    });
+
     // The records page's session view has no barrier, so its indexes still
     // serve search and paging. That is safe only while no condition the
     // server writes there can fail on a row.
     it("no records-page filter operator or search fails on a hidden row", async () => {
       await setFormFilter(FORM_FILTER);
-      const typeByKey = { name: "string", amount: "number", payload: "json" };
+      await db.execute(
+        sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_sold" = '2026-01-01', "c_seen" = 'infinity', "c_active" = true, "c_links" = ARRAY['a\\', NULL]`
+      );
+      const typeByKey = {
+        name: "string",
+        amount: "number",
+        payload: "json",
+        sold: "date",
+        seen: "datetime",
+        active: "boolean",
+        links: "reference-array",
+      };
       const values: Record<string, unknown[]> = {
         string: ["\\", "%", "a\\", "los"],
         number: [0, "0", 1e300],
         json: ["\\", "active"],
+        date: ["2026-01-01"],
+        datetime: ["2026-01-01T00:00:00Z"],
+        boolean: [true, false],
+        "reference-array": ["a\\", "{"],
       };
       const filterOf = (field: string, operator: string, value: unknown) =>
         Buffer.from(
@@ -638,7 +799,9 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
                 filters: filterOf(
                   field,
                   operator,
-                  operator === "between" ? [String(value), "5"] : value
+                  operator === "between"
+                    ? [String(value), String(value)]
+                    : value
                 ),
               }
             );

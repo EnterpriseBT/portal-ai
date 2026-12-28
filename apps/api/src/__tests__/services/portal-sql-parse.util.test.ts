@@ -20,6 +20,7 @@ import {
   AGGREGATE_WITHOUT_OVER,
   parseTransformProjection,
   tiebreakTransformWindows,
+  rowSafeSelect,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -766,5 +767,164 @@ describe("tiebreakTransformWindows (#1417)", () => {
         `avg(c_a) OVER (ORDER BY c_d ROWS 2 PRECEDING) AS b`
     );
     expect(out.match(/"entity_record_id"/g)).toHaveLength(2);
+  });
+});
+
+// #1419: the shape a map's SQL needs for its tile to run without the view's
+// barrier. It must be impossible for any part of it to fail on a row.
+describe("rowSafeSelect (#1419)", () => {
+  const VIEWS = new Map([
+    [
+      "parcels",
+      new Map([
+        ["c_name", "text"],
+        ["c_amount", "numeric"],
+        ["c_active", "boolean"],
+        ["c_sold", "date"],
+        ["c_seen", "timestamptz"],
+        ["c_payload", "jsonb"],
+        ["c_tags", "text[]"],
+        ["c_geom", "geometry(Geometry, 4326)"],
+      ]),
+    ],
+  ]);
+  const check = (sql: string) =>
+    rowSafeSelect(parsePortalSql(sql).statement, VIEWS);
+
+  it.each([
+    `SELECT c_geom AS geom FROM parcels`,
+    `SELECT * FROM parcels`,
+    `SELECT p.* FROM parcels p`,
+    `SELECT p."c_geom" AS geom, c_name FROM parcels AS p`,
+    `SELECT _q.*, _q."c_geom" AS geom FROM (\nSELECT c_geom, c_name FROM parcels WHERE c_amount > 5\n) _q`,
+    `SELECT c_geom FROM parcels WHERE c_name = 'a' AND (c_amount BETWEEN -1.5 AND 2 OR NOT c_active = true)`,
+    `SELECT c_geom FROM parcels WHERE c_name IN ('a', 'b') AND c_name <> 'c' AND c_name != 'd'`,
+    `SELECT c_geom FROM parcels WHERE c_geom IS NOT NULL AND c_payload IS NULL`,
+    `SELECT c_geom FROM parcels WHERE '2026-01-01' <= c_sold AND c_seen < '2026-01-01'`,
+    `SELECT c_geom FROM parcels WHERE c_amount NOT IN (1, 2) AND c_amount NOT BETWEEN 3 AND 4`,
+  ])("passes %s", (sql) => {
+    expect(check(sql)?.view).toBe("parcels");
+  });
+
+  it.each([
+    [
+      "a function in the output",
+      `SELECT ST_Centroid(c_geom) AS geom FROM parcels`,
+    ],
+    [
+      "arithmetic in the output",
+      `SELECT c_geom, 1 / c_amount AS r FROM parcels`,
+    ],
+    ["a cast in the output", `SELECT c_geom, c_name::int FROM parcels`],
+    [
+      "a function in the filter",
+      `SELECT c_geom FROM parcels WHERE upper(c_name) = 'A'`,
+    ],
+    [
+      "arithmetic in the filter",
+      `SELECT c_geom FROM parcels WHERE 1 / c_amount > 0`,
+    ],
+    [
+      "a cast in the filter",
+      `SELECT c_geom FROM parcels WHERE c_name::int > 0`,
+    ],
+    [
+      "a cast constant",
+      `SELECT c_geom FROM parcels WHERE c_sold > '2026-01-01'::date`,
+    ],
+    ["LIKE", `SELECT c_geom FROM parcels WHERE c_name LIKE 'a%'`],
+    ["ILIKE", `SELECT c_geom FROM parcels WHERE c_name ILIKE 'a%'`],
+    ["a regular expression", `SELECT c_geom FROM parcels WHERE c_name ~ 'a'`],
+    [
+      "a column against a column",
+      `SELECT c_geom FROM parcels WHERE c_geom = c_name`,
+    ],
+    [
+      "a column in an IN list",
+      `SELECT c_geom FROM parcels WHERE c_name IN ('a', c_name)`,
+    ],
+    [
+      "a column as a BETWEEN bound",
+      `SELECT c_geom FROM parcels WHERE c_amount BETWEEN 1 AND c_amount`,
+    ],
+    ["a JSON comparison", `SELECT c_geom FROM parcels WHERE c_payload = '{}'`],
+    ["an array comparison", `SELECT c_geom FROM parcels WHERE c_tags = '{a}'`],
+    ["= ANY", `SELECT c_geom FROM parcels WHERE c_name = ANY('{a}')`],
+    [
+      "a geometry comparison",
+      `SELECT c_geom FROM parcels WHERE c_geom = 'POINT(1 1)'`,
+    ],
+    [
+      "a row comparison",
+      `SELECT c_geom FROM parcels WHERE (c_name, c_amount) = ('a', 1)`,
+    ],
+    ["a whole-row reference", `SELECT parcels FROM parcels`],
+    [
+      "a whole-row function call by name",
+      `SELECT c_geom FROM parcels p WHERE p.text = 'a'`,
+    ],
+    ["a JSON path", `SELECT c_geom FROM parcels WHERE c_payload->>'a' = 'b'`],
+    [
+      "a CASE",
+      `SELECT CASE WHEN c_active THEN c_geom END AS geom FROM parcels`,
+    ],
+    [
+      "a join",
+      `SELECT a.c_geom FROM parcels a JOIN parcels b ON a.c_name = b.c_name`,
+    ],
+    ["two sources", `SELECT a.c_geom FROM parcels a, parcels b`],
+    [
+      "a sub-select in the filter",
+      `SELECT c_geom FROM parcels WHERE c_name IN (SELECT c_name FROM parcels)`,
+    ],
+    [
+      "a sub-select in the output",
+      `SELECT (SELECT c_geom FROM parcels) AS geom FROM parcels`,
+    ],
+    [
+      "an unsafe inner query",
+      `SELECT q.c_geom FROM (SELECT c_geom, 1 / c_amount AS r FROM parcels) q`,
+    ],
+    ["a CTE", `WITH q AS (SELECT * FROM parcels) SELECT * FROM q`],
+    [
+      "a set operation",
+      `SELECT c_geom FROM parcels UNION ALL SELECT c_geom FROM parcels`,
+    ],
+    ["DISTINCT", `SELECT DISTINCT c_geom FROM parcels`],
+    ["GROUP BY", `SELECT c_geom FROM parcels GROUP BY c_geom`],
+    ["HAVING", `SELECT c_geom FROM parcels GROUP BY c_geom HAVING 1 = 1`],
+    ["ORDER BY", `SELECT c_geom FROM parcels ORDER BY 1 / c_amount`],
+    ["LIMIT", `SELECT c_geom FROM parcels LIMIT 10`],
+    ["OFFSET", `SELECT c_geom FROM parcels OFFSET 1`],
+    ["a sampled source", `SELECT c_geom FROM parcels TABLESAMPLE system(1)`],
+    ["renamed source columns", `SELECT c_name FROM parcels p(c_geom, c_name)`],
+    ["VALUES", `VALUES (1)`],
+    ["a column the view doesn't have", `SELECT c_other FROM parcels`],
+    ["another source's name", `SELECT q.c_geom FROM parcels p`],
+    [
+      "an output name used twice",
+      `SELECT c_geom AS geom, c_name AS geom FROM parcels`,
+    ],
+    ["a view this session doesn't filter", `SELECT c_geom FROM other`],
+    ["a qualified view", `SELECT c_geom FROM public.parcels`],
+    [
+      "a qualified operator",
+      `SELECT c_geom FROM parcels WHERE c_name OPERATOR(pg_catalog.=) 'a'`,
+    ],
+  ])("refuses %s", (_label, sql) => {
+    expect(check(sql)).toBeNull();
+  });
+
+  it("follows a renamed column to its real type, so text can't pass as geometry", () => {
+    expect(
+      check(
+        `SELECT q.* FROM (SELECT c_name AS geom FROM parcels) q`
+      )!.columns.get("geom")
+    ).toBe("text");
+    expect(
+      check(
+        `SELECT q.* FROM (SELECT c_geom AS geom FROM parcels) q`
+      )!.columns.get("geom")
+    ).toBe("geometry(Geometry, 4326)");
   });
 });
