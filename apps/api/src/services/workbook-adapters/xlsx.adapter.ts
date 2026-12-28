@@ -7,8 +7,6 @@ import { pipeline } from "node:stream/promises";
 
 import ExcelJS from "exceljs";
 
-import type { CellValue } from "@portalai/spreadsheet-parsing";
-
 import { ProcessorError } from "../../utils/processor-error.util.js";
 import type {
   ChunkCell,
@@ -334,6 +332,3 @@ export async function xlsxToCache(
 
   return out;
 }
-
-// Re-export for consumers that only need the `CellValue` type from this module.
-export type { CellValue };

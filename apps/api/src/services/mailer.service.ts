@@ -20,7 +20,6 @@ import { SesTransport } from "./transports/ses.transport.js";
 import { SmtpTransport } from "./transports/smtp.transport.js";
 
 export type {
-  EmailKind,
   MailTransport,
   OutboundEmail,
 } from "./transports/mail-transport.js";

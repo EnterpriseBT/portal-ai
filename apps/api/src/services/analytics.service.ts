@@ -80,28 +80,6 @@ export interface StationData {
   entityGroups: EntityGroupContext[];
 }
 
-export interface DescribeColumnResult {
-  count: number;
-  mean: number;
-  median: number;
-  stddev: number;
-  /** Sample variance (n-1 divisor). */
-  variance: number;
-  /** Smallest value tied for highest frequency. */
-  mode: number;
-  min: number;
-  max: number;
-  p25: number;
-  p75: number;
-  /** Inter-quartile range: p75 - p25. */
-  iqr: number;
-  skewness: number;
-  /** Excess kurtosis (≈ 0 for normal, < 0 for uniform/platykurtic). */
-  kurtosis: number;
-  /** Optional map of arbitrary percentiles, keyed by the input number stringified. */
-  percentiles?: Record<string, number>;
-}
-
 /** Human-facing direction of a signed quantity (#155). Consumers read this
  *  off the result instead of reconstructing direction from a number's sign. */
 export type TrendDirection = "increasing" | "decreasing" | "flat";

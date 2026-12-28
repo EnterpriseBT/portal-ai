@@ -48,11 +48,6 @@ export function setDbCancelPolicy(policy: DbCancelPolicy): void {
   if (ctx) ctx.dbCancelPolicy = policy;
 }
 
-/** Why the instrumentation cancelled a query of this request, if it did. */
-export function getDbCancelReason(): DbCancelReason | undefined {
-  return requestContext.getStore()?.dbCancelReason;
-}
-
 /**
  * Memoize `factory` for the lifetime of the current request (i.e. one agent
  * turn / HTTP request), keyed by `key` (#647). The in-flight promise is cached,
