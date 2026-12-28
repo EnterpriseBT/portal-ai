@@ -28,7 +28,7 @@ type Story = StoryObj<typeof meta>;
 /** On a station's page. */
 export const OnStationPage: Story = {};
 
-/** Anywhere else: the default station, no "On this page". */
+/** Anywhere else: the last-used or first favorite station, no "On this page". */
 export const ElsewhereDefaultStation: Story = {
   args: { station: { id: "d", name: "My Station" }, pageStation: null },
 };

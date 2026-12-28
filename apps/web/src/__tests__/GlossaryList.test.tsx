@@ -205,8 +205,6 @@ describe("GlossaryList", () => {
   });
 });
 
-// ── Controlled expansion (#365) ─────────────────────────────────────
-
 describe("GlossaryList expansion", () => {
   const renderControlled = (
     props: Partial<React.ComponentProps<typeof GlossaryList>> = {}

@@ -274,7 +274,6 @@ describe("ColumnDefinitionDetailView", () => {
     expect(screen.getByText("ce-100")).toBeInTheDocument();
     expect(screen.getByText("user_id")).toBeInTheDocument();
     expect(screen.getByText("ce-200")).toBeInTheDocument();
-    // Primary key check icon should be present (at least one CheckIcon via testId)
     expect(screen.getByText("Field Mappings")).toBeInTheDocument();
   });
 
@@ -368,7 +367,6 @@ describe("ColumnDefinitionDetailView", () => {
     });
     expect(breadcrumbNav).toBeInTheDocument();
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
-    // "Column Definitions" appears as a breadcrumb link
     const breadcrumbLinks = breadcrumbNav.querySelectorAll("a");
     expect(breadcrumbLinks).toHaveLength(2);
     // "My Column" appears in both breadcrumb and heading

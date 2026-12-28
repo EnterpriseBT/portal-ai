@@ -4,8 +4,6 @@ import {
 } from "../utils/getting-started.util";
 import { ApplicationRoute } from "../utils/routes.util";
 
-// ── 3.1 — Step data ─────────────────────────────────────────────────
-
 describe("GETTING_STARTED_STEPS", () => {
   it("contains the documented steps in order", () => {
     const expectedTitles = [

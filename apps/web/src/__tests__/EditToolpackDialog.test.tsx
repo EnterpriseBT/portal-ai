@@ -231,7 +231,6 @@ describe("EditToolpackDialogUI", () => {
     );
   });
 
-  // Phase 6: rotate signing secret button
   it("invokes onRotateSecret when the Rotate signing secret button is clicked", () => {
     const onRotateSecret = jest.fn();
     render(

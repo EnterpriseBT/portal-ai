@@ -1,9 +1,8 @@
 /**
- * The `useAuth()` seam + Auth0 bridge (#607, slice 2).
+ * The `useAuth()` seam and its Auth0 and OIDC bridges (#607).
  *
- * Mocks the vendor `@auth0/auth0-react` and asserts the bridge maps it onto the
- * normalized `NormalizedAuth` the whole app consumes. The OIDC bridge lands in
- * slice 3; here only the Auth0 (SaaS) path exists.
+ * Mocks the vendor SDKs and asserts each bridge maps its own onto the
+ * normalized `NormalizedAuth` the whole app consumes.
  */
 import { jest } from "@jest/globals";
 import React from "react";

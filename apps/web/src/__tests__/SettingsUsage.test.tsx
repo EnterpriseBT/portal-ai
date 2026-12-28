@@ -155,8 +155,6 @@ const openOrganizationTab = async () => {
   await userEvent.click(screen.getByRole("tab", { name: "Organization" }));
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("SettingsView — Organization tier + usage (#172 slice 4)", () => {
   it("renders the Subscription Tier row with a presentable label", async () => {
     await openOrganizationTab();
@@ -194,7 +192,6 @@ describe("SettingsView — Organization tier + usage (#172 slice 4)", () => {
   });
 });
 
-// case 20 (#179 slice 3) — the itemized drill-down affordance
 describe("SettingsView — Itemized usage drill-down (#179)", () => {
   it("shows the affordance and opens the dialog with the current period", async () => {
     await openOrganizationTab();

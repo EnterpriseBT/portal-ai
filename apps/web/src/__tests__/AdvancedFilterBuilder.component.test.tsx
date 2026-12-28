@@ -250,7 +250,6 @@ describe("AdvancedFilterBuilderUI", () => {
         />
       );
 
-      // The delete button for the condition row
       const deleteButtons = screen
         .getAllByRole("button")
         .filter((btn) =>
@@ -318,7 +317,6 @@ describe("AdvancedFilterBuilderUI", () => {
         />
       );
 
-      // The innermost "Group" button should be disabled
       const groupButtons = screen.getAllByText("Group");
       const lastGroupButton = groupButtons[groupButtons.length - 1];
       expect(lastGroupButton.closest("button")).toBeDisabled();
@@ -359,7 +357,6 @@ describe("AdvancedFilterBuilderUI", () => {
           {...makeProps({ expression: singleConditionExpr })}
         />
       );
-      // There should be a text input with the value "Alice"
       const input = screen.getByDisplayValue("Alice");
       expect(input).toBeInTheDocument();
       expect(input).toHaveAttribute("type", "text");
@@ -433,7 +430,6 @@ describe("AdvancedFilterBuilderUI", () => {
           })}
         />
       );
-      // No text input should be rendered for the value
       expect(screen.queryByPlaceholderText("Value")).not.toBeInTheDocument();
     });
 

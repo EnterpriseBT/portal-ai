@@ -57,8 +57,6 @@ const mockBrowserZone = (timeZone: string) => {
   }) as unknown as typeof Intl.DateTimeFormat);
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("time-zone hooks (#1407)", () => {
   afterEach(() => jest.restoreAllMocks());
 

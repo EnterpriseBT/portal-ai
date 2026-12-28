@@ -151,8 +151,6 @@ const STALE = 0; // epoch 0 → always past the freshness window
 const inlineBlock = (rows: Array<Record<string, unknown>> = [{ x: 1 }]) =>
   ({ program: PROGRAM, rows }) as D3BlockContent;
 
-// ── D3WidgetUI (spec cases 21–22) ────────────────────────────────────
-
 describe("D3WidgetUI", () => {
   it("shows the loading state with the row-count label before the first batch", () => {
     render(<D3WidgetUI {...uiBase} />);
@@ -425,8 +423,6 @@ describe("D3Widget", () => {
   });
 });
 
-// ── D3WidgetUI frame + status chip (#271, pure) ──────────────────────
-
 describe("D3WidgetUI frame + status (#271)", () => {
   const done = {
     ...uiBase,
@@ -460,8 +456,6 @@ describe("D3WidgetUI frame + status (#271)", () => {
     ).not.toBeInTheDocument();
   });
 });
-
-// ── D3WidgetUI refresh affordance (#270, pure) ───────────────────────
 
 describe("D3WidgetUI refresh affordance (#270)", () => {
   const done = {
@@ -510,8 +504,6 @@ describe("D3WidgetUI refresh affordance (#270)", () => {
     ).not.toBeInTheDocument();
   });
 });
-
-// ── D3Widget container refresh (#270) ────────────────────────────────
 
 describe("D3Widget container refresh (#270)", () => {
   it("auto-refreshes on mount when the data is stale", async () => {

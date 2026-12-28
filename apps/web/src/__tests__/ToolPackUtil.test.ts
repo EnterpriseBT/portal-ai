@@ -23,12 +23,6 @@ describe("ToolPackUtil.getLabel", () => {
   });
 });
 
-// ── Built-in entitlement predicate (#284) ────────────────────────────
-//
-// Governs the BUILT-IN axis only. The custom axis is #214's
-// `customToolpacks` boolean and is deliberately not this predicate's
-// business — an `org:<uuid>` ref always reads as entitled here.
-
 describe("stationToolpackLabels (#1063)", () => {
   it("maps each custom pack's id to its name, for getLabel", () => {
     const labels = stationToolpackLabels([
@@ -63,6 +57,9 @@ describe("isPackEntitled (#1063)", () => {
   });
 });
 
+// #284: governs the BUILT-IN axis only. The custom axis is #214's
+// `customToolpacks` boolean and is deliberately not this predicate's
+// business — an `org:<uuid>` ref always reads as entitled here.
 describe("isBuiltinPackEntitled", () => {
   const entitled = new Set(["data_query", "web_search"]);
 

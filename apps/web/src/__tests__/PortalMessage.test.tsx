@@ -33,7 +33,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
           isPending: false,
         }) as Partial<UseMutationResult>,
     },
-    // QueryResultDataBlock (handle-backed tables, now pinnable — #312)
+    // The table widget (handle-backed tables, pinnable since #312)
     // hydrates through this.
     portalSql: {
       handleSnapshot: () => ({ mutateAsync: jest.fn() }),
@@ -102,8 +102,6 @@ const makeMessage = (
   created: Date.now(),
   ...overrides,
 });
-
-// ── Tests ─────────────────────────────────────────────────────────────
 
 describe("PortalMessageUI", () => {
   describe("user messages", () => {

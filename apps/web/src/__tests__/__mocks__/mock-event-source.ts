@@ -71,7 +71,6 @@ export class MockEventSource {
   }
 }
 
-/** Install the stub as the global `EventSource`. */
 export const installMockEventSource = () => {
   Object.defineProperty(globalThis, "EventSource", {
     value: MockEventSource,

@@ -99,8 +99,6 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-// ── Rendering ────────────────────────────────────────────────────────
-
 describe("EditEntityRecordDialog — rendering", () => {
   it("renders dialog title and fields when open={true}", () => {
     render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
@@ -158,8 +156,6 @@ describe("EditEntityRecordDialog — rendering", () => {
     expect(screen.getByLabelText("Age")).toHaveValue("25");
   });
 });
-
-// ── Submission ───────────────────────────────────────────────────────
 
 describe("EditEntityRecordDialog — submission", () => {
   it("calls onSubmit with updated normalizedData on Save click", async () => {
@@ -292,8 +288,6 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
     expect(defaultProps.onClose).toHaveBeenCalled();
   });
 });
-
-// ── Unreadable stored values (#1410) ─────────────────────────────────
 
 describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)", () => {
   const typedColumn = (
@@ -550,8 +544,6 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
   });
 });
 
-// ── Cancel / Close ───────────────────────────────────────────────────
-
 describe("EditEntityRecordDialog — cancel", () => {
   it("calls onClose on Cancel click", async () => {
     render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
@@ -559,8 +551,6 @@ describe("EditEntityRecordDialog — cancel", () => {
     expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
   });
 });
-
-// ── Loading state ────────────────────────────────────────────────────
 
 describe("EditEntityRecordDialog — loading", () => {
   it("shows Saving... and disables buttons when isPending", () => {
@@ -575,8 +565,6 @@ describe("EditEntityRecordDialog — loading", () => {
     expect(screen.getByText("Cancel")).toHaveAttribute("aria-disabled", "true");
   });
 });
-
-// ── Server errors ────────────────────────────────────────────────────
 
 describe("EditEntityRecordDialog — server errors", () => {
   it("renders FormAlert when serverError is provided", () => {
@@ -601,8 +589,6 @@ describe("EditEntityRecordDialog — server errors", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
-
-// ── Field validation ─────────────────────────────────────────────────
 
 describe("EditEntityRecordDialog — field validation", () => {
   it("shows required error when clearing a required field and submitting", async () => {
@@ -642,8 +628,6 @@ describe("EditEntityRecordDialog — field validation", () => {
     await waitFor(() => expect(nameField).toHaveFocus());
   });
 });
-
-// ── Date fields (#1398) ──────────────────────────────────────────────
 
 describe("EditEntityRecordDialog — date fields (#1398)", () => {
   const dateColumns = [

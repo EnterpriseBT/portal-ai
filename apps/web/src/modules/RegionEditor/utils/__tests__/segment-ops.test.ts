@@ -206,8 +206,6 @@ function colSegs(region: Region): Segment[] {
   return region.segmentsByAxis?.column ?? [];
 }
 
-// ── splitSegment ─────────────────────────────────────────────────────────
-
 describe("splitSegment", () => {
   it("splits a field segment at an offset into two field segments", () => {
     const region = tidyFieldRegion(3);
@@ -276,8 +274,6 @@ describe("splitSegment", () => {
   });
 });
 
-// ── convertSegmentKind ───────────────────────────────────────────────────
-
 describe("convertSegmentKind", () => {
   it("field → pivot inserts an axisName with source 'user'", () => {
     const region = tidyFieldRegion(3);
@@ -317,8 +313,6 @@ describe("convertSegmentKind", () => {
   });
 });
 
-// ── addHeaderAxis ────────────────────────────────────────────────────────
-
 describe("addHeaderAxis", () => {
   it("promotes a 1D region to crosstab with a default skip segment at the intersection", () => {
     const region = tidyFieldRegion(3);
@@ -344,8 +338,6 @@ describe("addHeaderAxis", () => {
     assertValid(next);
   });
 });
-
-// ── removeHeaderAxis ─────────────────────────────────────────────────────
 
 describe("removeHeaderAxis", () => {
   it("collapses a crosstab to 1D and drops that axis's segments", () => {
@@ -413,8 +405,6 @@ describe("removeHeaderAxis", () => {
     assertValid(next);
   });
 });
-
-// ── addFieldSegment / removeSegment ──────────────────────────────────────
 
 describe("addFieldSegment / removeSegment", () => {
   it("merges adjacent same-kind segments after removal", () => {
@@ -498,8 +488,6 @@ describe("addFieldSegment / removeSegment", () => {
   });
 });
 
-// ── setCellValueField ────────────────────────────────────────────────────
-
 describe("setCellValueField", () => {
   it("creates cellValueField when the first pivot segment appears", () => {
     const region = tidyFieldRegion(3);
@@ -539,8 +527,6 @@ describe("setCellValueField", () => {
     assertValid(next);
   });
 });
-
-// ── setSegmentDynamic ────────────────────────────────────────────────────
 
 describe("setSegmentDynamic", () => {
   it("attaches dynamic { terminator: untilBlank } to a tail pivot segment", () => {
@@ -666,8 +652,6 @@ describe("setSegmentDynamic", () => {
     ).toThrow();
   });
 });
-
-// ── setRecordAxisTerminator ──────────────────────────────────────────────
 
 describe("setRecordAxisTerminator", () => {
   it("attaches recordAxisTerminator on a 1D region", () => {

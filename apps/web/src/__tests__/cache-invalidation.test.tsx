@@ -30,7 +30,7 @@ const queryKeyValues = {
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
-    // #690: PortalMessage gates Pin result on the caller's class pin write.
+    // #690: PortalMessage gates Pin result on the caller's pin create (#708).
     organizations: {
       current: () => ({
         data: {
@@ -152,10 +152,6 @@ import { QueryClient } from "@tanstack/react-query";
 
 const { render, screen, fireEvent, waitFor } = await import("./test-utils");
 
-// ── Helpers ───────────────────────────────────────────────────────────
-
-// ── Tests: Connector Instance deletion ────────────────────────────────
-
 describe("Cache invalidation — Connector Instance delete", () => {
   it("invalidates connectorInstances, connectorEntities, stations, and fieldMappings on delete", async () => {
     const { DeleteConnectorInstanceDialog } =
@@ -178,19 +174,14 @@ describe("Cache invalidation — Connector Instance delete", () => {
       { queryClient }
     );
 
-    // The dialog calls onConfirm which is the parent's handleDelete.
-    // We test the parent's handleDelete logic indirectly through the mutation mock.
-    // Instead, verify the view's mutation wiring by checking the mock.
+    // The dialog only calls onConfirm. The view's delete does the refresh
+    // through its `invalidate` keys (delete-invalidation.util.test.ts).
     fireEvent.click(screen.getByRole("button", { name: /delete/i }));
     expect(onConfirm).toHaveBeenCalled();
 
-    // The actual invalidation happens in the view's onSuccess callback.
-    // We verify the mutation mock is called correctly to ensure the wiring works.
     spy.mockRestore();
   });
 });
-
-// ── Tests: PortalMessage pin/unpin ────────────────────────────────────
 
 describe("Cache invalidation — PortalMessage pin/unpin", () => {
   it("invalidates portalResults.root after successful pin", async () => {
@@ -226,7 +217,6 @@ describe("Cache invalidation — PortalMessage pin/unpin", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^pin$/i }));
 
-    // Verify mutation was called
     expect(mockPinResult).toHaveBeenCalled();
 
     // Invalidation now follows the awaited mutation, not a manual onSuccess.
@@ -236,7 +226,6 @@ describe("Cache invalidation — PortalMessage pin/unpin", () => {
       })
     );
 
-    // Verify onPinChange was also called
     expect(onPinChange).toHaveBeenCalled();
 
     spy.mockRestore();
@@ -273,7 +262,6 @@ describe("Cache invalidation — PortalMessage pin/unpin", () => {
     // Wait for async unpin to complete
     await screen.findByRole("button", { name: /unpin result/i });
 
-    // Verify portalResults.root was invalidated
     expect(spy).toHaveBeenCalledWith({
       queryKey: queryKeyValues.portalResults.root,
     });

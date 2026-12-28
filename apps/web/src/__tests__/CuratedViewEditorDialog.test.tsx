@@ -508,8 +508,6 @@ describe("CuratedViewEditorDialog SQL mode (#644)", () => {
   });
 });
 
-// ── Date filters (#1398) ────────────────────────────────────────────
-
 describe("CuratedViewEditorDialog date filters (#1398)", () => {
   const viewWithDate = (value: string) =>
     ({

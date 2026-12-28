@@ -32,10 +32,7 @@ function buildCustom(overrides: {
   };
 }
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("detectToolpackCollisions", () => {
-  // Case 120
   it("returns empty for a non-colliding selection of built-ins", () => {
     const result = detectToolpackCollisions(["data_query", "statistics"], []);
     expect(result).toEqual([]);
@@ -64,7 +61,6 @@ describe("detectToolpackCollisions", () => {
     ]);
   });
 
-  // Case 121
   it("flags two custom packs that share a tool name", () => {
     const customs = [
       buildCustom({
@@ -87,7 +83,6 @@ describe("detectToolpackCollisions", () => {
     expect(result[0].ownerLabels).toEqual(["customer_intel", "sales_intel"]);
   });
 
-  // Case 122
   it("flags a built-in vs. custom collision when the custom pack shadows a built-in tool", () => {
     const customs = [
       buildCustom({
@@ -108,7 +103,6 @@ describe("detectToolpackCollisions", () => {
     ).toBe(true);
   });
 
-  // Case 123
   it("silently skips unresolvable refs", () => {
     const result = detectToolpackCollisions(
       ["org:does-not-exist", "data_query"],

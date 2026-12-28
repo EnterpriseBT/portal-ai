@@ -47,8 +47,6 @@ beforeEach(() => {
   noop.mockClear();
 });
 
-// ── Rendering by type ────────────────────────────────────────────────
-
 describe("DynamicRecordField — rendering by type", () => {
   it("renders text input for string type", () => {
     render(
@@ -333,8 +331,6 @@ describe("DynamicRecordField — rendering by type", () => {
   });
 });
 
-// ── JSON/Array code-editor behavior ──────────────────────────────────
-
 describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("shows placeholder {} for empty json field", () => {
     render(
@@ -484,8 +480,6 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   });
 });
 
-// ── Validation and accessibility ─────────────────────────────────────
-
 describe("DynamicRecordField — validation and accessibility", () => {
   it("shows error when touched and error are set", () => {
     render(
@@ -601,8 +595,6 @@ describe("DynamicRecordField — validation and accessibility", () => {
     await expectNoAxeViolations(container);
   });
 });
-
-// ── Interaction ──────────────────────────────────────────────────────
 
 describe("DynamicRecordField — interaction", () => {
   it("calls onChange with string value for text fields", async () => {

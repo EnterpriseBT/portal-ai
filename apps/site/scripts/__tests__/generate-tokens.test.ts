@@ -25,8 +25,6 @@ function block(theme: "light" | "dark"): string {
 }
 
 describe("generateTokensCss", () => {
-  // ── case 1 — both themes present, from the real JSONs ──────────────
-
   it("emits a block for each theme, both non-empty", () => {
     for (const theme of ["light", "dark"] as const) {
       const declarations = block(theme).match(/--[\w-]+:/g) ?? [];
@@ -38,7 +36,7 @@ describe("generateTokensCss", () => {
     expect(block("light")).not.toBe(block("dark"));
   });
 
-  // ── case 2 — the token families the stylesheets rely on ────────────
+  // The token families the stylesheets rely on.
 
   it.each(["light", "dark"] as const)(
     "%s carries palette, font, spacing, radius, and breakpoint tokens",
@@ -65,8 +63,6 @@ describe("generateTokensCss", () => {
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((n) => /[A-Z]/.test(n))).toEqual([]);
   });
-
-  // ── case 3 — deterministic ─────────────────────────────────────────
 
   it("leaves out the app-only sheet canvas palette (#996)", () => {
     expect(css).not.toMatch(/--color-sheet-/);

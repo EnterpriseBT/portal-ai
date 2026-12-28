@@ -58,7 +58,6 @@ describe("ThemeSwitcherUI Component", () => {
         onThemeSelect={mockOnThemeSelect}
       />
     );
-    // The moon icon should be displayed for dark theme
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
 
@@ -112,7 +111,6 @@ describe("ThemeSwitcherUI Component", () => {
     const menu = screen.getByRole("menu");
     const menuItems = within(menu).getAllByRole("menuitemradio");
 
-    // Each menu item should have an icon
     menuItems.forEach((item) => {
       expect(item.querySelector("svg")).toBeInTheDocument();
     });

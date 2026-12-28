@@ -38,8 +38,6 @@ beforeEach(() => {
   }));
 });
 
-// ── EndpointTestDialogUI — pure UI ──────────────────────────────────
-
 describe("EndpointTestDialogUI", () => {
   it("renders the spinner when isPending", () => {
     render(
@@ -117,8 +115,6 @@ describe("EndpointTestDialogUI", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
-
-// ── EndpointTestDialog — container ──────────────────────────────────
 
 describe("EndpointTestDialog", () => {
   it("fires the testConnection mutation with endpointEntityId on open", async () => {

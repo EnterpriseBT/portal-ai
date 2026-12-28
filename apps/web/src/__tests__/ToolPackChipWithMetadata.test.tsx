@@ -57,7 +57,6 @@ describe("ToolPackChipWithMetadata", () => {
     jest.clearAllMocks();
   });
 
-  // Case 118
   it("resolves a built-in slug from the registry even before the list query lands", () => {
     // Simulate the list query still loading (no `data`).
     mockListResult.mockReturnValue({
@@ -76,7 +75,6 @@ describe("ToolPackChipWithMetadata", () => {
     expect(screen.getAllByText("Data Query").length).toBeGreaterThanOrEqual(2);
   });
 
-  // Case 119
   it("resolves an org:<uuid> ref from the mocked list payload and opens the modal on click", () => {
     mockListResult.mockReturnValue({
       data: { toolpacks: [customPack], total: 1 },

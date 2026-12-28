@@ -58,8 +58,6 @@ const jsonResponse = (body: unknown, status = 200) =>
     json: async () => body,
   }) as Response;
 
-// ── case 1 — a valid live payload parses ─────────────────────────────
-
 describe("fetchSiteConfig", () => {
   it("unwraps and validates a live payload", async () => {
     const fetchImpl = jest
@@ -96,8 +94,6 @@ describe("fetchSiteConfig", () => {
     );
   });
 
-  // ── case 2 — a non-200 fails the build ─────────────────────────────
-
   it("throws on a non-200, naming the endpoint", async () => {
     const fetchImpl = jest
       .fn<typeof fetch>()
@@ -105,8 +101,6 @@ describe("fetchSiteConfig", () => {
 
     await expect(fetchSiteConfig(URL_, fetchImpl)).rejects.toThrow(/503/);
   });
-
-  // ── case 3 — a shape mismatch fails the build ──────────────────────
 
   it("throws when the payload does not match the contract", async () => {
     const fetchImpl = jest.fn<typeof fetch>().mockResolvedValue(
@@ -131,8 +125,6 @@ describe("fetchSiteConfig", () => {
       /ECONNREFUSED/
     );
   });
-
-  // ── case 4 — unset URL falls back to the committed fixture ─────────
 
   it("uses the schema-valid fixture when no URL is configured", async () => {
     const fetchImpl = jest.fn<typeof fetch>();

@@ -117,7 +117,6 @@ describe("RegisterToolpackDialogUI", () => {
 
     fireEvent.click(summary);
 
-    // All three endpoint tabs are present.
     expect(
       screen.getByTestId("register-toolpack-endpoint-shapes-tab-schema")
     ).toBeInTheDocument();
@@ -450,7 +449,6 @@ describe("RegisterToolpackDialogUI", () => {
     expect(summary).toBeInTheDocument();
     fireEvent.click(summary);
 
-    // All three tabs are present.
     expect(
       screen.getByTestId("register-toolpack-verify-snippets-tab-typescript")
     ).toBeInTheDocument();

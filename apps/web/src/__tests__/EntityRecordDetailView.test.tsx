@@ -181,8 +181,6 @@ const stubGroup2: EntityGroup = {
   deletedBy: null,
 };
 
-// ── Tests ─────────────────────────────────────────────────────────────
-
 describe("EntityRecordDetailViewUI", () => {
   it("renders entity label in breadcrumbs", () => {
     render(

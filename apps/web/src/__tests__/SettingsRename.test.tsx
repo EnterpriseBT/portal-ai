@@ -176,8 +176,6 @@ const openOrganizationTab = async () => {
 const renameField = () =>
   screen.getByRole("textbox", { name: /organization name/i });
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("SettingsView — Rename organization (#907)", () => {
   it("shows Rename to a caller with org.write", async () => {
     await openOrganizationTab();

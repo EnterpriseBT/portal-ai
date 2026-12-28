@@ -128,8 +128,6 @@ function validatePipeline(expr: FilterExpression) {
   expect(compatErrors).toEqual([]);
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("Advanced Filters — end-to-end pipeline", () => {
   it("should pass pipeline for a simple string equality filter", () => {
     validatePipeline({

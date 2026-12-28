@@ -83,7 +83,6 @@ describe("ToolpacksUI", () => {
     jest.clearAllMocks();
   });
 
-  // Case 49
   it("renders one row per toolpack", () => {
     renderUI();
     expect(screen.getByText("Data Query")).toBeInTheDocument();
@@ -91,7 +90,6 @@ describe("ToolpacksUI", () => {
     expect(screen.getByText("Regression")).toBeInTheDocument();
   });
 
-  // Case 50
   it("filters rows via the pagination toolbar's search input", () => {
     renderUI();
     const input = screen.getByPlaceholderText("Search...");
@@ -101,7 +99,6 @@ describe("ToolpacksUI", () => {
     expect(screen.queryByText("Regression")).not.toBeInTheDocument();
   });
 
-  // Case 51
   it("renders the pagination toolbar with search and sort affordances", () => {
     renderUI();
     expect(screen.getByPlaceholderText("Search...")).toBeInTheDocument();
@@ -109,7 +106,6 @@ describe("ToolpacksUI", () => {
     expect(screen.getByLabelText("First page")).toBeInTheDocument();
   });
 
-  // Case 52
   it("invokes onSelect with the clicked toolpack when a row is clicked", () => {
     const onSelect = jest.fn();
     renderUI({ onSelect });
@@ -131,7 +127,6 @@ describe("ToolpacksUI", () => {
     expect(arg.slug).toBe("statistics");
   });
 
-  // Case 53
   it("renders the metadata modal heading when a toolpack is selected", () => {
     renderUI({ selected: PACKS[0] });
     // The modal opens with the same name shown in the header.
@@ -141,7 +136,6 @@ describe("ToolpacksUI", () => {
     expect(headings.length).toBeGreaterThanOrEqual(1);
   });
 
-  // Case 110
   it("renders Edit / Delete / Refresh actions for custom rows but not built-ins", () => {
     const customPack: Toolpack = {
       id: "otp-1",
@@ -249,7 +243,6 @@ describe("ToolpacksUI", () => {
     });
   });
 
-  // Case 111
   it("renders the Register toolpack header button when onRegister is supplied", () => {
     const onRegister = jest.fn();
     renderUI({ onRegister });

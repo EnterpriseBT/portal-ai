@@ -98,8 +98,6 @@ beforeEach(() => {
   });
 });
 
-// ── UI tests (case 19) ───────────────────────────────────────────────
-
 describe("UsageLedgerDialogUI (#179 slice 3)", () => {
   it("renders rows in the DataTable with tool, class, units, and who", () => {
     render(
@@ -191,8 +189,6 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
-
-// ── Container tests (case 20's dialog half) ──────────────────────────
 
 describe("UsageLedgerDialog container (#179 slice 3)", () => {
   it("queries the sdk with the default period filter + newest-first sort", () => {

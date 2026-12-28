@@ -13,8 +13,6 @@ function mockFetchJson(version: string) {
   return global.fetch as jest.Mock<typeof global.fetch>;
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("useAppVersion", () => {
   beforeEach(() => {
     jest.useFakeTimers();

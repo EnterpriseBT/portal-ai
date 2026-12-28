@@ -39,7 +39,6 @@ describe("ToolpackMetadataModalUI", () => {
     jest.clearAllMocks();
   });
 
-  // Case 54
   it("renders pack name, description, and tool sections", () => {
     render(
       <ToolpackMetadataModalUI
@@ -68,7 +67,6 @@ describe("ToolpackMetadataModalUI", () => {
     await expectNoAxeViolations(await screen.findByRole("dialog"));
   });
 
-  // Case 55
   it("renders the parameterSchema as JSON text", () => {
     render(
       <ToolpackMetadataModalUI
@@ -84,7 +82,6 @@ describe("ToolpackMetadataModalUI", () => {
     expect(schemaBlock.textContent).toContain('"sql"');
   });
 
-  // Case 56
   it("renders examples when present", () => {
     render(
       <ToolpackMetadataModalUI
@@ -98,7 +95,6 @@ describe("ToolpackMetadataModalUI", () => {
     expect(screen.getByText("Aggregate orders")).toBeInTheDocument();
   });
 
-  // Case 57
   it("renders a placeholder when a tool has no examples", () => {
     const noExamples = {
       ...fixturePack,

@@ -10,8 +10,6 @@ const USD: NumberDisplay = {
 };
 
 describe("Formatter", () => {
-  // ── format (dispatch) ───────────────────────────────────────────
-
   describe("format", () => {
     it("returns dash for null", () => {
       expect(Formatter.format(null, "string")).toBe("—");
@@ -39,16 +37,12 @@ describe("Formatter", () => {
     });
   });
 
-  // ── string ──────────────────────────────────────────────────────
-
   describe("string", () => {
     it("converts value to string", () => {
       expect(Formatter.string("hello")).toBe("hello");
       expect(Formatter.string(42)).toBe("42");
     });
   });
-
-  // ── number ──────────────────────────────────────────────────────
 
   describe("number", () => {
     it("shows a number by formatNumber, exactly as stored without a display", () => {
@@ -73,8 +67,6 @@ describe("Formatter", () => {
       expect(Formatter.number("abc")).toBe("abc");
     });
   });
-
-  // ── boolean ─────────────────────────────────────────────────────
 
   describe("boolean", () => {
     it("returns Yes for truthy by default", () => {
@@ -152,15 +144,11 @@ describe("Formatter", () => {
     });
   });
 
-  // ── enum ────────────────────────────────────────────────────────
-
   describe("enum", () => {
     it("converts to string", () => {
       expect(Formatter.enum("active")).toBe("active");
     });
   });
-
-  // ── json ────────────────────────────────────────────────────────
 
   describe("json", () => {
     it("returns string values as-is", () => {
@@ -176,8 +164,6 @@ describe("Formatter", () => {
     });
   });
 
-  // ── array ───────────────────────────────────────────────────────
-
   describe("array", () => {
     it("joins array elements with comma", () => {
       expect(Formatter.array(["a", "b", "c"])).toBe("a, b, c");
@@ -188,15 +174,11 @@ describe("Formatter", () => {
     });
   });
 
-  // ── reference ───────────────────────────────────────────────────
-
   describe("reference", () => {
     it("converts to string", () => {
       expect(Formatter.reference("ref-123")).toBe("ref-123");
     });
   });
-
-  // ── canonicalFormat support ────────────────────────────────────
 
   describe("format with canonicalFormat", () => {
     // #1407: a column's canonicalFormat governs parsing, not display.

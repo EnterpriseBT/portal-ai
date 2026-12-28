@@ -581,8 +581,6 @@ describe("EditColumnDefinitionDialog — another editor's changes while open (#1
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  // ── #1349: number settings ─────────────────────────────────────────
-
   describe("number columns (#1349)", () => {
     const amount = makeColumnDefinition({
       key: "amount",

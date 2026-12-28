@@ -187,8 +187,6 @@ beforeEach(() => {
     .mockResolvedValue({ tier: "standard", subscription: "live" });
 });
 
-// ── case 33 ──────────────────────────────────────────────────────────
-
 describe("checkout return handling", () => {
   it("?billing=success → syncs once, toasts on a live plan, invalidates organizations.root, strips the param", async () => {
     window.history.replaceState(

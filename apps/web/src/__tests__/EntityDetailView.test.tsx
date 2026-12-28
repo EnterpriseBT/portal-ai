@@ -130,8 +130,6 @@ const stubEntity = {
   capabilities: { read: true, write: true, delete: true },
 };
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("EntityDetailViewUI", () => {
   beforeEach(() => {
     mockRecordsList.mockReturnValue(emptyRecordsList);
@@ -329,14 +327,11 @@ describe("EntityDetailViewUI", () => {
         bidirectionalFieldMappings={[{ id: "fm-1", sourceField: "tags" }]}
       />
     );
-    // Warning is shown
     expect(screen.getByRole("alert")).toBeInTheDocument();
     // Records are still displayed
     expect(screen.getByText("Jane")).toBeInTheDocument();
   });
 });
-
-// ── Create Record Dialog ───────────────────────────────────────────
 
 describe("EntityDetailViewUI — New Record button", () => {
   beforeEach(() => {
@@ -481,8 +476,6 @@ describe("BidirectionalConsistencyBannerUI (in EntityDetailView context)", () =>
     expect(screen.getByText(/2 of 10/)).toBeInTheDocument();
   });
 });
-
-// ── Delete records action (#453) ─────────────────────────────────────
 
 describe("EntityDetailViewUI — Delete records (#453)", () => {
   beforeEach(() => {

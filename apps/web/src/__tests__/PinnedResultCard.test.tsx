@@ -64,8 +64,6 @@ const geoResult = makePinnedResult({
 
 const result1 = makePinnedResult();
 
-// ── PinnedResultCardUI ──────────────────────────────────────────────
-
 describe("PinnedResultCardUI", () => {
   const defaultCardProps = {
     result: result1,
