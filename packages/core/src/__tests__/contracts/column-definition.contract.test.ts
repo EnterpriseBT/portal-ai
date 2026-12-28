@@ -38,8 +38,6 @@ const validColumnDefinition = {
   deletedBy: null,
 };
 
-// ── List request query ───────────────────────────────────────────────
-
 describe("ColumnDefinitionListRequestQuerySchema", () => {
   it("should accept an empty query (pagination defaults only)", () => {
     const result = ColumnDefinitionListRequestQuerySchema.safeParse({});
@@ -111,8 +109,6 @@ describe("ColumnDefinitionListRequestQuerySchema", () => {
   });
 });
 
-// ── List response ────────────────────────────────────────────────────
-
 describe("ColumnDefinitionListResponsePayloadSchema", () => {
   it("should accept a valid response payload", () => {
     const result = ColumnDefinitionListResponsePayloadSchema.safeParse({
@@ -142,8 +138,6 @@ describe("ColumnDefinitionListResponsePayloadSchema", () => {
   });
 });
 
-// ── Get response ─────────────────────────────────────────────────────
-
 describe("ColumnDefinitionGetResponsePayloadSchema", () => {
   it("should accept a valid get response", () => {
     const result = ColumnDefinitionGetResponsePayloadSchema.safeParse({
@@ -157,8 +151,6 @@ describe("ColumnDefinitionGetResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create request body ──────────────────────────────────────────────
 
 describe("ColumnDefinitionCreateRequestBodySchema", () => {
   it("should accept a valid create body with required fields only", () => {
@@ -231,8 +223,6 @@ describe("ColumnDefinitionCreateRequestBodySchema", () => {
   });
 });
 
-// ── Create response ──────────────────────────────────────────────────
-
 describe("ColumnDefinitionCreateResponsePayloadSchema", () => {
   it("should accept a valid create response", () => {
     const result = ColumnDefinitionCreateResponsePayloadSchema.safeParse({
@@ -241,8 +231,6 @@ describe("ColumnDefinitionCreateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Update request body ──────────────────────────────────────────────
 
 describe("ColumnDefinitionUpdateRequestBodySchema", () => {
   it("should accept a partial update with label only", () => {
@@ -283,8 +271,6 @@ describe("ColumnDefinitionUpdateRequestBodySchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Update response ──────────────────────────────────────────────────
 
 describe("ColumnDefinitionUpdateResponsePayloadSchema", () => {
   it("should accept a valid update response", () => {

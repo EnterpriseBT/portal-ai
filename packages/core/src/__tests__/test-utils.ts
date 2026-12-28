@@ -31,7 +31,6 @@ export class StubIDFactory extends IDFactory {
 
 // ── Builder helpers ─────────────────────────────────────────────────
 
-/** A shared UTC DateFactory instance. */
 export const dateFactory = new DateFactory("UTC");
 
 /**

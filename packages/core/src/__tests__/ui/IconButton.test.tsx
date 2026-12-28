@@ -20,7 +20,6 @@ describe("IconButton Component", () => {
         <IconButton icon={IconName.Home} aria-label="home button" />
       );
 
-      // Check that the icon component is rendered inside the button
       const button = screen.getByRole("button");
       const icon = button.querySelector("svg");
       expect(icon).toBeInTheDocument();

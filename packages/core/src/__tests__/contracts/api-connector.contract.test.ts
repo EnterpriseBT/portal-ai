@@ -8,8 +8,6 @@ import {
   DiscoverColumnsResultSchema,
 } from "../../contracts/api-connector.contract.js";
 
-// ── Suggest-transform request body ───────────────────────────────────
-
 describe("SuggestTransformRequestBodySchema", () => {
   it("accepts a body with only sampleResponse", () => {
     const result = SuggestTransformRequestBodySchema.safeParse({
@@ -93,8 +91,6 @@ describe("SuggestTransformRequestBodySchema", () => {
   });
 });
 
-// ── Suggest-transform response ───────────────────────────────────────
-
 describe("SuggestTransformResponseSchema", () => {
   // #1179: every suggestion names the model that wrote it.
   const model = {
@@ -158,8 +154,6 @@ describe("SuggestTransformResponseSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create-endpoint column draft (#838) ──────────────────────────────
 
 describe("CreateApiEndpointColumnDraftSchema", () => {
   const column = {

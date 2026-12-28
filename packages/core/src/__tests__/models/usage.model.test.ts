@@ -2,8 +2,6 @@ import { describe, it, expect } from "@jest/globals";
 import { UsageSchema, UsageModelFactory } from "../../models/usage.model.js";
 import { OrganizationUsageGetResponseSchema } from "../../contracts/tier.contract.js";
 
-// ── UsageSchema (case 6) ─────────────────────────────────────────────
-
 describe("UsageSchema", () => {
   const base = {
     id: "u1",
@@ -45,8 +43,6 @@ describe("UsageSchema", () => {
     expect(parsed.id).toBeTruthy();
   });
 });
-
-// ── OrganizationUsageGetResponseSchema (case 7) ──────────────────────
 
 describe("OrganizationUsageGetResponseSchema", () => {
   it("accepts a full payload including available: null (unlimited)", () => {

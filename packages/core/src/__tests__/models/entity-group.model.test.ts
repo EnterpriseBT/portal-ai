@@ -21,8 +21,6 @@ const validGroupFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("EntityGroupSchema", () => {
   it("should accept valid data with all fields", () => {
     const data = {

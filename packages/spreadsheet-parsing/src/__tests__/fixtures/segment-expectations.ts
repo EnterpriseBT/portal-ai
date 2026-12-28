@@ -1,5 +1,5 @@
 /**
- * Matrix-id fixture for the PR-2 `detect-segments` heuristic stage.
+ * Matrix-id fixture for the `detect-segments` heuristic stage.
  *
  * Each matrix id describes a canonical region shape; `matrixInput(id)` builds
  * an InterpretInput wrapped around a minimal workbook + region hint with no
@@ -46,7 +46,7 @@ export interface Expectation {
   segmentsByAxis?: Region["segmentsByAxis"];
   /** Expected cellValueField. `undefined` when no pivot segments were produced. */
   cellValueField?: CellValueField;
-  /** Expected record count if the plan were replayed (used by Phase D). */
+  /** Expected record count when the plan is replayed (orchestration.test.ts). */
   recordCount: number;
 }
 

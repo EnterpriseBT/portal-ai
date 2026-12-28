@@ -4,8 +4,6 @@ import {
   AuditLogListResponseSchema,
 } from "../../contracts/audit-log.contract.js";
 
-// ── Tests (spec: contract plan) ──────────────────────────────────────
-
 describe("AuditLogListRequestQuerySchema", () => {
   it("coerces pagination strings and accepts optional action/outcome filters", () => {
     const parsed = AuditLogListRequestQuerySchema.parse({

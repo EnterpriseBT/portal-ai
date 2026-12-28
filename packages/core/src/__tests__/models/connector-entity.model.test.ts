@@ -21,11 +21,7 @@ const validEntityFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("ConnectorEntityModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -33,8 +29,6 @@ describe("ConnectorEntityModelFactory", () => {
       expect(factory).toBeInstanceOf(ConnectorEntityModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: ConnectorEntityModelFactory;

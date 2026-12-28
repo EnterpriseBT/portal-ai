@@ -7,7 +7,7 @@ import {
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 //
-// One per archetype in the taxonomy census (docs/TOOLPACK_TAXONOMY.spec.md).
+// One per tool archetype.
 
 const pureMath: ToolCapability = {
   pure: true,
@@ -92,8 +92,6 @@ const writer: ToolCapability = {
   alwaysAvailable: false,
 };
 
-// ── Valid shapes ─────────────────────────────────────────────────────
-
 describe("ToolCapabilitySchema — valid archetypes", () => {
   it.each([
     ["pure-math", pureMath],
@@ -106,8 +104,6 @@ describe("ToolCapabilitySchema — valid archetypes", () => {
     expect(ToolCapabilitySchema.safeParse(cap).success).toBe(true);
   });
 });
-
-// ── Consumption refinement ───────────────────────────────────────────
 
 describe("ToolCapabilitySchema — consumption contract", () => {
   it("rejects bounded without maxRows + onOverflow", () => {
@@ -127,8 +123,6 @@ describe("ToolCapabilitySchema — consumption contract", () => {
     expect(ToolCapabilitySchema.safeParse(bad).success).toBe(false);
   });
 });
-
-// ── Purity refinement ────────────────────────────────────────────────
 
 describe("ToolCapabilitySchema — purity", () => {
   it("rejects a pure tool that reads", () => {
@@ -163,8 +157,6 @@ describe("ToolCapabilitySchema — purity", () => {
     ).toBe(false);
   });
 });
-
-// ── Write refinement ─────────────────────────────────────────────────
 
 describe("ToolCapabilitySchema — writes", () => {
   it("rejects a writing tool with no locks", () => {
@@ -289,10 +281,6 @@ describe("ToolCapabilitySchema — production contract", () => {
     expect(ToolCapabilitySchema.safeParse(ok).success).toBe(true);
   });
 });
-
-// ── Derived role ─────────────────────────────────────────────────────
-
-// ── Custom-pack subset (#121 child I) ────────────────────────────────
 
 describe("resultKind 'help' (#1049)", () => {
   it("accepts value production", () => {

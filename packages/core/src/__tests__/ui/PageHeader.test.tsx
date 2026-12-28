@@ -143,7 +143,6 @@ describe("PageHeader Component", () => {
       await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
 
       expect(handleEdit).toHaveBeenCalledTimes(1);
-      // Menu should close after click
       expect(
         screen.queryByRole("menuitem", { name: "Edit" })
       ).not.toBeInTheDocument();

@@ -26,8 +26,6 @@ const validStation = {
   deletedBy: null,
 };
 
-// ── List request query ───────────────────────────────────────────────
-
 describe("StationListRequestQuerySchema", () => {
   it("should accept valid pagination + search params", () => {
     const result = StationListRequestQuerySchema.safeParse({
@@ -57,8 +55,6 @@ describe("StationListRequestQuerySchema", () => {
     expect(result.limit).toBe(100);
   });
 });
-
-// ── List response ────────────────────────────────────────────────────
 
 const CAPS = { read: true, write: true, delete: false, share: false };
 
@@ -91,8 +87,6 @@ describe("StationListResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create request body ──────────────────────────────────────────────
 
 describe("CreateStationBodySchema", () => {
   it("should accept valid input", () => {
@@ -150,8 +144,6 @@ describe("CreateStationBodySchema", () => {
   });
 });
 
-// ── Create response ──────────────────────────────────────────────────
-
 describe("StationCreateResponsePayloadSchema", () => {
   it("should accept a valid create response", () => {
     const result = StationCreateResponsePayloadSchema.safeParse({
@@ -160,8 +152,6 @@ describe("StationCreateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Update request body ──────────────────────────────────────────────
 
 describe("UpdateStationBodySchema", () => {
   it("should accept partial update with name only", () => {
@@ -302,8 +292,6 @@ describe("UpdateStationBodySchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Update response ──────────────────────────────────────────────────
 
 describe("StationUpdateResponsePayloadSchema", () => {
   it("should accept a valid update response", () => {

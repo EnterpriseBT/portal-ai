@@ -43,16 +43,12 @@ function validBase() {
   };
 }
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("OrganizationToolpackSchema", () => {
-  // Case 58
   it("accepts a valid record", () => {
     const result = OrganizationToolpackSchema.safeParse(validBase());
     expect(result.success).toBe(true);
   });
 
-  // Case 59
   it("rejects names that fail the slug regex", () => {
     for (const bad of ["Camel_Case", "1leading", "with-hyphen", "UPPER", ""]) {
       const result = OrganizationToolpackSchema.safeParse({
@@ -63,7 +59,6 @@ describe("OrganizationToolpackSchema", () => {
     }
   });
 
-  // Case 60
   it("rejects an empty tools array", () => {
     const result = OrganizationToolpackSchema.safeParse({
       ...validBase(),
@@ -72,7 +67,6 @@ describe("OrganizationToolpackSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // Case 61
   it("rejects more than 32 tools", () => {
     const tool = validBase().tools[0];
     const tools = Array.from({ length: 33 }, (_, i) => ({
@@ -86,7 +80,6 @@ describe("OrganizationToolpackSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // Case 62
   it("accepts metadata = null", () => {
     const result = OrganizationToolpackSchema.safeParse({
       ...validBase(),
@@ -95,7 +88,6 @@ describe("OrganizationToolpackSchema", () => {
     expect(result.success).toBe(true);
   });
 
-  // Case 63
   it("rejects schemaFetchedAt as a non-number", () => {
     const result = OrganizationToolpackSchema.safeParse({
       ...validBase(),
@@ -104,7 +96,6 @@ describe("OrganizationToolpackSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // Case 64
   it("rejects malformed endpoint URLs", () => {
     const result = OrganizationToolpackSchema.safeParse({
       ...validBase(),
@@ -116,7 +107,6 @@ describe("OrganizationToolpackSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // Case 65
   it("rejects tool names that fail the regex", () => {
     const result = OrganizationToolpackSchema.safeParse({
       ...validBase(),
@@ -131,7 +121,6 @@ describe("OrganizationToolpackSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // Case 66
   it("rejects parameterSchema that is not a plain object", () => {
     for (const bad of [null, "string", 42]) {
       const result = OrganizationToolpackSchema.safeParse({
@@ -148,7 +137,6 @@ describe("OrganizationToolpackSchema", () => {
     }
   });
 
-  // Case 67
   it("factory produces a model instance with a generated id and stamped createdBy", () => {
     const factory = new OrganizationToolpackModelFactory();
     const model = factory.create("user-2");

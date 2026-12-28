@@ -6,14 +6,12 @@ import Typography from "@mui/material/Typography";
 import Stack from "@mui/material/Stack";
 import Paper from "@mui/material/Paper";
 
-// Component to display theme information
 const ThemeShowcase = () => {
   const { themeName, theme } = useTheme();
 
   return (
     <Box sx={{ width: "100%", maxWidth: 800 }}>
       <Stack spacing={3}>
-        {/* Theme Info */}
         <Paper elevation={2} sx={{ p: 3 }}>
           <Typography variant="h5" gutterBottom>
             Current Theme
@@ -26,7 +24,6 @@ const ThemeShowcase = () => {
           </Typography>
         </Paper>
 
-        {/* Color Palette */}
         <Paper elevation={2} sx={{ p: 3 }}>
           <Typography variant="h6" gutterBottom>
             Color Palette
@@ -125,7 +122,6 @@ const ThemeShowcase = () => {
           </Stack>
         </Paper>
 
-        {/* Typography Examples */}
         <Paper elevation={2} sx={{ p: 3 }}>
           <Typography variant="h6" gutterBottom>
             Typography
@@ -152,7 +148,6 @@ const ThemeShowcase = () => {
           </Stack>
         </Paper>
 
-        {/* Button Examples */}
         <Paper elevation={2} sx={{ p: 3 }}>
           <Typography variant="h6" gutterBottom>
             Button Variants
@@ -221,7 +216,6 @@ const ThemeShowcase = () => {
           </Stack>
         </Paper>
 
-        {/* Background Colors */}
         <Paper elevation={2} sx={{ p: 3 }}>
           <Typography variant="h6" gutterBottom>
             Background & Text Colors

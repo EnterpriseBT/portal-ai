@@ -20,7 +20,6 @@ import {
 } from "../../ui/ThemeProvider";
 import { expectNoAxeViolations } from "../axe.util";
 
-// Test component that uses the theme context
 const ThemeConsumer: React.FC<{
   onThemeChange?: (themeName: ThemeName) => void;
 }> = ({ onThemeChange }) => {
@@ -44,7 +43,6 @@ const ThemeConsumer: React.FC<{
   );
 };
 
-// Simple test component to verify children rendering
 const TestChild: React.FC = () => (
   <div data-testid="test-child">Test Child</div>
 );
@@ -129,16 +127,13 @@ describe("ThemeProvider Component", () => {
         </ThemeProvider>
       );
 
-      // Verify initial theme
       expect(screen.getByTestId("current-theme")).toHaveTextContent("brand");
 
-      // Switch to dark theme
       const darkButton = screen.getByRole("button", {
         name: /set brand dark theme/i,
       });
       fireEvent.click(darkButton);
 
-      // Verify theme changed
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent(
           "brand.dark"
@@ -153,18 +148,15 @@ describe("ThemeProvider Component", () => {
         </ThemeProvider>
       );
 
-      // Verify initial theme
       expect(screen.getByTestId("current-theme")).toHaveTextContent(
         "brand.dark"
       );
 
-      // Switch to light theme
       const lightButton = screen.getByRole("button", {
         name: /set brand theme/i,
       });
       fireEvent.click(lightButton);
 
-      // Verify theme changed
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent("brand");
       });
@@ -184,13 +176,11 @@ describe("ThemeProvider Component", () => {
         expect(onThemeChange).toHaveBeenCalledWith("brand");
       });
 
-      // Switch theme
       const darkButton = screen.getByRole("button", {
         name: /set brand dark theme/i,
       });
       fireEvent.click(darkButton);
 
-      // Should be called with new theme
       await waitFor(() => {
         expect(onThemeChange).toHaveBeenCalledWith("brand.dark");
       });
@@ -210,7 +200,6 @@ describe("ThemeProvider Component", () => {
         name: /set brand dark theme/i,
       });
 
-      // Switch to dark
       fireEvent.click(darkButton);
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent(
@@ -218,13 +207,11 @@ describe("ThemeProvider Component", () => {
         );
       });
 
-      // Switch back to light
       fireEvent.click(lightButton);
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent("brand");
       });
 
-      // Switch to dark again
       fireEvent.click(darkButton);
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent(
@@ -257,7 +244,6 @@ describe("ThemeProvider Component", () => {
       });
       fireEvent.click(darkButton);
 
-      // Verify setThemeName works
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent(
           "brand.dark"
@@ -301,16 +287,13 @@ describe("ThemeProvider Component", () => {
         </ThemeProvider>
       );
 
-      // Initial theme mode should be light
       expect(screen.getByTestId("theme-mode")).toHaveTextContent("light");
 
-      // Switch to dark theme
       const darkButton = screen.getByRole("button", {
         name: /set brand dark theme/i,
       });
       fireEvent.click(darkButton);
 
-      // Theme mode should update to dark
       await waitFor(() => {
         expect(screen.getByTestId("theme-mode")).toHaveTextContent("dark");
       });
@@ -454,13 +437,11 @@ describe("ThemeProvider Component", () => {
         name: /set brand dark theme/i,
       });
 
-      // Rapidly switch themes
       fireEvent.click(darkButton);
       fireEvent.click(lightButton);
       fireEvent.click(darkButton);
       fireEvent.click(lightButton);
 
-      // Should end up on light theme
       await waitFor(() => {
         expect(screen.getByTestId("current-theme")).toHaveTextContent("brand");
       });
@@ -473,7 +454,6 @@ describe("ThemeProvider Component", () => {
         </ThemeProvider>
       );
 
-      // Switch theme
       const darkButton = screen.getByRole("button", {
         name: /set brand dark theme/i,
       });
@@ -485,7 +465,6 @@ describe("ThemeProvider Component", () => {
         );
       });
 
-      // Force re-render
       rerender(
         <ThemeProvider>
           <ThemeConsumer />

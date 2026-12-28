@@ -6,8 +6,6 @@ import {
   contentEntrySlug,
 } from "../../content/help-categories.util.js";
 
-// ── 2.1 — Type and category enum ────────────────────────────────────
-
 describe("FAQCategory enum", () => {
   it("exposes the 5 documented categories", () => {
     expect(Object.keys(FAQCategory).sort()).toEqual(
@@ -41,8 +39,6 @@ describe("FAQ_CATEGORY_LABELS", () => {
     );
   });
 });
-
-// ── 2.2 — Dataset ───────────────────────────────────────────────────
 
 describe("FAQ_ENTRIES", () => {
   const expectedQuestions = [
@@ -130,8 +126,6 @@ describe("FAQ_ENTRIES", () => {
   });
 });
 
-// ── 2.3 — filterFAQ ─────────────────────────────────────────────────
-
 describe("filterFAQ", () => {
   it("returns all entries when query is empty and no category set", () => {
     expect(filterFAQ(FAQ_ENTRIES)).toHaveLength(FAQ_ENTRIES.length);
@@ -178,7 +172,6 @@ describe("filterFAQ", () => {
       const haystack = `${entry.question} ${entry.answer}`.toLowerCase();
       expect(haystack).toContain("portal");
     }
-    // No Jobs-category entries should leak in.
     expect(result.find((e) => e.category === FAQCategory.Jobs)).toBeUndefined();
   });
 
@@ -316,8 +309,6 @@ describe("portal best-practices FAQ", () => {
   });
 });
 
-// ── Source ordering (#366) ──────────────────────────────────────────
-
 describe("FAQ_ENTRIES source ordering", () => {
   it("groups each category into one contiguous block", () => {
     // Array order isn't semantic — both consumers bucket by `category` — but
@@ -355,8 +346,6 @@ describe("FAQ_ENTRIES source ordering", () => {
     }
   });
 });
-
-// ── Curated views (#674) ────────────────────────────────────────────
 
 // #848: stations are scoped to one kind of work.
 describe("FAQ describes station scoping (#848)", () => {

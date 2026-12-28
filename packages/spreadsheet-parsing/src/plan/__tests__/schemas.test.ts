@@ -236,8 +236,7 @@ describe("SegmentSchema", () => {
         positionCount: 1,
         dynamic: { terminator: { kind: "untilBlank" } },
       } as unknown).success
-    ).toBe(true); // discriminated union silently ignores extras on 'field'? we actually don't have dynamic on field.
-    // The point: the schema does NOT add dynamic to field.
+    ).toBe(true); // `field` has no `dynamic`: the extra key is dropped, not refused.
   });
 });
 
@@ -391,7 +390,6 @@ function buildTidyRegion(): TidyRegion {
 describe("RegionSchema — headerAxes cardinality (refinement 1)", () => {
   it("rejects duplicate headerAxes entries", () => {
     const r = buildTidyRegion();
-    // Fabricate duplicate
     (r as Record<string, unknown>).headerAxes = ["row", "row"];
     expect(RegionSchema.safeParse(r).success).toBe(false);
   });
@@ -742,10 +740,8 @@ describe("RegionSchema — recordAxisTerminator / crosstab exclusion (refinement
 });
 
 describe("RegionSchema — removed fields rejected (refinement 9)", () => {
-  // For each old field, adding it to a strict(ish) region should NOT change
-  // parseability (region schema is an object, not a strict passthrough), but
-  // removed type-level fields must not exist on the exported Region type.
-  // We validate here that the fixture plans do not contain any removed field.
+  // The region schema drops an unknown key rather than refusing it, so this
+  // checks that the fixture plans don't contain any removed field.
   it.each([
     "orientation",
     "headerAxis",

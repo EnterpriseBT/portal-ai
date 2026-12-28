@@ -173,8 +173,6 @@ describe("TIER_CATALOG (#218)", () => {
   });
 });
 
-// ── #311 — the public marketing-site fields ───────────────────────────
-
 describe("TIER_CATALOG advanced view filters (#644)", () => {
   it("pro and enterprise include SQL view filters; standard and plus don't", () => {
     expect(

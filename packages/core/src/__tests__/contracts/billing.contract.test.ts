@@ -63,8 +63,6 @@ const subscribeTier = {
   ],
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("BillingTierSchema (#241)", () => {
   it("parses a full enriched tier: embedded policy, blurb, cta, live price", () => {
     expect(BillingTierSchema.safeParse(subscribeTier).success).toBe(true);

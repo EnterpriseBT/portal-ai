@@ -16,7 +16,6 @@ import type { Job } from "../../models/job.model.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-/** Builds a complete, valid Job object from a partial. */
 function buildValidJob(overrides: Partial<Job> = {}): Partial<Job> {
   return {
     id: "job-1",
@@ -44,8 +43,6 @@ function buildValidJob(overrides: Partial<Job> = {}): Partial<Job> {
     ...overrides,
   };
 }
-
-// ── JobSchema ────────────────────────────────────────────────────────
 
 describe("JobSchema", () => {
   it("should parse a valid job object", () => {
@@ -118,8 +115,6 @@ describe("JobSchema", () => {
   });
 });
 
-// ── JobStatusEnum ────────────────────────────────────────────────────
-
 describe("JobStatusEnum", () => {
   it.each([
     "pending",
@@ -142,8 +137,6 @@ describe("JobStatusEnum", () => {
   });
 });
 
-// ── JobTypeEnum ──────────────────────────────────────────────────────
-
 describe("JobTypeEnum", () => {
   it("should accept 'system_check'", () => {
     expect(JobTypeEnum.safeParse("system_check").success).toBe(true);
@@ -153,8 +146,6 @@ describe("JobTypeEnum", () => {
     expect(JobTypeEnum.safeParse("data_import").success).toBe(false);
   });
 });
-
-// ── JobModelFactory ──────────────────────────────────────────────────
 
 describe("JobModelFactory", () => {
   describe("constructor", () => {
@@ -381,7 +372,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(JobTypeEnum.safeParse("bulk_transform").success).toBe(true);
   });
 
-  // ── Case 0.1 — all five `valueFrom` kinds accepted ─────────────────
   it("BulkTransformWriteSchema accepts all five valueFrom kinds", () => {
     const kinds: Array<{ kind: string; extra: Record<string, unknown> }> = [
       { kind: "tool_result", extra: {} },
@@ -400,7 +390,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     }
   });
 
-  // ── Case 0.2 — required fields ─────────────────────────────────────
   it("BulkTransformWriteSchema rejects a write missing targetConnectorEntityId", () => {
     const result = BulkTransformWriteSchema.safeParse({
       column: "c_x",
@@ -417,7 +406,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(result.success).toBe(false);
   });
 
-  // ── Case 0.3 — metadata requires targetConnectorEntityIds ──────────
   it("BulkTransformMetadataSchema requires non-empty targetConnectorEntityIds", () => {
     const empty = BulkTransformMetadataSchema.safeParse({
       sourceConnectorEntityId: SOURCE,
@@ -443,7 +431,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(missing.success).toBe(false);
   });
 
-  // ── Case 0.4 — expression rejects missing/empty writes ─────────────
   it("BulkTransformExpressionSchema (tool variant) rejects when writes is missing", () => {
     const result = BulkTransformExpressionSchema.safeParse({
       kind: "tool",
@@ -461,7 +448,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(result.success).toBe(false);
   });
 
-  // ── Case 0.5 — result schema round-trips per-target failure info ──
   it("BulkTransformResultSchema round-trips partialFailures with optional target + column and droppedByTarget[]", () => {
     const parsed = BulkTransformResultSchema.parse({
       recordsProcessed: 47000,
@@ -506,7 +492,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(parsed.partialFailuresOmitted).toBe(42);
   });
 
-  // ── Migrated existing happy-path coverage ──────────────────────────
   it("BulkTransformMetadataSchema accepts an sql-kind expression with writes[]", () => {
     const parsed = BulkTransformMetadataSchema.parse({
       sourceConnectorEntityId: SOURCE,
@@ -649,8 +634,6 @@ describe("BulkTransform schemas (#85, #99)", () => {
     );
   });
 });
-
-// ── dissolve_precompute (#472) ───────────────────────────────────────
 
 describe("DissolvePrecompute schemas (#472)", () => {
   it("JobTypeEnum includes dissolve_precompute", () => {

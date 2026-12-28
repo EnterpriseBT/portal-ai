@@ -213,14 +213,12 @@ describe("AsyncSearchableSelect", () => {
     });
     await waitFor(() => expect(screen.getByText("Banana")).toBeInTheDocument());
 
-    // Clear input and type new query
     await user.clear(input);
     await user.type(input, "c");
     act(() => {
       jest.advanceTimersByTime(300);
     });
 
-    // Previous result should be replaced
     await waitFor(() => {
       expect(screen.queryByText("Banana")).not.toBeInTheDocument();
       expect(screen.getByText("Cherry")).toBeInTheDocument();
@@ -261,10 +259,8 @@ describe("AsyncSearchableSelect", () => {
 
     await waitFor(() => expect(onSearch).toHaveBeenCalledWith("ban"));
 
-    // Loading spinner should be visible while in-flight
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
 
-    // Resolve the search
     await act(async () => {
       resolveSearch([{ value: "banana", label: "Banana" }]);
     });
@@ -320,7 +316,6 @@ describe("AsyncSearchableSelect", () => {
       );
     });
 
-    // Chip should show the option label
     expect(screen.getByText("Banana")).toBeInTheDocument();
     // Input should be empty (search query), not showing the selected label
     expect(screen.getByRole("combobox")).toHaveValue("");
@@ -377,7 +372,6 @@ describe("AsyncSearchableSelect", () => {
     });
 
     expect(loadSelectedOption).toHaveBeenCalledWith("id-123");
-    // Chip should show the loaded label
     expect(screen.getByText("Loaded by ID")).toBeInTheDocument();
   });
 
@@ -692,7 +686,6 @@ describe("InfiniteScrollSelect", () => {
     await userEvent.click(screen.getByRole("combobox"));
     await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1));
 
-    // Verify first page items are present
     expect(screen.getByText("Apple")).toBeInTheDocument();
 
     // Simulate sentinel entering viewport to trigger page 1
@@ -825,7 +818,6 @@ describe("InfiniteScrollSelect", () => {
       );
     });
 
-    // Still only one call
     expect(fetchPage).toHaveBeenCalledTimes(1);
   });
 });
@@ -985,10 +977,6 @@ describe("AsyncSearchableSelect accessibility (#793)", () => {
   });
 });
 
-// ── Options with equal labels (#986) ─────────────────────────────────────────
-// MUI keys an option by its label unless told otherwise, so two equal labels
-// shared a React key: React logged it, and could drop or duplicate one.
-
 describe("AsyncSearchableSelect option icons (#1115)", () => {
   it("leads each option, and the picked value's chip, with its icon", async () => {
     const user = userEvent.setup();
@@ -1044,6 +1032,8 @@ describe("AsyncSearchableSelect non-element icons (#1115)", () => {
   });
 });
 
+// MUI keys an option by its label unless told otherwise, so two equal labels
+// shared a React key: React logged it, and could drop or duplicate one.
 describe("options with the same label (#986)", () => {
   const SAME_LABEL: SelectOption[] = [
     { value: "region", label: "Enum" },

@@ -4,8 +4,6 @@ import {
   UsageLedgerListResponseSchema,
 } from "../../contracts/usage-ledger.contract.js";
 
-// ── Tests (spec case 2) ──────────────────────────────────────────────
-
 describe("UsageLedgerListRequestQuerySchema", () => {
   it("coerces pagination strings and accepts optional filters", () => {
     const parsed = UsageLedgerListRequestQuerySchema.parse({

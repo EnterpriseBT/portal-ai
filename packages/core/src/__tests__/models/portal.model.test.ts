@@ -22,8 +22,6 @@ const validPortalFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("PortalSchema", () => {
   it("should accept valid data with all fields", () => {
     const data = {

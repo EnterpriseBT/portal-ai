@@ -35,8 +35,6 @@ const validColumnFields = {
   deletedBy: null,
 };
 
-// ── ColumnDataType enum ──────────────────────────────────────────────
-
 describe("ColumnDataTypeEnum", () => {
   it.each([
     "string",
@@ -60,8 +58,6 @@ describe("ColumnDataTypeEnum", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── GeoRole enum (#316) ──────────────────────────────────────────────
 
 describe("GeoRoleSchema", () => {
   it.each(["lat", "lng"])("should accept coordinate role '%s'", (role) => {
@@ -113,8 +109,6 @@ describe("GeoRoleSchema", () => {
   });
 });
 
-// ── SORTABLE_COLUMN_TYPES (#316) ─────────────────────────────────────
-
 describe("SORTABLE_COLUMN_TYPES", () => {
   it("excludes geometry — ordering polygons is meaningless", () => {
     expect(SORTABLE_COLUMN_TYPES.has("geometry")).toBe(false);
@@ -127,8 +121,6 @@ describe("SORTABLE_COLUMN_TYPES", () => {
     }
   );
 });
-
-// ── ColumnDefinitionSchema system field ──────────────────────────────
 
 describe("ColumnDefinitionSchema system field", () => {
   const minimalBase = {
@@ -170,8 +162,6 @@ describe("ColumnDefinitionSchema system field", () => {
   });
 });
 
-// ── ColumnDefinitionSchema (key regex) ───────────────────────────────
-
 describe("ColumnDefinitionSchema key validation", () => {
   const parse = (key: string) =>
     ColumnDefinitionSchema.shape.key.safeParse(key);
@@ -191,11 +181,7 @@ describe("ColumnDefinitionSchema key validation", () => {
   );
 });
 
-// ── ColumnDefinitionModelFactory ─────────────────────────────────────
-
 describe("ColumnDefinitionModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -203,8 +189,6 @@ describe("ColumnDefinitionModelFactory", () => {
       expect(factory).toBeInstanceOf(ColumnDefinitionModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: ColumnDefinitionModelFactory;

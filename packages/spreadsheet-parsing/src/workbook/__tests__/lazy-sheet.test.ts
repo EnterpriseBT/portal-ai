@@ -2,8 +2,6 @@
  * Unit tests for `makeLazySheetAccessor` — the row-async backing of
  * `Sheet` used by the lazy workbook adapter at the API layer.
  *
- * Cases 1.1–1.6 from `docs/SPREADSHEET_PARSER_ROW_ASYNC.spec.md` §Tests.
- *
  * The lazy sheet exposes the same `Sheet` surface as the eager form
  * (`cell` / `range` / `dimensions` / `name`) but only resolves cells
  * inside windows the caller has explicitly `await sheet.loadRange(r0, r1)`-d.
@@ -39,7 +37,6 @@ const dimensions: SheetDimensions = { rows: 100, cols: 3 };
 const meta = { name: "Sheet1", dimensions };
 
 describe("makeLazySheetAccessor — loadRange + cell access", () => {
-  // 1.1
   it("loads the requested window and makes cells synchronously available", async () => {
     const fetcher = makeFetcher([
       cell(1, 1, "a-1"),
@@ -63,7 +60,6 @@ describe("makeLazySheetAccessor — loadRange + cell access", () => {
     expect(sheet.cell(3, 3)).toBeUndefined();
   });
 
-  // 1.2
   it("throws RangeNotLoadedError on cell access outside the loaded window", async () => {
     const fetcher = makeFetcher([cell(1, 1, "a-1")]);
     const sheet = makeLazySheetAccessor(meta, fetcher);
@@ -84,7 +80,6 @@ describe("makeLazySheetAccessor — loadRange + cell access", () => {
     }
   });
 
-  // 1.3
   it("loaded windows are cumulative — non-overlapping loads keep both readable", async () => {
     const fetcher = makeFetcher([
       cell(1, 1, "a-1"),
@@ -108,7 +103,6 @@ describe("makeLazySheetAccessor — loadRange + cell access", () => {
     expect(() => sheet.cell(15, 1)).toThrow(RangeNotLoadedError);
   });
 
-  // 1.4
   it("repeated loadRange over the same window is idempotent (one fetch)", async () => {
     const fetcher = makeFetcher([cell(1, 1, "a-1")]);
     const sheet = makeLazySheetAccessor(meta, fetcher);
@@ -121,7 +115,6 @@ describe("makeLazySheetAccessor — loadRange + cell access", () => {
     expect(sheet.cell(1, 1)?.value).toBe("a-1");
   });
 
-  // 1.5
   it("clamps the requested window to the sheet's dimensions", async () => {
     const fetcher = makeFetcher([cell(1, 1, "a-1"), cell(100, 1, "end-1")]);
     const sheet = makeLazySheetAccessor(meta, fetcher);
@@ -136,7 +129,6 @@ describe("makeLazySheetAccessor — loadRange + cell access", () => {
     expect(sheet.cell(100, 1)?.value).toBe("end-1");
   });
 
-  // 1.5b — entirely out-of-bounds windows resolve as no-ops without fetching.
   it("entirely out-of-bounds windows resolve as no-ops (no fetch)", async () => {
     const fetcher = makeFetcher([]);
     const sheet = makeLazySheetAccessor(meta, fetcher);
@@ -147,7 +139,6 @@ describe("makeLazySheetAccessor — loadRange + cell access", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  // 1.6
   it("fetcher rejection propagates from loadRange + leaves loaded state intact", async () => {
     const error = new Error("redis down");
     const fetcher = jest.fn<

@@ -6,7 +6,7 @@
  * small surface devops-cli consumes is mirrored here (error classes with the
  * same `code`s, the trivial prefix helpers, a BUILTIN_ENVIRONMENTS fixture),
  * with jest.fn() seams for everything I/O-shaped. cli-env's real behavior is
- * covered by its own 53-case suite; these tests assert devops-cli's calls.
+ * covered by its own suite; these tests assert devops-cli's calls.
  */
 
 import { jest } from "@jest/globals";

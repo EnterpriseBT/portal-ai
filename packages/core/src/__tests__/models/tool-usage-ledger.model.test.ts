@@ -19,8 +19,6 @@ const validFields = {
   userId: "user-1",
 };
 
-// ── Tests (spec case 1) ──────────────────────────────────────────────
-
 describe("ToolUsageLedgerEntrySchema", () => {
   it("round-trips through the factory with audit fields", () => {
     const parsed = new ToolUsageLedgerEntryModelFactory()

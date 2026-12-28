@@ -27,11 +27,7 @@ const baseCSVConnectorFields = {
   deletedBy: null,
 };
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("ConnectorDefinitionModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -39,8 +35,6 @@ describe("ConnectorDefinitionModelFactory", () => {
       expect(factory).toBeInstanceOf(ConnectorDefinitionModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: ConnectorDefinitionModelFactory;
@@ -252,8 +246,6 @@ describe("ConnectorDefinitionModelFactory", () => {
     });
   });
 });
-
-// ── FileUploadConnectorDefinitionModel ──────────────────────────────────────
 
 describe("FileUploadConnectorDefinitionModel", () => {
   let factory: ConnectorDefinitionModelFactory;

@@ -974,7 +974,7 @@ describe("task sizing is stated, and the heap follows it (#424)", () => {
   );
 
   it("guards more than one environment", () => {
-    // The precedent this extends (MultiAZ, :263) is prod-only, which is how
+    // The precedent this extends (MultiAZ, above) is prod-only, which is how
     // app-dev drifted unnoticed. If this ever sees one workflow, the guard has
     // silently narrowed back to where it started.
     expect(backendDeployWorkflows().length).toBeGreaterThanOrEqual(2);

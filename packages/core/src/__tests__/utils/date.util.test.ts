@@ -3,13 +3,9 @@ import { TZDate } from "@date-fns/tz";
 
 import { DateFactory } from "../../utils/date.factory.js";
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("DateFactory", () => {
   const NY = "America/New_York";
   const TOKYO = "Asia/Tokyo";
-
-  // ── Constructor ───────────────────────────────────────────────────
 
   describe("constructor", () => {
     it("stores the provided time zone", () => {
@@ -42,8 +38,6 @@ describe("DateFactory", () => {
     });
   });
 
-  // ── now() ─────────────────────────────────────────────────────────
-
   describe("now()", () => {
     it("returns a TZDate in the configured time zone", () => {
       const factory = new DateFactory(NY);
@@ -53,8 +47,6 @@ describe("DateFactory", () => {
       expect(now.timeZone).toBe(NY);
     });
   });
-
-  // ── toTZDate() ────────────────────────────────────────────────────
 
   describe("toTZDate()", () => {
     it("converts a plain Date to a TZDate in the factory time zone", () => {
@@ -86,8 +78,6 @@ describe("DateFactory", () => {
     });
   });
 
-  // ── format() ──────────────────────────────────────────────────────
-
   describe("format()", () => {
     it("formats a date in the configured time zone", () => {
       const factory = new DateFactory("UTC");
@@ -106,8 +96,6 @@ describe("DateFactory", () => {
       expect(result).toBe("09:00");
     });
   });
-
-  // ── add / sub ─────────────────────────────────────────────────────
 
   describe("add()", () => {
     it("adds a duration and returns a TZDate in the configured tz", () => {
@@ -132,8 +120,6 @@ describe("DateFactory", () => {
     });
   });
 
-  // ── startOfDay / endOfDay ─────────────────────────────────────────
-
   describe("startOfDay()", () => {
     it("returns midnight in the configured time zone", () => {
       const factory = new DateFactory("UTC");
@@ -156,8 +142,6 @@ describe("DateFactory", () => {
     });
   });
 
-  // ── isSameDay ─────────────────────────────────────────────────────
-
   describe("isSameDay()", () => {
     it("compares days in the configured time zone", () => {
       // These two instants are the same UTC day but straddle midnight in Tokyo
@@ -172,8 +156,6 @@ describe("DateFactory", () => {
     });
   });
 
-  // ── differenceInCalendarDays ──────────────────────────────────────
-
   describe("differenceInCalendarDays()", () => {
     it("returns the calendar day difference in the configured tz", () => {
       const factory = new DateFactory("UTC");
@@ -184,8 +166,6 @@ describe("DateFactory", () => {
     });
   });
 
-  // ── now (static) ─────────────────────────────────────────────────
-
   describe("now()", () => {
     it("returns a number close to Date.now()", () => {
       const before = Date.now();
@@ -195,8 +175,6 @@ describe("DateFactory", () => {
       expect(result).toBeLessThanOrEqual(after);
     });
   });
-
-  // ── fns passthrough with tzContext ────────────────────────────────
 
   describe("date-fns + tzContext passthrough", () => {
     it("allows using arbitrary date-fns functions with the tz context", () => {

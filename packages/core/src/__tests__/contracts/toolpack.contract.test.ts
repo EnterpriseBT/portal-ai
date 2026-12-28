@@ -60,20 +60,17 @@ const VALID_CUSTOM = {
 };
 
 describe("ToolpackSchema", () => {
-  // Case 11
   it("parses a valid built-in record", () => {
     const result = ToolpackSchema.safeParse(VALID_BUILTIN);
     expect(result.success).toBe(true);
   });
 
-  // Case 12
   it("rejects records missing the kind field", () => {
     const { kind: _kind, ...withoutKind } = VALID_BUILTIN;
     const result = ToolpackSchema.safeParse(withoutKind);
     expect(result.success).toBe(false);
   });
 
-  // Case 13
   it("rejects unknown kind values", () => {
     const result = ToolpackSchema.safeParse({
       ...VALID_BUILTIN,
@@ -84,7 +81,6 @@ describe("ToolpackSchema", () => {
 });
 
 describe("ToolpackListResponsePayloadSchema", () => {
-  // Case 14
   it("accepts an array of records and a numeric total", () => {
     const result = ToolpackListResponsePayloadSchema.safeParse({
       toolpacks: [{ ...VALID_BUILTIN, capabilities: CAPS }],
@@ -93,7 +89,6 @@ describe("ToolpackListResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 
-  // Case 16
   it("accepts an empty array", () => {
     const result = ToolpackListResponsePayloadSchema.safeParse({
       toolpacks: [],
@@ -120,13 +115,11 @@ describe("ToolpackGetResponsePayloadSchema", () => {
 });
 
 describe("ToolpackSchema (custom arm)", () => {
-  // Case 68
   it("accepts a kind: 'custom' record", () => {
     const result = ToolpackSchema.safeParse(VALID_CUSTOM);
     expect(result.success).toBe(true);
   });
 
-  // Case 69
   it("rejects a custom record without endpoints", () => {
     const { endpoints: _e, ...withoutEndpoints } = VALID_CUSTOM;
     const result = ToolpackSchema.safeParse(withoutEndpoints);
@@ -135,7 +128,6 @@ describe("ToolpackSchema (custom arm)", () => {
 });
 
 describe("RegisterToolpackBodySchema", () => {
-  // Case 70
   it("accepts a minimal payload", () => {
     const result = RegisterToolpackBodySchema.safeParse({
       name: "customer_intel",
@@ -185,7 +177,6 @@ describe("RegisterToolpackBodySchema", () => {
 });
 
 describe("UpdateToolpackBodySchema", () => {
-  // Case 71
   it("rejects an empty object", () => {
     const result = UpdateToolpackBodySchema.safeParse({});
     expect(result.success).toBe(false);
@@ -201,7 +192,6 @@ describe("UpdateToolpackBodySchema", () => {
     ).toBe(false);
   });
 
-  // Case 72
   it("accepts a partial subset", () => {
     expect(
       UpdateToolpackBodySchema.safeParse({ description: "new" }).success
@@ -285,7 +275,6 @@ describe("SigningSecretSchema (#911)", () => {
 });
 
 describe("ToolpackListRequestQuerySchema", () => {
-  // Case 15
   it("rejects unknown kind values", () => {
     const result = ToolpackListRequestQuerySchema.safeParse({
       kind: "garbage",
@@ -320,7 +309,6 @@ describe("ToolpackEndpointsSchema URL refinement (phase 6)", () => {
     process.env.NODE_ENV = originalNodeEnv;
   });
 
-  // Case 148
   it("rejects http URLs in production but accepts http://localhost in non-production", () => {
     process.env.NODE_ENV = "production";
     const prodResult = RegisterToolpackBodySchema.safeParse({

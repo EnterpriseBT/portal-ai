@@ -1,12 +1,12 @@
 /**
- * Hand-built mock of @portalai/cli-env for devops-cli unit tests.
+ * Hand-built mock of @portalai/cli-env for admin-cli unit tests.
  *
  * jest.importActual doesn't exist in Jest 29 ESM, and importing the real
  * package before unstable_mockModule poisons the module registry — so the
- * small surface devops-cli consumes is mirrored here (error classes with the
+ * small surface admin-cli consumes is mirrored here (error classes with the
  * same `code`s, the trivial prefix helpers, a BUILTIN_ENVIRONMENTS fixture),
  * with jest.fn() seams for everything I/O-shaped. cli-env's real behavior is
- * covered by its own 53-case suite; these tests assert devops-cli's calls.
+ * covered by its own suite; these tests assert admin-cli's calls.
  */
 
 import { jest } from "@jest/globals";

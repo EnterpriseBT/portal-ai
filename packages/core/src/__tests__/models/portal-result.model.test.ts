@@ -32,8 +32,6 @@ const validPortalResultFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("PortalResultSchema", () => {
   // #1389: a pin has exactly one source: a station, a view or an entity.
   describe("source", () => {

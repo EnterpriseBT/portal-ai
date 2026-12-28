@@ -5,8 +5,6 @@ import { IDFactory, UUIDv4Factory } from "../../utils/id-factory.js";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("IDFactory", () => {
   it("is abstract and cannot be instantiated directly", () => {
     // @ts-expect-error — abstract class

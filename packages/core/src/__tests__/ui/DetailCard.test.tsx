@@ -38,7 +38,6 @@ describe("DetailCard Component", () => {
 
     it("should not render a children container when children is not provided", () => {
       const { container } = render(<DetailCard title="Alpha" />);
-      // Should still render the card and title
       expect(screen.getByText("Alpha")).toBeInTheDocument();
       expect(container.querySelector(".MuiCard-root")).toBeInTheDocument();
     });

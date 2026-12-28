@@ -67,8 +67,6 @@ const validRowFields = {
   maxSeats: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("AllocationSchema", () => {
   it("accepts null (unlimited) and non-negative integers", () => {
     expect(

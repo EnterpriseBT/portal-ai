@@ -26,8 +26,6 @@ const validRecord = {
   deletedBy: null,
 };
 
-// ── ResolvedColumnSchema ────────────────────────────────────
-
 describe("ResolvedColumnSchema", () => {
   it("should accept all fields including normalizedKey and format", () => {
     const result = ResolvedColumnSchema.safeParse({
@@ -93,8 +91,6 @@ describe("ResolvedColumnSchema", () => {
   });
 });
 
-// ── EntityRecordCreateRequestBodySchema ──────────────────────────────
-
 describe("EntityRecordCreateRequestBodySchema", () => {
   it("should accept normalizedData only", () => {
     const result = EntityRecordCreateRequestBodySchema.safeParse({
@@ -116,8 +112,6 @@ describe("EntityRecordCreateRequestBodySchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── EntityRecordCreateResponsePayloadSchema ──────────────────────────
 
 describe("EntityRecordCreateResponsePayloadSchema", () => {
   it("should validate full record shape", () => {

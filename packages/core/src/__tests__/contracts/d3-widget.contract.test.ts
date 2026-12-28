@@ -41,8 +41,6 @@ const pipeline = {
   organizationId: "org-1",
 };
 
-// ── D3InlineContentSchema ────────────────────────────────────────────
-
 describe("D3InlineContentSchema", () => {
   it("parses program + inline rows", () => {
     const parsed = D3InlineContentSchema.parse(inlineContent);
@@ -78,8 +76,6 @@ describe("D3InlineContentSchema", () => {
   });
 });
 
-// ── D3HandleContentSchema ────────────────────────────────────────────
-
 describe("D3HandleContentSchema", () => {
   it("parses program + the full query-handle envelope fields", () => {
     const parsed = D3HandleContentSchema.parse(handleContent);
@@ -99,8 +95,6 @@ describe("D3HandleContentSchema", () => {
     expect(D3HandleContentSchema.safeParse(rest).success).toBe(false);
   });
 });
-
-// ── D3BlockContentSchema (union) ─────────────────────────────────────
 
 describe("D3BlockContentSchema", () => {
   it("resolves handle-shaped content to the handle branch", () => {
@@ -242,8 +236,6 @@ describe("inline rowCount (#1355)", () => {
     ).toBe(true);
   });
 });
-
-// ── Barrel exports (contracts/index.ts) ──────────────────────────────
 
 describe("contracts barrel", () => {
   it("exports D3BlockContentSchema", () => {

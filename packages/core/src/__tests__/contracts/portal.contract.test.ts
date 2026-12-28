@@ -56,8 +56,6 @@ const validPortal = {
   lastOpened: null,
 };
 
-// ── CreatePortalBodySchema ──────────────────────────────────────────
-
 describe("CreatePortalBodySchema", () => {
   it("should accept valid input", () => {
     const result = CreatePortalBodySchema.safeParse({ stationId: "st-1" });
@@ -108,8 +106,6 @@ describe("CreatePortalBodySchema", () => {
   });
 });
 
-// ── StartPortalBodySchema (#1079) ───────────────────────────────────
-
 describe("StartPortalBodySchema", () => {
   it("accepts a station and a question", () => {
     expect(
@@ -132,8 +128,6 @@ describe("StartPortalBodySchema", () => {
     });
   });
 });
-
-// ── InitialMessageOutcomeSchema (#1079) ─────────────────────────────
 
 describe("InitialMessageOutcomeSchema", () => {
   it("parses a pending and a refused outcome", () => {
@@ -164,8 +158,6 @@ describe("InitialMessageOutcomeSchema", () => {
   });
 });
 
-// ── SendMessageBodySchema ───────────────────────────────────────────
-
 describe("SendMessageBodySchema", () => {
   it("should accept valid input", () => {
     const result = SendMessageBodySchema.safeParse({ message: "hello" });
@@ -193,8 +185,6 @@ describe("SendMessageBodySchema", () => {
     );
   });
 });
-
-// ── PinResultBodySchema ─────────────────────────────────────────────
 
 // #745: the PATCH bodies are contracts, so a wrongly typed or unknown key is
 // a 400 naming it rather than a silent no-op.
@@ -306,8 +296,6 @@ describe("PinResultBodySchema", () => {
   });
 });
 
-// ── PortalMessageResponseSchema ─────────────────────────────────────
-
 // #1389: pin a view or an entity directly.
 describe("PinSourceBodySchema", () => {
   it("accepts a view or an entity, with an optional name", () => {
@@ -403,8 +391,6 @@ describe("PortalMessageResponseSchema", () => {
   });
 });
 
-// ── PortalBlockTypeSchema ────────────────────────────────────────────
-
 describe("PortalBlockTypeSchema", () => {
   // #272: the Vega block types are removed.
   it('should reject the retired "vega" / "vega-lite" block types', () => {
@@ -429,8 +415,6 @@ describe("PortalBlockTypeSchema", () => {
   });
 });
 
-// ── PINNABLE_BLOCK_TYPES ────────────────────────────────────────────
-
 describe("PINNABLE_BLOCK_TYPES", () => {
   // #312 (supersedes the #272/#273 gate): every durable block kind is
   // pinnable — pins materialize a snapshot + pipeline, so viz kinds no
@@ -449,8 +433,6 @@ describe("PINNABLE_BLOCK_TYPES", () => {
     expect(PINNABLE_BLOCK_TYPES.has("tool-call" as never)).toBe(false);
   });
 });
-
-// ── MutationResultContentBlockSchema ────────────────────────────────
 
 describe("MutationResultContentBlockSchema", () => {
   describe("Single variant", () => {
@@ -566,8 +548,6 @@ describe("MutationResultContentBlockSchema", () => {
   });
 });
 
-// ── DeltaEventSchema ────────────────────────────────────────────────
-
 describe("DeltaEventSchema", () => {
   it("should accept valid delta event", () => {
     const result = DeltaEventSchema.safeParse({
@@ -590,8 +570,6 @@ describe("DeltaEventSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── ToolCallEventSchema (#279) ──────────────────────────────────────
 
 describe("ToolCallEventSchema", () => {
   it("should accept valid tool call event", () => {
@@ -621,8 +599,6 @@ describe("ToolCallEventSchema", () => {
   });
 });
 
-// ── ToolCallEndEventSchema (#279) ───────────────────────────────────
-
 describe("ToolCallEndEventSchema", () => {
   it("should accept valid tool call end event", () => {
     const result = ToolCallEndEventSchema.safeParse({
@@ -641,8 +617,6 @@ describe("ToolCallEndEventSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── ToolResultEventSchema ───────────────────────────────────────────
 
 describe("ToolResultEventSchema", () => {
   it("should accept valid tool result event", () => {
@@ -680,8 +654,6 @@ describe("ToolResultEventSchema", () => {
     ]);
   });
 });
-
-// ── DoneEventSchema ─────────────────────────────────────────────────
 
 describe("DoneEventSchema", () => {
   it("should accept valid done event", () => {
@@ -724,8 +696,6 @@ describe("DoneEventSchema", () => {
   });
 });
 
-// ── PortalSSEEventSchema (#279) ─────────────────────────────────────
-
 describe("PortalSSEEventSchema", () => {
   const events = [
     { type: "delta", content: "hi" },
@@ -762,8 +732,6 @@ describe("PortalSSEEventSchema", () => {
   });
 });
 
-// ── StreamErrorEventSchema ──────────────────────────────────────────
-
 describe("StreamErrorEventSchema", () => {
   it("should accept valid stream error event", () => {
     const result = StreamErrorEventSchema.safeParse({
@@ -778,8 +746,6 @@ describe("StreamErrorEventSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── PortalListResponsePayloadSchema ─────────────────────────────────
 
 describe("PortalListResponsePayloadSchema", () => {
   it("should accept a valid response with portals array", () => {
@@ -1069,8 +1035,6 @@ describe("capMutationResultContent (#1156)", () => {
     expect(capMutationResultContent("x")).toBe("x");
   });
 });
-
-// ── Turn cancel (#1244) ─────────────────────────────────────────────
 
 describe("turn cancel contracts (#1244)", () => {
   it("parses a cancelled-turn block's content, and refuses one without who and when", () => {

@@ -9,8 +9,6 @@ import {
   buildCoreModelFactory,
 } from "../test-utils.js";
 
-// ── FieldMappingSchema ────────────────────────────────────────────────
-
 describe("FieldMappingSchema", () => {
   const base = {
     id: "fm-1",
@@ -110,11 +108,7 @@ const validMappingFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("FieldMappingModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -122,8 +116,6 @@ describe("FieldMappingModelFactory", () => {
       expect(factory).toBeInstanceOf(FieldMappingModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: FieldMappingModelFactory;

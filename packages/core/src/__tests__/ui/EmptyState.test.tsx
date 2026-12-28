@@ -26,7 +26,6 @@ describe("EmptyState Component", () => {
 
     it("should not render a description when not provided", () => {
       const { container } = render(<EmptyState title="No stations found" />);
-      // Only the title text node should exist
       const paragraphs = container.querySelectorAll("p");
       // MUI Typography renders as p for body2; h6 title is not a p
       expect(paragraphs).toHaveLength(0);
@@ -45,7 +44,6 @@ describe("EmptyState Component", () => {
     it("should not render an icon container when icon is not provided", () => {
       render(<EmptyState title="No results" />);
       expect(screen.queryByTestId("empty-icon")).not.toBeInTheDocument();
-      // The title should still render
       expect(screen.getByText("No results")).toBeInTheDocument();
     });
 

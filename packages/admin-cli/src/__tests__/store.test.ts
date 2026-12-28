@@ -176,7 +176,7 @@ describe("updateOrg", () => {
 });
 
 // #936: the CLI records the app's org.update entry (#907 rename) in the
-// same transaction as the change. #1114: the default station is gone.
+// same transaction as the change.
 describe("updateOrg — audit_log", () => {
   const entries = () =>
     t.db.select().from(auditLog).orderBy(auditLog.created, auditLog.id);
@@ -367,7 +367,7 @@ describe("membership", () => {
     expect(members.map((u) => u.id)).toEqual(["u-a"]);
 
     // lastLogin is 0 (not null) so the new membership never hijacks the
-    // user's current-org selector (app orders last_login DESC, NULLS FIRST).
+    // user's current-org selector (app orders last_login DESC NULLS LAST).
     const [added] = await t.db.select().from(organizationUsers);
     expect(added.lastLogin).toBe(0);
 

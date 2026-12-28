@@ -5,11 +5,7 @@ import {
   buildCoreModelFactory,
 } from "../test-utils.js";
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("UserModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -17,8 +13,6 @@ describe("UserModelFactory", () => {
       expect(factory).toBeInstanceOf(UserModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: UserModelFactory;
@@ -94,7 +88,6 @@ describe("UserModelFactory", () => {
 
     it("should expose the UserSchema via the schema getter", () => {
       const model = factory.create("user-1");
-      // UserSchema extends CoreObjectSchema with auth0Id, email, name, picture
       const shape = model.schema.shape;
       expect(shape).toHaveProperty("auth0Id");
       expect(shape).toHaveProperty("email");
@@ -159,6 +152,7 @@ describe("UserModelFactory", () => {
   });
 
   // ── lastLoginSession (#577) ──────────────────────────────────────
+
   describe("lastLoginSession", () => {
     const factory = () =>
       new UserModelFactory({ coreModelFactory: buildCoreModelFactory() });
@@ -198,6 +192,7 @@ describe("UserModelFactory", () => {
   });
 
   // ── releaseNotesSeenVersion (#1128) ──────────────────────────────
+
   describe("releaseNotesSeenVersion", () => {
     const factory = () =>
       new UserModelFactory({ coreModelFactory: buildCoreModelFactory() });

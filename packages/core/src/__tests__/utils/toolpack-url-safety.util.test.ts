@@ -6,13 +6,11 @@ describe("toolpack-url-safety.util validateToolpackUrl", () => {
     process.env.NODE_ENV = originalNodeEnv;
   });
 
-  // Case 143 (core mirror)
   it("accepts a public https URL", () => {
     process.env.NODE_ENV = "production";
     expect(validateToolpackUrl("https://example.com/x")).toBeNull();
   });
 
-  // Case 144 (core mirror)
   it("rejects non-http(s) schemes with TOOLPACK_URL_INVALID", () => {
     process.env.NODE_ENV = "production";
     expect(validateToolpackUrl("ftp://example.com")?.code).toBe(
@@ -20,7 +18,6 @@ describe("toolpack-url-safety.util validateToolpackUrl", () => {
     );
   });
 
-  // Case 145 (core mirror)
   it("gates http by NODE_ENV with a localhost escape hatch", () => {
     // In production, the HTTPS-only check fires before the
     // private-host check, so http://localhost surfaces as
@@ -77,7 +74,6 @@ describe("toolpack-url-safety.util validateToolpackUrl", () => {
     expect(validateToolpackUrl("https://93.184.216.34/x")).toBeNull();
   });
 
-  // Case 147 (core mirror)
   it("rejects the cloud-metadata link-local IP", () => {
     process.env.NODE_ENV = "production";
     expect(

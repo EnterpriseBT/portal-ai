@@ -24,12 +24,10 @@ function distinctSpecsByName(
 }
 
 describe("BUILTIN_TOOLPACKS", () => {
-  // Case 1
   it("registers exactly twelve packs", () => {
     expect(BUILTIN_TOOLPACKS.length).toBe(12);
   });
 
-  // Case 2
   it("covers the legacy StationToolPack slugs", () => {
     const expected = [
       "data_query",
@@ -52,7 +50,6 @@ describe("BUILTIN_TOOLPACKS", () => {
     expect(actual).toEqual([...expected].sort());
   });
 
-  // #1071: the Tags pack carries the catalog tools.
   it("gives the Tags pack its catalog and assignment tools", () => {
     const tags = BUILTIN_TOOLPACK_BY_SLUG.tag_management;
     expect(tags.name).toBe("Tags");
@@ -67,27 +64,23 @@ describe("BUILTIN_TOOLPACKS", () => {
     ]);
   });
 
-  // Case 3
   it("has unique slugs", () => {
     const slugs = BUILTIN_TOOLPACKS.map((p) => p.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
   });
 
-  // Case 4
   it("BUILTIN_TOOLPACK_BY_SLUG matches the array", () => {
     for (const entry of BUILTIN_TOOLPACKS) {
       expect(BUILTIN_TOOLPACK_BY_SLUG[entry.slug]).toBe(entry);
     }
   });
 
-  // Case 5
   it("every pack has at least one tool", () => {
     for (const pack of BUILTIN_TOOLPACKS) {
       expect(pack.tools.length).toBeGreaterThan(0);
     }
   });
 
-  // Case 6
   it("tool names are unique within each pack", () => {
     for (const pack of BUILTIN_TOOLPACKS) {
       const names = pack.tools.map((t) => t.name);
@@ -95,7 +88,7 @@ describe("BUILTIN_TOOLPACKS", () => {
     }
   });
 
-  // Case 7 (#645): a tool may belong to several packs, but a name always
+  // #645: a tool may belong to several packs, but a name always
   // means one definition: every pack that lists it holds the same object.
   it("a tool name used by several packs is one shared definition", () => {
     expect(distinctSpecsByName(BUILTIN_TOOLPACKS)).toEqual([]);
@@ -109,7 +102,6 @@ describe("BUILTIN_TOOLPACKS", () => {
     ).toEqual(["member_list"]);
   });
 
-  // Case 8
   it("every pack has at least one example on its first tool", () => {
     for (const pack of BUILTIN_TOOLPACKS) {
       const first = pack.tools[0];
@@ -118,7 +110,6 @@ describe("BUILTIN_TOOLPACKS", () => {
     }
   });
 
-  // Case 10
   it("every tool's parameterSchema parses as a JSON Schema object", () => {
     for (const pack of BUILTIN_TOOLPACKS) {
       for (const tool of pack.tools) {
@@ -131,7 +122,6 @@ describe("BUILTIN_TOOLPACKS", () => {
     }
   });
 
-  // Case 11 — #121 child A: every tool carries a coherent capability.
   it("every tool declares a capability that passes the coherence schema", () => {
     for (const pack of BUILTIN_TOOLPACKS) {
       for (const tool of pack.tools) {
@@ -167,7 +157,6 @@ describe("BUILTIN_TOOLPACKS", () => {
     );
   });
 
-  // Case 12 — privilege sanity per pack.
   it("entity_management tools write + lock", () => {
     const em = BUILTIN_TOOLPACK_BY_SLUG.entity_management;
     // bulk_action_start (#1304) is self-authorized: its service checks the
@@ -318,7 +307,6 @@ describe("visualize pack (#269)", () => {
 });
 
 describe("isBuiltinToolpackSlug", () => {
-  // Case 9
   it("returns true for every registered slug", () => {
     expect(isBuiltinToolpackSlug("data_query")).toBe(true);
     expect(isBuiltinToolpackSlug("statistics")).toBe(true);
