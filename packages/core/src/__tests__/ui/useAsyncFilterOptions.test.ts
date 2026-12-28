@@ -31,8 +31,6 @@ function makeConfig(
   };
 }
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("useAsyncFilterOptions", () => {
   it("returns an onSearch function and an empty labelMap initially", () => {
     const config = makeConfig();

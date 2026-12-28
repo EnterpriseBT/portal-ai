@@ -2,15 +2,14 @@
  * REST API connector — workflow container.
  *
  * Four steps:
- *   1. Basics — name + baseUrl + auth (none-only in phase 1)
+ *   1. Basics — name + baseUrl + auth
  *   2. Endpoints — add one or more endpoint configs
- *   3. Field mappings — phase-1 placeholder (phase 4 replaces this with
- *      the probe-then-review step)
+ *   3. Probe & review — probe each endpoint, then review its columns
  *   4. Review — summary + commit
  *
  * Commit flow: create connector_instance via sdk.connectorInstances.create,
- * then POST each endpoint via sdk.apiConnector.endpoints.create. Errors
- * surface inline through `<FormAlert>`; user can fix and retry without
+ * then POST each endpoint via sdk.apiConnector.endpoints.createForInstance.
+ * Errors surface inline through `<FormAlert>`; user can fix and retry without
  * losing draft state.
  */
 
@@ -872,9 +871,6 @@ export const RestApiConnectorWorkflow: React.FC<ConnectorWorkflowProps> = ({
  * with separate per-pagination-strategy fields; this helper assembles
  * the discriminated `PaginationConfig` and drops mutually-exclusive
  * fields the route doesn't need (e.g. an empty bodyTemplate on GET).
- *
- * Transform is forward-compat — slice 8 wires the editor; slice 7
- * just passes through whatever the draft carries.
  */
 function projectEndpointForHash(ep: EndpointDraft): Record<string, unknown> {
   return {

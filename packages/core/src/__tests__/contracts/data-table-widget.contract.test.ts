@@ -35,8 +35,6 @@ const envelopeFields = {
 
 const handleContent = { ...envelopeFields };
 
-// ── Inline variant ───────────────────────────────────────────────────
-
 describe("DataTableInlineContentSchema (#349)", () => {
   it("parses columns + rows with a pipeline", () => {
     const parsed = DataTableInlineContentSchema.parse({
@@ -73,8 +71,6 @@ describe("DataTableInlineContentSchema (#349)", () => {
     expect(parsed.message).toContain("Couldn't generate");
   });
 });
-
-// ── Handle variant ───────────────────────────────────────────────────
 
 describe("DataTableHandleContentSchema (#349)", () => {
   it("parses a full envelope with a pipeline", () => {

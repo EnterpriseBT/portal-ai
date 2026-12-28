@@ -4,7 +4,8 @@
  * endpoints, org delete) goes through these statics so tests mock one seam
  * and CI never needs keys.
  *
- * See `docs/STRIPE_SUBSCRIPTION_BILLING.spec.md` (D4, Q6/Q7).
+ * The D and Q numbers below are decisions in the #176 billing spec, which is
+ * in git history only.
  */
 
 import Stripe from "stripe";

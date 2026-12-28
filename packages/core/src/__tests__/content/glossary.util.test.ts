@@ -9,8 +9,6 @@ import {
   contentEntrySlug,
 } from "../../content/help-categories.util.js";
 
-// ── 1.1 — Type and category enum ────────────────────────────────────
-
 describe("GlossaryCategory enum", () => {
   it("exposes the 5 documented categories", () => {
     expect(Object.keys(GlossaryCategory).sort()).toEqual(
@@ -50,8 +48,6 @@ describe("GLOSSARY_CATEGORY_LABELS", () => {
     expect(GLOSSARY_CATEGORY_LABELS[GlossaryCategory.System]).toBe("System");
   });
 });
-
-// ── 1.2 — Dataset ───────────────────────────────────────────────────
 
 const findEntry = (term: string): GlossaryEntry | undefined =>
   GLOSSARY_ENTRIES.find((e) => e.term.toLowerCase() === term.toLowerCase());
@@ -149,8 +145,6 @@ describe("GLOSSARY_ENTRIES", () => {
   });
 });
 
-// ── 1.3 — filterGlossary ────────────────────────────────────────────
-
 describe("filterGlossary", () => {
   it("returns all entries when query is empty and no category set", () => {
     expect(filterGlossary(GLOSSARY_ENTRIES)).toHaveLength(
@@ -232,13 +226,11 @@ describe("filterGlossary", () => {
       query: "portal",
       category: GlossaryCategory.Analytics,
     });
-    // All Analytics entries containing "portal" in term or definition.
     for (const entry of result) {
       expect(entry.category).toBe(GlossaryCategory.Analytics);
       const haystack = `${entry.term} ${entry.definition}`.toLowerCase();
       expect(haystack).toContain("portal");
     }
-    // Should not contain non-Analytics entries.
     expect(result.find((e) => e.term === "Connector Instance")).toBeUndefined();
   });
 
@@ -317,7 +309,7 @@ describe("contentEntrySlug pins", () => {
  * The portal cluster carries practices, not just definitions — the same
  * pattern `Tool Pack` already follows. These assert the *guidance* is
  * present and single-sourced; the exact wording lives in
- * docs/PORTAL_BEST_PRACTICES_CONTENT.spec.md.
+ * `glossary.util.ts`.
  */
 describe("portal best-practices guidance", () => {
   const portal = () => GLOSSARY_ENTRIES.find((e) => e.term === "Portal")!;
@@ -415,8 +407,6 @@ describe("portal best-practices guidance", () => {
     expect(hits.map((e) => e.term)).toContain("Portal");
   });
 });
-
-// ── Curated views (#674) ────────────────────────────────────────────
 
 describe("Curated View term (#674)", () => {
   const find = (term: string) => GLOSSARY_ENTRIES.find((e) => e.term === term)!;

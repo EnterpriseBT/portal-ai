@@ -31,13 +31,11 @@ describe("ALL_TOOL_CAPABILITIES", () => {
   });
 });
 
-// These three assert the metadata projections reproduce today's behavior —
-// the child A acceptance criterion. Child B then wires them in, deleting the
-// slug/name hardcodes they reproduce.
+// The metadata projections replaced slug/name hardcodes; these pin the exact
+// tool sets they produce.
 
 describe("enablement/enforcement projections reproduce current behavior", () => {
   it("always-available == today's SYSTEM_TOOL_PACKS expansion", () => {
-    // tools.service.ts: SYSTEM_TOOL_PACKS = ["station_context"] → its tools.
     // Sorted — `namesWhere` orders alphabetically.
     // #1050: platform_help moved into the `help` pack.
     // #1350: period_lookup is always attached beside current_time.

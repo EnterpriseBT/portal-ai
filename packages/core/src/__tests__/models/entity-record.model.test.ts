@@ -28,11 +28,7 @@ const validRecordFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("EntityRecordModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -40,8 +36,6 @@ describe("EntityRecordModelFactory", () => {
       expect(factory).toBeInstanceOf(EntityRecordModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: EntityRecordModelFactory;
@@ -177,8 +171,6 @@ describe("EntityRecordModelFactory", () => {
   });
 });
 
-// ── Origin field tests ──────────────────────────────────────────────
-
 describe("EntityRecordSchema — origin field", () => {
   const baseRecord = {
     id: "rec-1",
@@ -239,8 +231,6 @@ describe("EntityRecordSchema — origin field", () => {
     }
   });
 });
-
-// ── Validation fields tests ───────────────────────────────────────
 
 describe("EntityRecordSchema — validation fields", () => {
   const baseRecord = {

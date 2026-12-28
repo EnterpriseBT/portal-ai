@@ -61,7 +61,7 @@ export type PortalListResponsePayload = z.infer<
   typeof PortalListResponsePayloadSchema
 >;
 
-// ── Get ───────────────────────────────────────────────────────────────
+// ── Messages ──────────────────────────────────────────────────────────
 
 export const PortalMessageBlockSchema = z.object({
   type: z.string(),
@@ -464,9 +464,9 @@ export type PinSourceBody = z.infer<typeof PinSourceBodySchema>;
  * Typed content block discriminants that can appear in `blocks`.
  *
  * - `text`       — markdown narrative
- * - `data-table` — row-set result from sql_query, detect_outliers, cluster
- * - `tool-call`  — CoreMessage tool-call part (persisted for multi-turn)
- * - `tool-result`— CoreMessage tool-result part (persisted for multi-turn)
+ * - `data-table` — row-set result, such as sql_query's
+ * - `tool-call`  — ModelMessage tool-call part (persisted for multi-turn)
+ * - `tool-result`— ModelMessage tool-result part (persisted for multi-turn)
  * - `d3`         — sandboxed D3 render program (#268; content contract in
  *                  `d3-widget.contract.ts`)
  */

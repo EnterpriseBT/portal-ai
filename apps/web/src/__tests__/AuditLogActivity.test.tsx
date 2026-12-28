@@ -95,8 +95,6 @@ beforeEach(() => {
   });
 });
 
-// ── UI tests ─────────────────────────────────────────────────────────
-
 describe("AuditLogActivityUI (#596)", () => {
   it("renders an entry's when / actor / action / target / outcome / IP / UA", () => {
     render(
@@ -257,8 +255,6 @@ describe("AuditLogActivityUI (#596)", () => {
     await expectNoAxeViolations(container);
   });
 });
-
-// ── Container tests ──────────────────────────────────────────────────
 
 describe("AuditLogActivity container (#596)", () => {
   it("queries the audit-log read API newest-first with a 20-row page", () => {

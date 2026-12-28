@@ -337,7 +337,6 @@ describe("ToastProvider — dismissal (spec cases 9–10)", () => {
     });
     expect(screen.queryByText("four")).not.toBeInTheDocument();
 
-    // Close the first visible toast.
     fireEvent.click(screen.getAllByRole("button", { name: /close/i })[0]);
     expect(screen.getByText("four")).toBeInTheDocument();
     expect(

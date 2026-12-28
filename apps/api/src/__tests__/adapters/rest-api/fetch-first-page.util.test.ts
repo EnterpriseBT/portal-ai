@@ -333,7 +333,6 @@ describe("fetchOnePage — regression coverage of the moved primitive", () => {
 
 // ── streamFetchOnePage ───────────────────────────────────────────────
 
-/** Drain an AsyncIterable to an array — small fixture helper. */
 async function drain<T>(iter: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
   for await (const v of iter) out.push(v);

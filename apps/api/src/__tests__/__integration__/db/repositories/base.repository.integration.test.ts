@@ -30,7 +30,6 @@ describe("Repository Integration Tests", () => {
   let usersRepo: Repository<typeof users, UserSelect, UserInsert>;
 
   beforeEach(async () => {
-    // Create a fresh database connection for each test
     if (!process.env.DATABASE_URL) {
       throw new Error("DATABASE_URL not set - setup.ts should have set this");
     }
@@ -43,7 +42,6 @@ describe("Repository Integration Tests", () => {
   });
 
   afterEach(async () => {
-    // Close connection after each test
     await connection.end();
   });
 
@@ -124,7 +122,6 @@ describe("Repository Integration Tests", () => {
     });
 
     it("should support pagination with limit and offset", async () => {
-      // Create 5 users
       for (let i = 0; i < 5; i++) {
         await usersRepo.create(createTestUser(), db);
       }
@@ -735,8 +732,6 @@ describe("Repository Integration Tests", () => {
       expect(results).toHaveLength(2);
     });
 
-    // ── createTransactionClient ──────────────────────────────────
-
     describe("createTransactionClient", () => {
       it("should persist changes when commit is called", async () => {
         const { tx, commit } = await Repository.createTransactionClient();
@@ -816,8 +811,6 @@ describe("Repository Integration Tests", () => {
       expect(found2?.name).not.toBe("Name 2");
     });
   });
-
-  // ── #433: ORDER BY tiebreaker ─────────────────────────────────────
 
   describe("findMany ORDER BY tiebreaker (#433)", () => {
     /**

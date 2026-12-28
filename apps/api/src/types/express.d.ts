@@ -20,7 +20,6 @@ export interface JwtPayload {
   exp: number;
   /** Granted scopes (space-separated string) */
   scope?: string;
-  /** Permissions array (RBAC) */
   permissions?: string[];
   /** Any additional custom claims */
   [key: string]: unknown;
@@ -30,11 +29,8 @@ export interface JwtPayload {
  * Auth object added by express-oauth2-jwt-bearer middleware
  */
 export interface AuthContext {
-  /** Decoded JWT token payload */
   payload: JwtPayload;
-  /** Authorization header value */
   header: string;
-  /** Parsed JWT token */
   token: string;
 }
 
@@ -44,7 +40,6 @@ export interface AuthContext {
 export interface ApplicationMetadata {
   /** Internal user ID resolved from Auth0 subject */
   userId: string;
-  /** Current organization ID for the authenticated user */
   organizationId: string;
   /** The caller's roles in the current organization (#620) — the engine unions
    *  their policies. */
@@ -53,9 +48,6 @@ export interface ApplicationMetadata {
 
 declare global {
   namespace Express {
-    /**
-     * Extended Express Request with authentication context
-     */
     interface Request {
       /** Authentication context populated by express-oauth2-jwt-bearer */
       auth?: AuthContext;
@@ -66,9 +58,6 @@ declare global {
       };
     }
 
-    /**
-     * Extended Express Response (placeholder for future extensions)
-     */
     interface Response {
       // Add custom response properties here if needed
     }

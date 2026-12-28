@@ -25,7 +25,6 @@ export default async function globalSetup() {
   console.log("🔄 Connecting to test database...");
   console.log(`📍 Connection: ${databaseUrl.replace(/:[^:@]+@/, ":****@")}`);
 
-  // Set environment variables for tests
   process.env.DATABASE_URL = databaseUrl;
   process.env.SYSTEM_ID ??= "SYSTEM_TEST";
   // Stripe test defaults so `environment.js` (read at import) resolves them
@@ -102,7 +101,6 @@ export default async function globalSetup() {
       END $$;
     `);
 
-    // Run migrations
     console.log("🔄 Running migrations...");
     const migrationsPath = join(__dirname, "../../../drizzle");
     await migrate(db, { migrationsFolder: migrationsPath });

@@ -5,8 +5,9 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
 /**
  * Entity Records model.
  * Represents a single data row belonging to a connector entity.
- * Stores both the raw source data and a normalized version mapped
- * through field mappings / column definitions.
+ * Carries the raw source data (`data`) and a version mapped through field
+ * mappings / column definitions (`normalizedData`), which the table doesn't
+ * store: the repository rebuilds it from the entity's wide table on read.
  *
  * Sync with the Drizzle `entity_records` table is enforced at
  * compile time via `apps/api/src/db/schema/type-checks.ts` and at

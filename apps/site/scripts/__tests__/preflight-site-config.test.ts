@@ -19,7 +19,6 @@ const ok200 = (tiers: unknown[]) => ({
 });
 
 describe("evaluate", () => {
-  // ── case 1 — healthy: 200 with at least one tier ───────────────────
   it("passes a 200 with a non-empty tiers array", () => {
     const r = evaluate({
       ...ok200([{ slug: "standard" }]),
@@ -28,7 +27,6 @@ describe("evaluate", () => {
     expect(r.ok).toBe(true);
   });
 
-  // ── case 2 — 200 but no public tiers → tier apply ──────────────────
   it("fails a 200 with empty tiers and names `tier apply`", () => {
     const r = evaluate({ ...ok200([]), portalopsEnv: "app-dev" });
     expect(r.ok).toBe(false);
@@ -36,8 +34,6 @@ describe("evaluate", () => {
     expect(r.remediation).toContain("--env app-dev");
   });
 
-  // ── case 3 — a 503 with no remediation branch still fails closed ───
-  //
   // #369 removed SITE_CONFIG_CONTACT_UNRESOLVED: contact addresses are
   // env-derived at build time now, so the endpoint has nothing to refuse.
   // Any *other* 503 must still stop the build rather than publish.
@@ -51,10 +47,7 @@ describe("evaluate", () => {
     expect(r.reason).toContain("503");
   });
 
-  // ── case 4 — prod remediation carries --confirm-prod ───────────────
-  //
-  // Re-pointed at the price code when the contact code was removed: the
-  // subject here is the prod guard flag, not which 503 produced it.
+  // The subject here is the prod guard flag, not which 503 produced it.
   it("adds --confirm-prod to the remediation when isProd", () => {
     const r = evaluate({
       status: 503,
@@ -71,7 +64,6 @@ describe("evaluate", () => {
     expect(r.remediation).toContain("--confirm-prod");
   });
 
-  // ── case 5 — 503 price unresolved → names the slug ─────────────────
   it("fails a 503 PRICE_UNRESOLVED and names the tier slug", () => {
     const r = evaluate({
       status: 503,
@@ -86,7 +78,6 @@ describe("evaluate", () => {
     expect(r.reason).toContain("plus");
   });
 
-  // ── case 6 — transport / auth / gateway → names the status ─────────
   it("fails a 401 and a 502, naming the status", () => {
     for (const status of [401, 502]) {
       const r = evaluate({ status, body: null, portalopsEnv: "app-dev" });
@@ -95,7 +86,6 @@ describe("evaluate", () => {
     }
   });
 
-  // ── case 7 — 200 with a malformed/empty body → safe, no throw ──────
   it("fails safely on a 200 whose body has no parseable tiers", () => {
     expect(() =>
       evaluate({ status: 200, body: null, portalopsEnv: "app-dev" })

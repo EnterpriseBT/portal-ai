@@ -522,7 +522,6 @@ export function usePagination(
     [inverted]
   );
 
-  // Build flat query params for the API
   const queryParams = React.useMemo(() => {
     const params: Record<string, string | number | boolean | undefined> = keyset
       ? {
@@ -747,7 +746,6 @@ export interface PaginationToolbarProps {
   onPrev: () => void;
   onNext: () => void;
   onLast: () => void;
-  /** Advanced filter expression state. */
   advancedFilters?: FilterExpression;
   /**
    * The filter the list applies, when it differs from what the builder shows
@@ -755,11 +753,8 @@ export interface PaginationToolbarProps {
    * what the list is filtered by. Defaults to `advancedFilters`.
    */
   appliedAdvancedFilters?: FilterExpression;
-  /** Called when advanced filters change. */
   onAdvancedFiltersChange?: (expr: FilterExpression) => void;
-  /** Clear all advanced filters. */
   onAdvancedFiltersClear?: () => void;
-  /** Number of active advanced filter conditions. */
   advancedFilterConditionCount?: number;
   /** Column definitions for the advanced filter builder. */
   columnDefinitions?: ResolvedColumn[];

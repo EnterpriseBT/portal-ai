@@ -159,7 +159,7 @@ export type MemberListResponse = z.infer<typeof MemberListResponseSchema>;
 
 /**
  * Response payload for a successful accept — the invited org + the caller's
- * role in it (same shape as `OrganizationGetResponse`).
+ * role in it.
  */
 export const AcceptInvitationResponseSchema = z.object({
   organization: OrganizationSchema,

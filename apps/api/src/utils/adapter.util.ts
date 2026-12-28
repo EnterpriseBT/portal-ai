@@ -7,7 +7,6 @@
  */
 
 import type { ConnectorInstance } from "@portalai/core/models";
-import type { ColumnDataType } from "@portalai/core/models";
 
 import { compareDecimals, parseDecimal } from "@portalai/core/utils";
 
@@ -22,7 +21,7 @@ import { fieldMappingsRepo } from "../db/repositories/field-mappings.repository.
 import { columnDefinitionsRepo } from "../db/repositories/column-definitions.repository.js";
 import {
   loadColumnOrgUnits,
-  numberColumnDisplay,
+  toResolvedColumns,
 } from "./resolve-columns.util.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 
@@ -52,27 +51,11 @@ export async function resolveColumns(
   const liveColDefs = colDefs.filter(
     (cd): cd is NonNullable<typeof cd> => cd != null
   );
-  const colDefMap = new Map(liveColDefs.map((cd) => [cd.id, cd]));
-  const orgUnits = await loadColumnOrgUnits(liveColDefs, client);
-
-  return mappings.reduce<ResolvedColumn[]>((acc, m) => {
-    const cd = colDefMap.get(m.columnDefinitionId);
-    if (!cd) return acc;
-    acc.push({
-      key: cd.key,
-      label: cd.label,
-      type: cd.type as ColumnDataType,
-      normalizedKey: m.normalizedKey,
-      required: m.required,
-      enumValues: m.enumValues ?? null,
-      defaultValue: m.defaultValue ?? null,
-      format: m.format ?? null,
-      validationPattern: cd.validationPattern ?? null,
-      canonicalFormat: cd.canonicalFormat ?? null,
-      ...numberColumnDisplay(cd, orgUnits),
-    });
-    return acc;
-  }, []);
+  return toResolvedColumns(
+    mappings,
+    liveColDefs,
+    await loadColumnOrgUnits(liveColDefs, client)
+  );
 }
 
 /** Orders two values by number when both read as one (a JS number or a
@@ -92,13 +75,12 @@ function numericOrder(a: unknown, b: unknown): number | null {
  *
  * Reads cached entity records, resolves column metadata from field
  * mappings + column definitions, and applies pagination/sort/filter
- * on the `normalizedData` JSONB field.
+ * on `normalizedData`.
  */
 export async function importModeQueryRows(
   instance: ConnectorInstance,
   query: EntityDataQuery
 ): Promise<EntityDataResult> {
-  // Resolve the connector entity by key
   const entity = await connectorEntitiesRepo.findByKey(
     instance.id,
     query.entityKey
@@ -107,10 +89,8 @@ export async function importModeQueryRows(
     return { rows: [], total: 0, columns: [], source: "cache" };
   }
 
-  // Load column metadata
   const columns = await resolveColumns(entity.id, entity.organizationId);
 
-  // Build a set of requested column keys for filtering
   const requestedKeys = query.columns ? new Set(query.columns) : null;
 
   // Fetch records from entity_records via the hydrated repo so
@@ -129,7 +109,6 @@ export async function importModeQueryRows(
   let rows: Record<string, unknown>[] = records.map((r) => {
     const data = (r.normalizedData ?? {}) as Record<string, unknown>;
     if (!requestedKeys) return data;
-    // Filter to requested columns only
     const filtered: Record<string, unknown> = {};
     for (const key of requestedKeys) {
       if (key in data) filtered[key] = data[key];
@@ -147,7 +126,6 @@ export async function importModeQueryRows(
   const orderOf = (key: string, a: unknown, b: unknown) =>
     numberKeys.has(key) ? numericOrder(a, b) : null;
 
-  // Apply filters on normalizedData
   if (query.filters) {
     for (const [key, filter] of Object.entries(query.filters)) {
       rows = rows.filter((row) => {
@@ -188,7 +166,6 @@ export async function importModeQueryRows(
     }
   }
 
-  // Apply sort on normalizedData
   if (query.sort) {
     const { column, direction } = query.sort;
     rows.sort((a, b) => {
@@ -213,7 +190,6 @@ export async function importModeQueryRows(
     });
   }
 
-  // Filter columns to requested set
   const filteredColumns = requestedKeys
     ? columns.filter((c) => requestedKeys.has(c.key))
     : columns;

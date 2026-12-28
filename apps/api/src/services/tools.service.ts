@@ -47,7 +47,6 @@ import {
   type ToolCapability,
 } from "@portalai/core/models";
 
-// Tool classes
 import { SqlQueryTool } from "../tools/sql-query.tool.js";
 import { DisplayEntityRecordsTool } from "../tools/display-entity-records.tool.js";
 import { StationContextTool } from "../tools/station-context.tool.js";
@@ -629,7 +628,6 @@ export class ToolService {
     // membership — never gated by entitlements.
     const enabledPacks = new Set<string>(toolPacks);
 
-    // Load station data into memory
     const stationData = await AnalyticsService.loadStation(
       stationId,
       organizationId
@@ -669,7 +667,7 @@ export class ToolService {
 
     // -------------------------------------------------------------------
     // Always-available system tools (#121: driven by the `alwaysAvailable`
-    // capability — replaces the SYSTEM_TOOL_PACKS slug constant).
+    // capability).
     // -------------------------------------------------------------------
     // System tools every portal session needs:
     //   - `current_time` — temporal context for resolving relative
@@ -851,7 +849,7 @@ export class ToolService {
     if (enabledPacks.has("entity_management")) {
       // Write tools are built here; the capability-driven write gate below
       // (#121) removes them when no attached connector instance permits
-      // writes — replacing the pack-level `hasWrite` wrapper.
+      // writes.
       // #641: creating tools record the portal session as provenance.
       tools.entity_record_create = new EntityRecordCreateTool().build(
         stationId,
@@ -1150,10 +1148,10 @@ export class ToolService {
     }
 
     // Capability-driven write gate (#121): drop any tool that declares a
-    // write when no attached connector instance permits writes. Replaces
-    // the pack-level `hasWrite` block; per-tool, so it covers any write
-    // tool in any pack. Custom webhook tools carry no capability yet
-    // (child I) and never write, so they are unaffected.
+    // write when no attached connector instance permits writes. Per-tool,
+    // so it covers any write tool in any pack. Custom webhook tools have no
+    // entry in ALL_TOOL_CAPABILITIES and can't declare a write, so they are
+    // unaffected.
     const writeGated = Object.keys(tools).filter((name) => {
       const cap = ALL_TOOL_CAPABILITIES[name];
       return cap !== undefined && isWriteGated(cap);

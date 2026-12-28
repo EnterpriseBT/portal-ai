@@ -63,9 +63,6 @@ export const Auth0UserProfileSchema = z
 
 export type Auth0UserProfile = z.infer<typeof Auth0UserProfileSchema>;
 
-/**
- * User profile API response payload.
- */
 export const Auth0UserProfileGetResponseSchema = z.object({
   profile: Auth0UserProfileSchema,
   lastLogin: z.number().nullable(),

@@ -70,6 +70,5 @@ export class CuratedViewFieldMappingsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const curatedViewFieldMappingsRepo =
   new CuratedViewFieldMappingsRepository();

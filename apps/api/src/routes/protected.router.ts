@@ -77,7 +77,6 @@ protectedRouter.use(
 // methods are gated when the org's term has expired; reads always pass.
 protectedRouter.use(requireOrgWritable);
 
-// Mount routers
 protectedRouter.use("/connector-config", connectorConfigRouter);
 protectedRouter.use("/profile", profileRouter);
 // #1179: before /organization, whose /:id routes would read "ai-models" as an id.

@@ -55,10 +55,7 @@ export const PageGrid = React.forwardRef<HTMLDivElement, PageGridProps>(
   }
 );
 
-/* ------------------------------------------------------------------ */
-
 export interface PageGridItemProps {
-  /** Content rendered inside the grid cell. */
   children: React.ReactNode;
   /** Number of columns this cell spans. Supports responsive values. */
   span?: ResponsiveValue<number>;

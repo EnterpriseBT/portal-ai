@@ -1,7 +1,7 @@
 /**
  * Custom RBAC policy authoring (#622 slice 3). CRUD over `kind:"custom"`
  * `permission_policies` + their statements, behind the three write-path gates
- * (CLAUDE.md → gate layering): the org **entitlement** (`customRbacEntitled`),
+ * below: the org **entitlement** (`customRbacEntitled`),
  * the owner/admin **capability** (`member.role.assign`), and the statement
  * **boundary** (`assertStatementsWithinBoundary` — an author can't grant beyond
  * their own set). System policies are immutable. Every mutation is audited.

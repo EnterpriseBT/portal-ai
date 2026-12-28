@@ -38,7 +38,6 @@ export interface ReaderRoleProbe {
   reason?: string;
 }
 
-/** Quote an identifier for interpolation into server-issued SQL. */
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }

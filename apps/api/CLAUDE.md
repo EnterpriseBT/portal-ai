@@ -53,7 +53,7 @@ Tool spend is **server-enforced**, never prompt-enforced (a cost gate the agent 
 
 - **Who-pays rule.** Units meter *application*-incurred cost only. **Built-in** tools that hit a Portal-paid third party or heavy compute (`web_search`→Tavily, GIS `geocode`) are charged against the org's per-cost-class allocation. **Custom/webhook** tools are org-hosted → **`resolveCallCost` returns 0, never charged**; their `costHint` is surfaced to the agent as *advisory* description text only (there's no Portal cost to enforce). See `docs/CUSTOM_TOOLPACK_INTEGRATION.md`.
 - **`free` is immune** — never charged, never denied, never rate-limited (even under an exhausted quota).
-- **Where state lives.** The durable per-org usage balance + Settings display are #172 (`usage` table, `UsageService`). The gate *charges* it (`UsageService.tryCharge`, an atomic conditional UPSERT — quota) and a Redis fixed-window counter (rate). Denials return a **typed tool result** (`TOOL_USAGE_RATE_LIMITED` / `TOOL_USAGE_QUOTA_EXCEEDED`), never a throw, so the agent relays them. Infra errors **fail open**. See `docs/TOOL_COST_GATE.spec.md` (#169).
+- **Where state lives.** The durable per-org usage balance + Settings display are #172 (`usage` table, `UsageService`). The gate *charges* it (`UsageService.tryCharge`, an atomic conditional UPSERT — quota) and a Redis fixed-window counter (rate). Denials return a **typed tool result** (`TOOL_USAGE_RATE_LIMITED` / `TOOL_USAGE_QUOTA_EXCEEDED`), never a throw, so the agent relays them. Infra errors **fail open**. (#169)
 - **A guard test asserts every tool (built-in and custom) is wrapped** — a new tool-construction path that bypasses the gate fails CI.
 
 ## Agent Prompt Prefix (#1232)
@@ -126,7 +126,7 @@ Emit `NULLS LAST` **only for nullable sort columns**: a plain btree serves `ASC 
 
 ### Adding a new repository
 
-Extend `Repository<TTable, TSelect, TInsert>` in `apps/api/src/db/repositories/`. The base class provides `findById`, `findMany`, `count`, `create`, `createMany`, `update`, `updateWhere`, `updateMany`, `softDelete`, `softDeleteMany`, `hardDelete`, `hardDeleteMany`. All reads/updates automatically skip soft-deleted rows (`deleted IS NOT NULL`).
+Extend `Repository<TTable, TSelect, TInsert>` in `apps/api/src/db/repositories/`. The base class provides `findById`, `findMany`, `count`, `create`, `createMany`, `update`, `updateWhere`, `updateMany`, `softDelete`, `softDeleteMany`, `hardDelete`, `hardDeleteMany`. All reads/updates automatically skip soft-deleted rows (they filter on `deleted IS NULL`).
 
 ## API Style Guide
 

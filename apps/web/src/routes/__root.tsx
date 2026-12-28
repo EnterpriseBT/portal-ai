@@ -11,7 +11,6 @@ import {
   useRegisterUpdateNoticeHidden,
 } from "../utils/update-notice.context";
 
-// Root route with minimal layout
 export const Route = createRootRoute({
   pendingComponent: LoadingRoute,
   component: RootComponent,

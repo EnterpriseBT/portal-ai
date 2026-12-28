@@ -240,8 +240,6 @@ const scrollFeedAwayFromBottom = (container: HTMLElement) => {
   fireEvent.scroll(el);
 };
 
-// ── Tests ─────────────────────────────────────────────────────────────
-
 describe("PortalSessionUI", () => {
   const defaultProps = {
     portalId: "portal-1",
@@ -801,8 +799,6 @@ describe("PortalSession (container) via PortalSessionUI", () => {
     ).toBeInTheDocument();
   });
 
-  // #1044: the container reads the station the portal already loads, so the
-  // empty conversation offers product help exactly where the pack is.
   // #1127: a caller granted read, not write, on someone else's portal would
   // have every send and reset refused; the composer says why and offers no
   // Reset.
@@ -828,6 +824,8 @@ describe("PortalSession (container) via PortalSessionUI", () => {
     ).not.toBeInTheDocument();
   });
 
+  // #1044: the container reads the station the portal already loads, so the
+  // empty conversation offers product help exactly where the pack is.
   it("offers product help when the portal's station has the Help pack", async () => {
     mockGetPortal.mockReturnValue(makeQueryResult([]));
     mockStationData.mockReturnValue({

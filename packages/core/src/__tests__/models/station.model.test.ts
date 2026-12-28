@@ -21,8 +21,6 @@ const validStationFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("StationSchema", () => {
   it("should accept valid data with all fields", () => {
     const data = {

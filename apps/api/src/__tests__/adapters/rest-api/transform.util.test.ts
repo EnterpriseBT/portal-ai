@@ -94,8 +94,6 @@ describe("applyTransform — discovery case 4 (filter + project)", () => {
   });
 });
 
-// ── Result-shape coercion ────────────────────────────────────────────
-
 describe("applyTransform — result-shape coercion", () => {
   it("wraps a single-object result into a one-element array", async () => {
     const result = await applyTransform("payload", {
@@ -123,8 +121,6 @@ describe("applyTransform — result-shape coercion", () => {
     expect(result.records).toEqual([]);
   });
 });
-
-// ── Error classification ─────────────────────────────────────────────
 
 describe("applyTransform — error classification", () => {
   it("classifies syntax errors as parse failures", async () => {
@@ -162,8 +158,6 @@ describe("applyTransform — sandbox isolation", () => {
     }
   });
 });
-
-// ── Performance smoke ────────────────────────────────────────────────
 
 describe("applyTransform — performance smoke", () => {
   it("handles 10 000 records (project + filter)", async () => {

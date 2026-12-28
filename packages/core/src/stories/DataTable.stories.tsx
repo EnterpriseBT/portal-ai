@@ -73,8 +73,6 @@ const rows = [
   },
 ];
 
-// ── Meta ────────────────────────────────────────────────────────────
-
 const meta = {
   title: "Components/DataTable",
   component: DataTable,

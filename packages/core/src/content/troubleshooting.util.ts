@@ -16,9 +16,7 @@
 export interface TroubleshootingEntry {
   /** What the user sees, as they'd describe it. The entry's title. */
   symptom: string;
-  /** Why it happens. */
   cause: string;
-  /** What to do about it. */
   fix: string;
   /** FAQ questions or glossary terms that explain more. */
   related?: { surface: "faq" | "glossary"; title: string }[];

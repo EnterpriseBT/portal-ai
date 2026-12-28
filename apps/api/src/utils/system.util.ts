@@ -20,7 +20,6 @@
 import { UUIDv4Factory, DateFactory } from "@portalai/core/utils";
 import { environment } from "../environment.js";
 
-/** Default timezone for the date factory. */
 const DEFAULT_TIMEZONE = "UTC";
 
 export const SYSTEM_ID_REQUIRED =
@@ -69,7 +68,7 @@ export class SystemUtilities {
    * Date factory bound to UTC by default.
    *
    * - `utc` — the default UTC {@link DateFactory}
-   * - `createDateFactory(timeZone)` — create a factory for a specific IANA zone
+   * - `tz(timeZone)` — create a factory for a specific IANA zone
    */
   static get utc() {
     return this._dateFactory;

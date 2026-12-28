@@ -48,7 +48,6 @@ import { visuallyHidden } from "./visually-hidden.js";
 export interface DataTableColumn {
   /** Unique key used to look up the value in each row. */
   key: string;
-  /** Display label for the column header. */
   label: string;
   /**
    * Accessible name for a header with no visible label (an actions column,
@@ -102,13 +101,10 @@ export interface DataTableSelection {
 }
 
 export interface DataTableBaseProps {
-  /** Column definitions. */
   columns: DataTableColumn[];
   /** Row data — each entry is a key→value map matching column keys. */
   rows: Record<string, unknown>[];
-  /** Currently sorted column key. */
   sortColumn?: string;
-  /** Current sort direction. */
   sortDirection?: "asc" | "desc";
   /** Called when a column header is clicked for sorting. */
   onSort?: (column: string) => void;

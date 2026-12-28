@@ -56,10 +56,6 @@ const lockedStrategy = {
   source: "user" as const,
 };
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("lockPlanIdentityToRowPosition", () => {
   it("locks kind: column identity to rowPosition", () => {
     const plan = basePlan({

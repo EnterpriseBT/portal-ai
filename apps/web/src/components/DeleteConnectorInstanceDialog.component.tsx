@@ -1,12 +1,8 @@
 import React from "react";
 
 import Alert from "@mui/material/Alert";
-import List from "@mui/material/List";
-import ListItem from "@mui/material/ListItem";
-import ListItemText from "@mui/material/ListItemText";
 import type { ConnectorInstanceImpact } from "@portalai/core/contracts";
 import {
-  CircularProgress,
   GatedButton,
   Modal,
   pendingGate,
@@ -15,6 +11,7 @@ import {
 } from "@portalai/core/ui";
 
 import { FormAlert } from "./FormAlert.component";
+import { ImpactSummaryUI } from "./ImpactSummary.component";
 import type { ServerError } from "../utils/api.util";
 
 export interface DeleteConnectorInstanceDialogProps {
@@ -37,47 +34,6 @@ const IMPACT_LABELS: { key: keyof ConnectorInstanceImpact; label: string }[] = [
   { key: "stations", label: "stations will be unlinked" },
   { key: "curatedViews", label: "curated views" },
 ];
-
-const ImpactSummary: React.FC<{
-  impact?: ConnectorInstanceImpact | null;
-  isLoading?: boolean;
-}> = ({ impact, isLoading }) => {
-  if (isLoading) {
-    return (
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <CircularProgress size={16} />
-        <Typography variant="body2" color="text.secondary">
-          Checking associated data...
-        </Typography>
-      </Stack>
-    );
-  }
-
-  if (!impact) return null;
-
-  const nonZeroItems = IMPACT_LABELS.filter(({ key }) => impact[key] > 0);
-
-  if (nonZeroItems.length === 0) {
-    return (
-      <Typography variant="body2" color="text.secondary">
-        No associated data found.
-      </Typography>
-    );
-  }
-
-  return (
-    <List dense disablePadding>
-      {nonZeroItems.map(({ key, label }) => (
-        <ListItem key={key} disableGutters sx={{ py: 0 }}>
-          <ListItemText
-            primary={`${impact[key]} ${label}`}
-            slotProps={{ primary: { variant: "body2" } }}
-          />
-        </ListItem>
-      ))}
-    </List>
-  );
-};
 
 export const DeleteConnectorInstanceDialog: React.FC<
   DeleteConnectorInstanceDialogProps
@@ -136,7 +92,17 @@ export const DeleteConnectorInstanceDialog: React.FC<
           <strong>{connectorInstanceName}</strong>?
         </Typography>
 
-        <ImpactSummary impact={impact} isLoading={isLoadingImpact} />
+        <ImpactSummaryUI
+          items={
+            impact
+              ? IMPACT_LABELS.map(({ key, label }) => ({
+                  count: impact[key],
+                  label,
+                }))
+              : null
+          }
+          isLoading={isLoadingImpact}
+        />
 
         <Alert severity="warning">
           This action will permanently delete all associated data listed above.

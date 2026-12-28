@@ -17,13 +17,10 @@ import {
 // ── Resolved column (merges column-definition + field-mapping fields) ─
 
 export const ResolvedColumnSchema = z.object({
-  /** Column definition key. */
   key: z.string(),
-  /** Column definition label. */
   label: z.string(),
-  /** Column definition data type. */
   type: ColumnDataTypeEnum,
-  /** Key used in normalizedData JSONB — may differ from `key` (field-mapping-level). */
+  /** Key used in a record's `normalizedData` — may differ from `key` (field-mapping-level). */
   normalizedKey: z.string(),
   /** Whether this field is required (field-mapping-level). */
   required: z.boolean(),

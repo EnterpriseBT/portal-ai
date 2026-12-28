@@ -1,9 +1,10 @@
 import type { Request } from "../types/request.js";
 /**
- * Google Sheets connector — OAuth2 dance routes.
+ * Google Sheets connector — OAuth2 dance, sheet selection and
+ * sheet-slice routes.
  *
- * Phase A: authorize + callback. The frontend opens the consent URL in a
- * popup; Google redirects to the callback with `code+state`; we exchange,
+ * The OAuth2 dance is authorize + callback. The frontend opens the consent
+ * URL in a popup; Google redirects to the callback with `code+state`; we exchange,
  * fetch the user's email, and persist a pending `ConnectorInstance`.
  *
  * Authorize is JWT-protected (the user is logged into Portals AI when they
@@ -225,7 +226,7 @@ googleSheetsConnectorPublicRouter.get(
 
 /**
  * Resolve a `connectorInstanceId` to an owned `ConnectorInstance` row.
- * Used by every Phase B/D route that operates on a specific instance.
+ * Used by every route that operates on a specific instance.
  *
  * - Throws 404 when the row doesn't exist, has been soft-deleted, is in
  *   another org or isn't readable (one answer for each, #713/#743).

@@ -93,7 +93,6 @@ const MAP_HEIGHT = 380;
  *  a pan of several steps is announced once. */
 const VIEW_ANNOUNCE_DELAY_MS = 500;
 
-/** A feature-state target (#796): MapLibre's `FeatureIdentifier`. */
 /** A feature's details to open on the map (#1320). */
 interface FeatureDetails {
   target: FeatureTarget | null;
@@ -104,6 +103,7 @@ interface FeatureDetails {
   listKey: string | null;
 }
 
+/** A feature-state target (#796): MapLibre's `FeatureIdentifier`. */
 interface FeatureTarget {
   source: string;
   sourceLayer?: string;

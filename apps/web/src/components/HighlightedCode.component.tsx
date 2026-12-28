@@ -21,7 +21,6 @@ export type HighlightLanguage =
   | "yaml";
 
 export interface HighlightedCodeProps {
-  /** Source code to render. */
   code: string;
   /**
    * Names the block for assistive technology ("Result", "Request body").

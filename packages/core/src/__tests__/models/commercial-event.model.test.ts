@@ -39,8 +39,6 @@ const OUTCOMES = [
   "foreign",
 ] as const;
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("CommercialEventSourceSchema (#568)", () => {
   it.each(["stripe", "aws_marketplace"])("accepts source %s", (source) => {
     expect(CommercialEventSourceSchema.safeParse(source).success).toBe(true);

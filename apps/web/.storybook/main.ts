@@ -14,7 +14,6 @@ const config: StorybookConfig = {
     builder: "@storybook/builder-vite"
   },
   viteFinal: async (config) => {
-    // Ensure path resolution matches the main Vite config
     return config;
   },
 };

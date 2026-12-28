@@ -66,10 +66,6 @@ beforeEach(() => {
   mockFindNames.mockResolvedValue([]);
 });
 
-// ---------------------------------------------------------------------------
-// listForCaller (#1036)
-// ---------------------------------------------------------------------------
-
 describe("StationQueryService.listForCaller (#1036)", () => {
   it("pages the stations and returns the total", async () => {
     mockFindMany.mockResolvedValue([station("s1"), station("s2")]);

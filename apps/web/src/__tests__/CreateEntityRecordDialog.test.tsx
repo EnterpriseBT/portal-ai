@@ -103,8 +103,6 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-// ── Rendering ────────────────────────────────────────────────────────
-
 describe("CreateEntityRecordDialog — rendering", () => {
   it("renders dialog title and fields when open={true}", () => {
     render(<CreateEntityRecordDialog zone={NY} {...defaultProps} />);
@@ -179,8 +177,6 @@ describe("CreateEntityRecordDialog — rendering", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("Default Name");
   });
 });
-
-// ── Submission ───────────────────────────────────────────────────────
 
 describe("CreateEntityRecordDialog — submission", () => {
   it("calls onSubmit with serialized normalizedData on Create click", async () => {
@@ -263,8 +259,6 @@ describe("CreateEntityRecordDialog — submission", () => {
   });
 });
 
-// ── Cancel / Close ───────────────────────────────────────────────────
-
 describe("CreateEntityRecordDialog — cancel", () => {
   it("calls onClose on Cancel click", async () => {
     render(<CreateEntityRecordDialog zone={NY} {...defaultProps} />);
@@ -272,8 +266,6 @@ describe("CreateEntityRecordDialog — cancel", () => {
     expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
   });
 });
-
-// ── Loading state ────────────────────────────────────────────────────
 
 describe("CreateEntityRecordDialog — loading", () => {
   it("shows Creating... and disables buttons when isPending", () => {
@@ -288,8 +280,6 @@ describe("CreateEntityRecordDialog — loading", () => {
     expect(screen.getByText("Cancel")).toHaveAttribute("aria-disabled", "true");
   });
 });
-
-// ── Server errors ────────────────────────────────────────────────────
 
 describe("CreateEntityRecordDialog — server errors", () => {
   it("renders FormAlert when serverError is provided", () => {
@@ -318,8 +308,6 @@ describe("CreateEntityRecordDialog — server errors", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
-
-// ── Field validation ─────────────────────────────────────────────────
 
 describe("CreateEntityRecordDialog — field validation", () => {
   it("shows required error for empty required field on submit", async () => {
@@ -374,8 +362,6 @@ describe("CreateEntityRecordDialog — field validation", () => {
     expect(screen.queryByText("Name is required")).not.toBeInTheDocument();
   });
 });
-
-// ── Date fields (#1398) ──────────────────────────────────────────────
 
 describe("CreateEntityRecordDialog — date fields (#1398)", () => {
   const dateColumns = [

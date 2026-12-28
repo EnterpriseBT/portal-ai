@@ -155,8 +155,7 @@ describe("createSandboxBridge — outbound sends", () => {
     bridge.dispose();
   });
 
-  // #278: the host drives this on container resize; it was implemented in
-  // #268 and never called from production code until now.
+  // #278: the host drives this on container resize.
   it("posts the new available size on sendResize", () => {
     const { iframe, posted } = makeIframe();
     const bridge = createSandboxBridge(iframe, INIT, makeCallbacks());

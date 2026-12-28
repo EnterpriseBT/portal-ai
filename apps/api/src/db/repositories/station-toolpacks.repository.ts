@@ -5,9 +5,6 @@
  * (identified by `builtin_slug`) or a custom pack (identified by
  * `organization_toolpack_id`). XOR is enforced by the table CHECK
  * and by the `StationToolpackSchema` Zod refinement.
- *
- * Phase 1 only writes built-in rows. The custom column is created
- * but unused until phase 2.
  */
 
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -38,7 +35,7 @@ const PACK_ORDER = [
 export interface ReplacePacksPayload {
   /** Built-in pack slugs to enable on the station. */
   builtinSlugs: string[];
-  /** Custom toolpack IDs to enable. Phase 1 always passes []. */
+  /** Custom toolpack IDs to enable. */
   organizationToolpackIds?: string[];
 }
 

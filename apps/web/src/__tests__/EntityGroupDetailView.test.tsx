@@ -144,8 +144,6 @@ const defaultProps = {
   deleteServerError: null,
 };
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("EntityGroupDetailViewUI", () => {
   beforeEach(() => {
     jest.clearAllMocks();

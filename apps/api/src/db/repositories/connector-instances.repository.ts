@@ -159,8 +159,6 @@ export class ConnectorInstancesRepository extends Repository<
 
   // ── Join queries ─────────────────────────────────────────────
 
-  /** Row shape returned by the LEFT JOIN query. */
-
   /**
    * Return instances with their associated connector definition attached.
    * Uses a LEFT JOIN so instances are returned even if the definition is missing.
@@ -207,7 +205,6 @@ export class ConnectorInstancesRepository extends Repository<
 
   // ── Custom queries ──────────────────────────────────────────
 
-  /** Find all instances for a given organization. */
   async findByOrganizationId(
     organizationId: string,
     client: DbClient = db
@@ -224,7 +221,6 @@ export class ConnectorInstancesRepository extends Repository<
     return decryptRows(rows);
   }
 
-  /** Find all instances of a given connector definition. */
   async findByConnectorDefinitionId(
     connectorDefinitionId: string,
     client: DbClient = db
@@ -241,7 +237,6 @@ export class ConnectorInstancesRepository extends Repository<
     return decryptRows(rows);
   }
 
-  /** Find a specific instance by org + definition + name. */
   async findByOrgDefinitionAndName(
     organizationId: string,
     connectorDefinitionId: string,
@@ -407,5 +402,4 @@ export class ConnectorInstancesRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const connectorInstancesRepo = new ConnectorInstancesRepository();

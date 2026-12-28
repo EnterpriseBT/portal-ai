@@ -1053,7 +1053,6 @@ async function fanOutBatch(args: {
       { entry, index },
     ])
   );
-  // Group successes by target.
   const perTarget = new Map<
     string,
     Array<{

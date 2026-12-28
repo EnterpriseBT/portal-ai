@@ -5,7 +5,7 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
  * User profile database model.
  * Extends BaseModel with user-specific fields sourced from Auth0.
  *
- * Sync with the Drizzle `user_profiles` table is enforced at compile
+ * Sync with the Drizzle `users` table is enforced at compile
  * time via `apps/api/src/db/schema/type-checks.ts` and at runtime
  * via drizzle-zod derived schemas in `apps/api/src/db/schema/zod.ts`.
  */

@@ -640,7 +640,6 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
 
     if (fromComposer) chatRef.current?.clear();
 
-    // Add optimistic user message to local state.
     const optimisticId = `optimistic-${Date.now()}`;
     streamActions.addLocalMessage({
       id: optimisticId,

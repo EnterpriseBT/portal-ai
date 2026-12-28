@@ -212,7 +212,6 @@ function applyClassificationsToRegion(
     if (!segs) return segs;
     return segs.map((s) => {
       if (s.kind !== "pivot") return s;
-      // Find the target-matched candidate for this segment.
       for (let i = 0; i < work.targets.length; i++) {
         const t = work.targets[i];
         if (t.kind !== "pivotSegment" || t.segmentId !== s.id) continue;
@@ -292,7 +291,7 @@ function applyClassificationsToRegion(
 }
 
 /**
- * Stage 7 — classify the logical fields a pivoted region emits. For each
+ * Stage 8 — classify the logical fields a pivoted region emits. For each
  * pivot segment, run the segment's `axisName` through the injected classifier
  * and persist the matched ColumnDefinition id on `segment.columnDefinitionId`.
  * Do the same for `region.cellValueField.name` → `cellValueField.columnDefinitionId`.

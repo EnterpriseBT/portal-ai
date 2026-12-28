@@ -232,8 +232,8 @@ describe("Portal map tile route (#316)", () => {
     await reconciler.reconcileEntity(entityId, db);
 
     // #599: attach a default (unrestricted) curated view for the entity and
-    // grant it to the owner — so the org-wide map-tile path (via station_views)
-    // and the per-user `runSqlQuery` both resolve it.
+    // grant it to the owner, so the map-tile path and `runSqlQuery`, both scoped
+    // to the user's granted views, resolve it.
     await attachCuratedView(dbTyped, {
       stationId,
       organizationId: orgId,

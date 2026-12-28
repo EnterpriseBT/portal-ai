@@ -1,9 +1,8 @@
 /**
  * Editable per-endpoint columns table for `EndpointColumnReview`.
  *
- * Slice 7 follow-up: rebuilds the bespoke MUI Table on top of the
- * shared `DataTable` from `@portalai/core/ui` so the layout, overflow,
- * and TableContainer wiring stay consistent with the rest of the app.
+ * Built on the shared `DataTable` from `@portalai/core/ui` so the
+ * layout, overflow, and TableContainer wiring stay consistent with the rest of the app.
  * Each cell renders a controlled MUI input (TextField / Select /
  * Checkbox / IconButton) via DataTable's per-column `render` callback;
  * row changes are dispatched by index to the parent.

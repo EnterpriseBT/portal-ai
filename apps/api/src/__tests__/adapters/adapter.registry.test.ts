@@ -33,14 +33,10 @@ function createStubAdapter(): ConnectorAdapter {
   };
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("ConnectorAdapterRegistry", () => {
   beforeEach(() => {
     ConnectorAdapterRegistry.clear();
   });
-
-  // ── find ─────────────────────────────────────────────────────────
 
   describe("find", () => {
     it("returns the correct adapter for a registered slug", () => {
@@ -66,8 +62,6 @@ describe("ConnectorAdapterRegistry", () => {
     });
   });
 
-  // ── register ────────────────────────────────────────────────────
-
   describe("register", () => {
     it("overwrites a previously registered adapter for the same slug", () => {
       const first = createStubAdapter();
@@ -80,8 +74,6 @@ describe("ConnectorAdapterRegistry", () => {
     });
   });
 
-  // ── has ─────────────────────────────────────────────────────────
-
   describe("has", () => {
     it("returns true for a registered slug", () => {
       ConnectorAdapterRegistry.register("csv", createStubAdapter());
@@ -92,8 +84,6 @@ describe("ConnectorAdapterRegistry", () => {
       expect(ConnectorAdapterRegistry.has("csv")).toBe(false);
     });
   });
-
-  // ── slugs ───────────────────────────────────────────────────────
 
   describe("slugs", () => {
     it("returns all registered slugs", () => {
@@ -112,8 +102,6 @@ describe("ConnectorAdapterRegistry", () => {
       expect(ConnectorAdapterRegistry.slugs()).toEqual([]);
     });
   });
-
-  // ── clear ───────────────────────────────────────────────────────
 
   describe("clear", () => {
     it("removes all registrations", () => {

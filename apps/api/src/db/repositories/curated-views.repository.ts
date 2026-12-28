@@ -2,9 +2,7 @@
  * Repository for the `curated_views` table (#599).
  *
  * Curated views are the member data-read path — a per-entity slice
- * (row filter + column projection). Slice 1 keeps this minimal (base
- * CRUD + org/entity/key finders); the session-resolution + include
- * logic lands in later slices.
+ * (row filter + column projection).
  */
 
 import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
@@ -220,5 +218,4 @@ export class CuratedViewsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const curatedViewsRepo = new CuratedViewsRepository();

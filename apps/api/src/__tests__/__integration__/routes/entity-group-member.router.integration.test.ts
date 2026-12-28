@@ -220,8 +220,6 @@ function createEntityRecord(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Entity Group Member Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -297,8 +295,6 @@ describe("Entity Group Member Router", () => {
     await connection.end();
   });
 
-  // ── GET /api/entity-groups/:id/members ──────────────────────────────
-
   describe("GET /api/entity-groups/:id/members", () => {
     it("should return members with enriched details", async () => {
       const { organizationId, groupId, connectorInstanceId } =
@@ -341,8 +337,6 @@ describe("Entity Group Member Router", () => {
       );
     });
   });
-
-  // ── POST /api/entity-groups/:id/members ─────────────────────────────
 
   describe("POST /api/entity-groups/:id/members", () => {
     it("should add a member, return 201", async () => {
@@ -482,8 +476,6 @@ describe("Entity Group Member Router", () => {
     });
   });
 
-  // ── PATCH /api/entity-groups/:id/members/:memberId ──────────────────
-
   describe("PATCH /api/entity-groups/:id/members/:memberId", () => {
     it("should update isPrimary correctly with transactional primary swap", async () => {
       const { organizationId, groupId, connectorInstanceId } =
@@ -563,7 +555,6 @@ describe("Entity Group Member Router", () => {
         .insert(fieldMappings)
         .values(mapping2 as never);
 
-      // Add member
       const addRes = await request(app)
         .post(`/api/entity-groups/${groupId}/members`)
         .set("Authorization", "Bearer test-token")
@@ -604,8 +595,6 @@ describe("Entity Group Member Router", () => {
     });
   });
 
-  // ── DELETE /api/entity-groups/:id/members/:memberId ─────────────────
-
   describe("DELETE /api/entity-groups/:id/members/:memberId", () => {
     it("should remove member, return 200", async () => {
       const { organizationId, groupId, connectorInstanceId } =
@@ -640,8 +629,6 @@ describe("Entity Group Member Router", () => {
       expect(listRes.body.payload.members).toHaveLength(0);
     });
   });
-
-  // ── GET /api/entity-groups/:id/members/overlap ──────────────────────
 
   describe("GET /api/entity-groups/:id/members/overlap", () => {
     it("should return overlap statistics", async () => {
@@ -775,8 +762,6 @@ describe("Entity Group Member Router", () => {
       expect(res.body.payload.overlapPercentage).toBeLessThanOrEqual(100);
     });
   });
-
-  // ── #685: a member id must belong to the URL's group and the caller's org
 
   // ── #745: schema failures name the field ───────────────────────────
 

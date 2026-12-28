@@ -344,7 +344,6 @@ entityGroupMemberRouter.post(
         );
       }
 
-      // Check for duplicate membership
       const existing =
         await DbService.repository.entityGroupMembers.findExisting(
           entityGroupId,
@@ -856,10 +855,7 @@ entityGroupMemberRouter.get(
 
       // Get target entity's distinct link field values via the
       // hydrated repo — `normalizedData` is rebuilt from the wide
-      // table (or the legacy JSONB column when the wide table is
-      // unreconciled). The key here is the column definition's `key`,
-      // matching the existing JSONB convention; the Phase-2 wide table
-      // exposes the same keys via the field-mapping's normalized_key.
+      // table. The key here is the column definition's `key`.
       // #433: unlimited read of a whole entity, and only `normalizedData` is
       // used — the raw `data` blob per row is pure OOM risk here.
       // #829: records are parts of their entity; the target entity is
@@ -881,7 +877,6 @@ entityGroupMemberRouter.get(
           .filter((v): v is string => v !== null)
       );
 
-      // Get existing members of the group
       const enrichedMembers = ObjectAccessService.readableGroupMembers(
         set,
         req.application!.metadata.organizationId,

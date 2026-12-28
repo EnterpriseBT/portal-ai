@@ -94,9 +94,9 @@ auth0 users roles add <user-id> --roles <role-id>
 auth0 apps update <client-id> --json         # callbacks, grant types
 ```
 
-## RBAC note (future)
+## RBAC note
 
-Auth0 **roles/permissions are manageable here**, but the app does **not** enforce them today — API authorization is by **org membership** (the `requireScope`/`requirePermission` middleware exists but is unwired). Wiring Auth0 RBAC into app authz is a future consideration; assigning an Auth0 role does not currently change app access.
+Auth0 **roles/permissions are manageable here**, but the app does **not** read them. Authorization is org membership plus the app's own policies, roles, groups and grants, stored in its database and checked by `PermissionService`; assigning an Auth0 role doesn't change app access.
 
 ## Gotchas
 

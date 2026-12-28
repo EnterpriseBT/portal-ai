@@ -3,8 +3,7 @@
  *
  * Two describe blocks — `resolveViewsForSession` view machinery (cases
  * 34–41; the org-wide `buildSessionViews` was retired in #643) and
- * `runSqlQuery` (cases 42–55 from
- * `docs/ENTITY_RECORDS_WIDE_TABLE_PHASE_3.spec.md`).
+ * `runSqlQuery` (cases 42–55).
  *
  * The shared `beforeEach` builds a station with three connector
  * entities — two read-capable (`contacts`, `deals`) and one with read

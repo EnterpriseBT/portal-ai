@@ -11,11 +11,7 @@ import {
   buildCoreModelFactory,
 } from "../test-utils.js";
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("OrganizationUserModelFactory", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should accept a CoreModelFactory", () => {
       const coreModelFactory = buildCoreModelFactory();
@@ -23,8 +19,6 @@ describe("OrganizationUserModelFactory", () => {
       expect(factory).toBeInstanceOf(OrganizationUserModelFactory);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     let factory: OrganizationUserModelFactory;

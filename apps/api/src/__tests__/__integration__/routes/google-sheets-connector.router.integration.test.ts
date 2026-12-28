@@ -680,9 +680,6 @@ describe("Google Sheets Connector Router — GET /callback", () => {
 });
 
 // ── Shared fixtures for the instance-scoped routes ─────────────────
-//
-// `mockDriveFetch` predates #408 and its name outlived the Drive proxy it
-// was written for; every surviving caller mocks a *Sheets* response.
 
 function mockGoogleFetch({
   status = 200,

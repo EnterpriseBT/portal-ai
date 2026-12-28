@@ -202,8 +202,6 @@ describe("Station Router", () => {
     await connection.end();
   });
 
-  // ── GET /api/stations ─────────────────────────────────────────────
-
   describe("GET /api/stations", () => {
     it("returns paginated list scoped to org", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -279,8 +277,6 @@ describe("Station Router", () => {
     });
   });
 
-  // ── GET /api/stations/:id ─────────────────────────────────────────
-
   describe("GET /api/stations/:id", () => {
     it("returns the station with instances", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -312,8 +308,6 @@ describe("Station Router", () => {
       expect(res.body.code).toBe(ApiCode.STATION_NOT_FOUND);
     });
   });
-
-  // ── POST /api/stations ────────────────────────────────────────────
 
   describe("POST /api/stations", () => {
     it("creates a station", async () => {
@@ -392,7 +386,6 @@ describe("Station Router", () => {
 
       expect(res.body.payload.station.id).toBeTruthy();
 
-      // Verify instance was created
       const instances = await (db as ReturnType<typeof drizzle>)
         .select()
         .from(stationInstances)
@@ -453,8 +446,6 @@ describe("Station Router", () => {
       expect(rows).toHaveLength(0);
     });
   });
-
-  // ── PATCH /api/stations/:id ───────────────────────────────────────
 
   describe("PATCH /api/stations/:id", () => {
     it("updates station name", async () => {
@@ -607,8 +598,6 @@ describe("Station Router", () => {
       expect(row.name).toBe(station.name);
     });
   });
-
-  // ── DELETE /api/stations/:id ──────────────────────────────────────
 
   // ── Built-in toolpack entitlement guard (#284) ────────────────────
   //

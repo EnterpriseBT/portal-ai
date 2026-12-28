@@ -117,10 +117,6 @@ function makeProps(
   };
 }
 
-// =============================================================================
-// usePagination Hook Tests
-// =============================================================================
-
 describe("usePagination", () => {
   describe("defaults", () => {
     it("should return default state", () => {
@@ -470,10 +466,6 @@ describe("usePagination", () => {
   });
 });
 
-// =============================================================================
-// PaginationToolbar Component Tests
-// =============================================================================
-
 describe("PaginationToolbar", () => {
   // #794: changes made through the toolbar are spoken once they settle.
   describe("result announcements", () => {
@@ -564,7 +556,6 @@ describe("PaginationToolbar", () => {
 
     it("should show clear button when search has value", () => {
       render(<PaginationToolbar {...makeProps({ search: "test" })} />);
-      // The close icon button should be present
       const input = screen.getByPlaceholderText("Search...");
       const container = input.closest(".MuiTextField-root")!;
       expect(
@@ -636,7 +627,6 @@ describe("PaginationToolbar", () => {
       );
 
       await user.click(screen.getByText("Filter"));
-      // MUI Switch renders an internal input with checkbox role
       expect(screen.getByText("No")).toBeInTheDocument();
     });
 
@@ -653,7 +643,6 @@ describe("PaginationToolbar", () => {
       );
 
       await user.click(screen.getByText("Filter"));
-      // Click the "No" label to toggle the switch
       await user.click(screen.getByText("No"));
       expect(onFilterValueChange).toHaveBeenCalledWith("isActive", "true");
     });
@@ -1141,7 +1130,7 @@ describe("PaginationToolbar", () => {
             search: "test",
             filterConfigs: allFilters,
             filters: { category: ["crm"], isActive: ["true"] },
-            activeFilterCount: 2, // updated to reflect single-select
+            activeFilterCount: 2,
             sortFields,
             currentPage: 2,
             totalPages: 5,
@@ -1420,10 +1409,6 @@ describe("usePagination — keyset mode (#433)", () => {
   });
 });
 
-// =============================================================================
-// #1072: toolbar quick toggles (`placement: "toolbar"`)
-// =============================================================================
-
 describe("PaginationToolbar — toolbar toggles (#1072)", () => {
   const quick: FilterConfig = {
     type: "boolean",
@@ -1623,10 +1608,6 @@ describe("PaginationToolbar — toolbar toggles (#1072)", () => {
     await expectNoAxeViolations(container);
   });
 });
-
-// =============================================================================
-// Incomplete filter dates (#1398)
-// =============================================================================
 
 describe("usePagination — incomplete filter dates (#1398)", () => {
   const due = (value: string | string[]) =>

@@ -64,8 +64,6 @@ function getSharedSubscriber(): Redis {
   return sharedSubscriber;
 }
 
-// ---------------------------------------------------------------------------
-
 export class JobEventsService {
   /**
    * Update job row in PostgreSQL AND publish event to Redis.
@@ -113,10 +111,8 @@ export class JobEventsService {
     if (status === "completed" || status === "failed")
       dbPatch.completedAt = now;
 
-    // Persist to PostgreSQL
     await DbService.repository.jobs.update(jobId, dbPatch);
 
-    // Broadcast via Redis Pub/Sub
     const event: JobUpdateEvent = {
       jobId,
       status,
@@ -384,7 +380,6 @@ export class JobEventsService {
     const channel = `${JOB_CHANNEL_PREFIX}${jobId}`;
     const sub = getSharedSubscriber();
 
-    // Track listener for this channel
     let listeners = channelListeners.get(channel);
     if (!listeners) {
       listeners = new Set();

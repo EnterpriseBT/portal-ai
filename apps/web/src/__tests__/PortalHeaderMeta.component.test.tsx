@@ -137,8 +137,6 @@ const usageFixture = {
   },
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("PortalHeaderMeta", () => {
   beforeEach(() => {
     mockStationsGet.mockReset();

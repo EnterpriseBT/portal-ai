@@ -67,7 +67,6 @@ function cappedOf(content: Record<string, unknown>) {
 
 const formatCount = (n: number) => n.toLocaleString("en-US");
 
-/** How many rows a summary says the result holds. */
 /**
  * #1267: a capped result's saved rows and its total as the model is told
  * them, live and in replayed history alike. A cut handle's rowCount is the

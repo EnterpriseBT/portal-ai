@@ -1,7 +1,3 @@
-/**
- * Repository for the `policy_attachments` table (#598).
- */
-
 import { and, eq, inArray } from "drizzle-orm";
 import type { PolicyPrincipalType } from "@portalai/core/models";
 import { PolicyAttachmentModelFactory } from "@portalai/core/models";

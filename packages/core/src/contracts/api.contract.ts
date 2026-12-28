@@ -15,9 +15,6 @@ export type ApiSuccessResponse<P> = {
   payload: P;
 };
 
-/**
- * API error response.
- */
 export const ApiErrorSchema = z.object({
   success: z.literal(false),
   message: z.string(),

@@ -264,10 +264,9 @@ export interface ConnectorAdapter {
    * sync requests (no preconditions beyond `syncInstance` existing)
    * omit the method entirely — the route assumes eligibility.
    *
-   * Examples: gsheets refuses when no layout plan is committed or the
-   * plan uses positional row identity; a future SQL adapter could
-   * refuse when credentials lack SELECT permission on the configured
-   * tables.
+   * Examples: gsheets refuses when no layout plan is committed; a
+   * future SQL adapter could refuse when credentials lack SELECT
+   * permission on the configured tables.
    *
    * Returns `{ ok: true }` on success or
    * `{ ok: false, reasonCode, reason, details? }` which the route

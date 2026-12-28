@@ -168,7 +168,6 @@ export class JobsService {
         JobsService.queueOptions(job)
       );
 
-      // 3. Store BullMQ reference
       await DbService.repository.jobs.update(job.id, {
         bullJobId: bullJob.id,
       });
@@ -180,7 +179,6 @@ export class JobsService {
       return { ...job, bullJobId: bullJob.id ?? null };
     } catch (err) {
       logger.error({ jobId: job.id, err }, "Failed to enqueue job");
-      // If enqueue fails, mark the job as failed
       await DbService.repository.jobs.update(job.id, {
         status: "failed",
         // #719: every org member reads `jobs.error`; a DB failure here (the
@@ -196,10 +194,6 @@ export class JobsService {
     }
   }
 
-  /**
-   * Find a single job by ID.
-   * Throws JOB_NOT_FOUND if not found.
-   */
   /**
    * #1304: store a job's result while it runs, without a status change or an
    * event: a batch job's checkpoint, which a retry resumes from and which

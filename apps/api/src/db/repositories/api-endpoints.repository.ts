@@ -5,12 +5,9 @@
  * instance. The repository exposes the joined read path used by every
  * REST API connector route and the helpers that keep the entity row +
  * config row in lockstep (created together, soft-deleted together).
- *
- * Phase 1: GET / POST only, pagination = 'none'. Phase 3 widens both via
- * the CHECK constraint relaxation and the Zod pagination union.
  */
 
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 
 import { apiEndpointConfigs, connectorEntities } from "../schema/index.js";
 import type {
@@ -253,17 +250,6 @@ export class ApiEndpointsRepository extends Repository<
 
     if (client) return work(client);
     return Repository.transaction((tx) => work(tx));
-  }
-
-  /** Hard delete by entity id — used only by integration tests teardown. */
-  async hardDeleteByEntityIds(
-    connectorEntityIds: string[],
-    client: DbClient = db
-  ): Promise<void> {
-    if (connectorEntityIds.length === 0) return;
-    await (client as typeof db)
-      .delete(apiEndpointConfigs)
-      .where(inArray(apiEndpointConfigs.connectorEntityId, connectorEntityIds));
   }
 }
 

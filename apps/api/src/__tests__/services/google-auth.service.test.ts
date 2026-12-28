@@ -263,10 +263,6 @@ describe("GoogleAuthService.exchangeCode", () => {
   });
 });
 
-// ── Slice 5 — fetchUserEmail ───────────────────────────────────────
-
-// ── Slice B2 — refreshAccessToken ─────────────────────────────────
-
 describe("GoogleAuthService.refreshAccessToken", () => {
   it("POSTs form-encoded body with grant_type=refresh_token (no redirect_uri)", async () => {
     const fetchMock = jest.fn<typeof fetch>().mockResolvedValue(
@@ -353,8 +349,6 @@ describe("GoogleAuthService.refreshAccessToken", () => {
     }
   });
 });
-
-// ── Slice 5 — fetchUserEmail ───────────────────────────────────────
 
 describe("GoogleAuthService.fetchUserEmail (existing)", () => {
   it("GETs userinfo with Bearer auth and returns the email on 200", async () => {

@@ -1,8 +1,6 @@
 /**
  * Advanced filter SQL generation against typed wide-table columns.
  *
- * Phase 2's read-path migration completed in slice 6: the legacy
- * JSONB-against-`entity_records.normalized_data` builder is gone.
  * Operator builders reference typed `er__<id>` columns via a
  * `columnRef(normalizedKey)` resolver supplied by the caller — no
  * JSONB casts, no regex guards.
@@ -47,9 +45,6 @@ export interface FilterValidationError {
   message: string;
 }
 
-/**
- * Type guard to distinguish result types.
- */
 export function isFilterError(
   result: FilterSQLResult | FilterValidationError
 ): result is FilterValidationError {

@@ -43,8 +43,7 @@ type Db = ReturnType<typeof drizzle>;
 /**
  * Reset re-runs `ApplicationService.provisionOrganizationWorkspace`, which
  * needs the `sandbox` connector definition to build the Playground station.
- * Without this row provisioning warns and skips, and the scaffolding
- * assertions below would pass vacuously.
+ * Without this row provisioning throws (#848) and the reset fails.
  */
 async function seedSandboxDefinition(db: Db): Promise<void> {
   const now = Date.now();
@@ -328,8 +327,7 @@ describe("ResetService integration tests (#295)", () => {
     it("hands back an org that still has its system column definitions (case 5)", async () => {
       // Found in the #295 smoke walk: reset deleted every
       // column_definition, including the `system: true` rows
-      // ApplicationService seeds at provisioning
-      // (application.service.ts:271) — so a reset org was missing
+      // ApplicationService seeds at provisioning — so a reset org was missing
       // scaffolding a fresh org has, a state the app never otherwise
       // produces.
       const colDefs = await db

@@ -138,8 +138,6 @@ describe("JobEventsService.transition — DB patch (#441)", () => {
   });
 });
 
-// ── transitionIfNonTerminal (#391) ───────────────────────────────────
-
 describe("JobEventsService.transitionIfNonTerminal (#391)", () => {
   beforeEach(() => {
     mockUpdate.mockReset().mockResolvedValue(undefined);

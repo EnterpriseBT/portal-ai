@@ -70,8 +70,6 @@ describe("QueryHandleEnvelopeSchema", () => {
   });
 });
 
-// ── matchedCount / matchedCountExact (#340) ──────────────────────────
-
 describe("matchedCount / matchedCountExact (#340)", () => {
   const base = {
     queryHandle: "qh-340",
@@ -115,8 +113,6 @@ describe("matchedCount / matchedCountExact (#340)", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── WidgetRefreshResponseSchema (#270) ───────────────────────────────
 
 describe("WidgetRefreshResponseSchema (#270)", () => {
   it("accepts the inline variant", () => {

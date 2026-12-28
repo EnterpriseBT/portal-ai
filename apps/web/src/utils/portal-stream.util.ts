@@ -464,7 +464,6 @@ export const usePortalStream = (
     [createSSEConnection, clearLocalMessages, endTurn, settle]
   );
 
-  // Cleanup EventSource on unmount.
   useEffect(() => {
     return () => {
       esRef.current?.close();

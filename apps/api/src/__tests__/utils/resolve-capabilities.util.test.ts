@@ -113,10 +113,6 @@ const {
 } = await import("../../utils/resolve-capabilities.util.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   jest.clearAllMocks();
   // #824: no directly attached connectors unless a case seeds them.
@@ -387,10 +383,6 @@ describe("assertWriteCapability (#1276)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// resolveStationCapabilities
-// ---------------------------------------------------------------------------
-
 describe("resolveStationCapabilities", () => {
   it("returns empty array for station with no instances", async () => {
     seedViewChain([]);
@@ -527,10 +519,6 @@ describe("resolveStationCapabilities", () => {
     expect(result[0].connectorInstanceId).toBe("ci-1");
   });
 });
-
-// ---------------------------------------------------------------------------
-// assertStationScope
-// ---------------------------------------------------------------------------
 
 // #824: the write gate counts the station's directly attached connectors as
 // well as those behind its views, matching the per-tool scope checks
@@ -670,10 +658,6 @@ describe("assertStationScope — station reach through views (#827)", () => {
     ).rejects.toMatchObject({ code: "STATION_SCOPE_VIOLATION" });
   });
 });
-
-// ---------------------------------------------------------------------------
-// resolveEntityCapabilities
-// ---------------------------------------------------------------------------
 
 describe("resolveEntityCapabilities", () => {
   it("returns capability map keyed by entity ID", async () => {

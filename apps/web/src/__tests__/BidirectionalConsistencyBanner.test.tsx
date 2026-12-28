@@ -16,8 +16,6 @@ const { render, screen, expectNoAxeViolations } = await import("./test-utils");
 const { BidirectionalConsistencyBannerUI, BidirectionalConsistencyBanner } =
   await import("../components/BidirectionalConsistencyBanner.component");
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("BidirectionalConsistencyBannerUI", () => {
   it("renders the warning message with source field and counts", () => {
     render(

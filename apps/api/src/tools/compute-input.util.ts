@@ -12,8 +12,6 @@
  *    method runs over — reading a handle server-side (never through the
  *    model context) or passing inline rows through — bounded by
  *    COMPUTE_MAX_ROWS.
- *
- * See docs/COMPUTE_TOOL_PURITY.spec.md.
  */
 
 import { z } from "zod";

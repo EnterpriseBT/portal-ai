@@ -46,8 +46,6 @@ function parseQs(url: string): Record<string, string> {
   return params;
 }
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("useInfiniteFilterOptions", () => {
   it("returns a fetchPage function and an empty labelMap initially", () => {
     const config = makeConfig();

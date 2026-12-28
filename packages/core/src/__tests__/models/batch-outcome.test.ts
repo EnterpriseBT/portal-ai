@@ -55,8 +55,7 @@ describe("classifyBatchOutcome (#410)", () => {
   });
 
   it("leaves non-batch results alone", () => {
-    // Seven of the nine job types are all-or-nothing and carry no per-item
-    // accounting. They must be untouched by this change.
+    // Most job types are all-or-nothing and carry no per-item accounting.
     expect(classifyBatchOutcome({ entitiesSynced: 3 })).toBe("completed");
     expect(classifyBatchOutcome({})).toBe("completed");
     expect(classifyBatchOutcome(null)).toBe("completed");

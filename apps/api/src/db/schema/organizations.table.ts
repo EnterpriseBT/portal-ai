@@ -12,9 +12,6 @@ import { baseColumns } from "./base.columns.js";
 import { users } from "./users.table.js";
 import { tiers } from "./tiers.table.js";
 
-/**
- * Organizations table.
- */
 export const organizations = pgTable(
   "organizations",
   {

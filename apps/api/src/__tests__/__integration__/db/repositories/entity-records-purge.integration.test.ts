@@ -22,7 +22,7 @@
  *    forever, and cannot delete one twice.
  *  - **The wide-table row goes with it, via the FK, not via code.** The
  *    `er__<id>` PK is `REFERENCES entity_records(id) ON DELETE CASCADE`
- *    (`wide-table-reconciler.service.ts:186`), so a hard DELETE reclaims the
+ *    (`wide-table-reconciler.service.ts`), so a hard DELETE reclaims the
  *    projection automatically. #423's comment says the same thing from the
  *    other direction — that cascade "never fires" on the soft-delete path
  *    precisely because it is an UPDATE. The ticket asked for an

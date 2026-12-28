@@ -7,8 +7,6 @@
  * Semantics mirror apps/api's repository layer (parity-pinned): every read
  * filters `deleted IS NULL`; every mutation is a single-row, id-scoped
  * statement stamping the audit columns.
- *
- * Slice 1: reads. Mutations land in slice 2.
  */
 
 import { randomUUID } from "node:crypto";
@@ -102,7 +100,6 @@ export interface AdminStore {
   close(): Promise<void>;
 }
 
-/** Store over an existing drizzle database (tests inject PGlite here). */
 /**
  * A case-insensitive "contains" that matches `term` literally (#1039): `\`,
  * `%` and `_` are escaped and the escape character is stated, so
@@ -115,6 +112,7 @@ function ilikeContains(column: SQLWrapper, term: string): SQL {
   return sql`${column} ILIKE ${"%" + escaped + "%"} ESCAPE '\\'`;
 }
 
+/** Store over an existing drizzle database (tests inject PGlite here). */
 export function createAdminStore(
   db: PostgresJsDatabase,
   onClose: () => Promise<void> = async () => {}

@@ -310,10 +310,9 @@ export function resolveColorBy(
   const { column } = colorBy;
   const scale = colorBy.scale;
 
-  // Interpolate: a continuous blend across a strictly-ascending numeric ramp,
-  // in the author's colours. MapLibre rejects duplicate/unsorted stops, so
-  // sort + dedupe; if fewer than two distinct anchors survive, fall through
-  // to step (never a broken expr).
+  // Interpolate: a continuous blend across a strictly-ascending numeric ramp.
+  // With fewer than two distinct values, fall through to step (never a broken
+  // expr).
   if (scale === "interpolate") {
     // #1022 (adversarial F1): the ramp is the theme's, held at 3:1 against
     // the basemap. Stored `stops` and `palette` give only the value range;
@@ -717,9 +716,8 @@ export function layerToMapLibre(
     }
   }
 
-  // Low-zoom aggregation (#330): a tiled layer renders as grid bins below the
-  // zoom threshold (server-side). Gate the raw layers to at/above the threshold
-  // and add a bin fill below it — colored by the same colorBy `match` (dominant
+  // Aggregation (#330): the server renders a dense tile of a tiled layer as
+  // grid bins. Add a bin fill — colored by the same colorBy `match` (dominant
   // category) when there's a colorBy, or a `_count` density ramp when there
   // isn't. Inline (non-tiled) layers are unaffected.
   // #337/#472: only "bins" kinds get square-grid aggregation. Lines resolve to

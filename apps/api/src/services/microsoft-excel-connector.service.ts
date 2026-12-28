@@ -1,20 +1,16 @@
 /**
  * Orchestrates the Microsoft 365 Excel OAuth callback into a
- * `ConnectorInstance`. Phase A scope:
+ * `ConnectorInstance`:
  *
  *   - Verifies the signed `state` token.
  *   - Exchanges the auth code for refresh + access + id tokens.
- *   - Decodes the id_token's `tid` claim to scope the instance to a
- *     specific Microsoft tenant. Personal MSAs use the well-known
+ *   - Decodes the id_token's `tid` claim to record the instance's
+ *     Microsoft tenant. Personal MSAs use the well-known
  *     personal tenant id `9188040d-6c67-4c5b-b112-36a304b66dad`.
  *   - Fetches Graph /me for UPN, email, displayName.
- *   - Find-or-update the per-(org, tenantId, microsoftAccountUpn)
- *     ConnectorInstance. The tenantId discriminator is what keeps a
- *     personal MSA and a work account that happen to share an email
- *     alias as **separate** instances.
+ *   - Creates a ConnectorInstance, or updates the one being reconnected.
  *
- * Phases B/D add `searchWorkbooks`, `selectWorkbook`, `sheetSlice`,
- * `resolveWorkbook`, and `fetchWorkbookForSync`.
+ * Also lists, selects, caches and re-fetches the instance's workbook.
  */
 
 import type { ConnectorSlug } from "../config/connector-types.config.js";
@@ -47,7 +43,6 @@ import { WorkbookCacheService } from "./workbook-cache.service.js";
 import { xlsxToCache } from "./workbook-adapters/xlsx.adapter.js";
 import { environment } from "../environment.js";
 import { workbookCacheKey } from "../utils/connector-cache-keys.util.js";
-import { decryptCredentials } from "../utils/crypto.util.js";
 import { OAuthStateError, verifyState } from "../utils/oauth-state.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { createLogger } from "../utils/logger.util.js";
@@ -246,10 +241,9 @@ export class MicrosoftExcelConnectorService {
   }
 
   /**
-   * List the user's `.xlsx` workbooks. Empty `search` returns the
-   * recently-modified set; non-empty hits Graph search with `q=`. The
-   * graph service post-filters to `.xlsx` mime + extension; this
-   * method only marshals the auth + result shape.
+   * List the user's `.xlsx` workbooks, `search` filtering by filename.
+   * The graph service walks the drive and filters; this method only
+   * marshals the auth + result shape.
    */
   static async searchWorkbooks(
     input: SearchWorkbooksInput
@@ -399,7 +393,7 @@ export class MicrosoftExcelConnectorService {
   }
 
   /**
-   * Cell-rectangle endpoint backed by the cached `WorkbookData`. Cache
+   * Cell-rectangle endpoint backed by the chunked workbook cache. Cache
    * miss is fatal — the editor session is responsible for re-calling
    * `selectWorkbook` to refill the cache after TTL.
    */
@@ -441,10 +435,10 @@ export class MicrosoftExcelConnectorService {
   }
 
   /**
-   * Resolve the cached `WorkbookData` for the layout-plan-draft
-   * dispatcher. Mirrors `GoogleSheetsConnectorService.resolveWorkbook`
-   * — cache miss is fatal, no S3 fallback (sync uses
-   * `fetchWorkbookForSync` instead, landed in Phase D).
+   * Build a lazy `Workbook` over the cached chunks for the
+   * layout-plan-draft dispatcher. Mirrors
+   * `GoogleSheetsConnectorService.resolveWorkbook` — cache miss is fatal,
+   * no S3 fallback (sync uses `fetchWorkbookForSync` instead).
    */
   static async resolveWorkbook(
     connectorInstanceId: string,
@@ -692,36 +686,6 @@ export class MicrosoftExcelConnectorService {
       nulStrippedValues: meta.nulStrippedValues ?? 0,
     };
   }
-
-  /**
-   * Linear scan over the org's microsoft-excel instances; matches by
-   * `(tenantId, microsoftAccountUpn)`. O(N) — acceptable for v1 (one
-   * human, 1–3 Microsoft accounts). Promote to a dedicated repository
-   * method when N becomes meaningful.
-   */
-  private static async findByTenantAndUpn(
-    organizationId: string,
-    connectorDefinitionId: string,
-    tenantId: string,
-    upn: string
-  ) {
-    const instances =
-      await DbService.repository.connectorInstances.findByOrgAndDefinition(
-        organizationId,
-        connectorDefinitionId
-      );
-    for (const instance of instances) {
-      const credentials = readCredentialsObject(instance.credentials);
-      if (!credentials) continue;
-      if (
-        credentials.microsoftAccountUpn === upn &&
-        credentials.tenantId === tenantId
-      ) {
-        return instance;
-      }
-    }
-    return undefined;
-  }
 }
 
 function stripXlsxExtension(name: string): string {
@@ -759,20 +723,6 @@ function mapGraphError(err: unknown): ApiError {
     ApiCode.MICROSOFT_EXCEL_FETCH_FAILED,
     err instanceof Error ? err.message : "Unknown error"
   );
-}
-
-function readCredentialsObject(value: unknown): Record<string, unknown> | null {
-  if (typeof value === "object" && value !== null) {
-    return value as Record<string, unknown>;
-  }
-  if (typeof value === "string") {
-    try {
-      return decryptCredentials(value) as unknown as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 /**

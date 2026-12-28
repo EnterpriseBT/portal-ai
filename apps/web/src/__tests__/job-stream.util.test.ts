@@ -102,10 +102,6 @@ const waitForConnection = async () => {
   return MockEventSource.lastInstance!;
 };
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("useJobStream", () => {
   beforeEach(() => {
     MockEventSource.reset();
@@ -504,10 +500,6 @@ describe("useJobStream", () => {
     expect(result.current.connectionStatus).toBe("connected");
   });
 });
-
-// ---------------------------------------------------------------------------
-// awaitJobCompletion (imperative variant)
-// ---------------------------------------------------------------------------
 
 describe("awaitJobCompletion", () => {
   beforeEach(() => {

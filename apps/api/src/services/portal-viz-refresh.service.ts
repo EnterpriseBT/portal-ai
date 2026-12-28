@@ -1,13 +1,13 @@
 /**
- * Widget refresh (#270): re-execute a persisted `d3` widget's durable pipeline
- * for live data, long after its ephemeral Redis handle has expired.
+ * Widget refresh (#270): re-execute a persisted widget's durable pipeline (a
+ * chart, map or table) for live data, long after its ephemeral Redis handle has expired.
  *
  * Reference-based by design (discovery D3): the caller names the widget by
  * `{ messageId, blockIndex }` and the server loads the *persisted* SQL from the
  * block — the client never supplies SQL, keeping the infiltration surface
  * minimal. Scope is gated on the message's own `organizationId` (the
  * authoritative owned row), and the SQL re-runs read-only under that org via
- * the same `resolveSqlDelivery` funnel `visualize_d3` used at mint time.
+ * the same `resolveSqlDelivery` funnel the tool used at mint time.
  */
 
 import type {

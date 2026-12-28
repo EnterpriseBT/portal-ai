@@ -13,7 +13,6 @@ export interface CancelWatchdog {
   setPid(pid: number | null): void;
   /** True once the watchdog saw the cancel and signalled the backend. */
   fired(): boolean;
-  /** Stop watching. */
   stop(): void;
 }
 

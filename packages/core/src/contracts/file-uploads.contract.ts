@@ -97,9 +97,8 @@ export const FileUploadParseSheetSchema = z.object({
 export type FileUploadParseSheet = z.infer<typeof FileUploadParseSheetSchema>;
 
 /**
- * Response from `POST /api/file-uploads/parse`. Phase 3 of the streaming
- * refactor (see `docs/LARGE_FILE_PARSE_STREAMING.plan.md`) pushed the
- * actual parse onto the shared async-jobs queue, so the route returns
+ * Response from `POST /api/file-uploads/parse`. The parse itself runs
+ * on the shared async-jobs queue, so the route returns
  * 202 with `{ uploadSessionId, jobId, status: "pending" }` and the
  * client awaits the job's completion via `/api/sse/jobs/:id/events`.
  * The preview payload (`FileUploadParseJobResult`) is delivered as the

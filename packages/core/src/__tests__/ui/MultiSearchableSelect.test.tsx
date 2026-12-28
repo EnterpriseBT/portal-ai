@@ -76,7 +76,6 @@ describe("MultiSearchableSelect", () => {
       />
     );
 
-    // Find the delete button on the "Apple" chip
     const appleChip = screen.getByText("Apple").closest(".MuiChip-root")!;
     const deleteBtn = appleChip.querySelector("[data-testid='CancelIcon']")!;
     await userEvent.click(deleteBtn);

@@ -40,8 +40,6 @@ function createTestServer(): Promise<http.Server> {
   });
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("gracefulShutdown", () => {
   let mocks: ReturnType<typeof createOrderedMocks>;
 

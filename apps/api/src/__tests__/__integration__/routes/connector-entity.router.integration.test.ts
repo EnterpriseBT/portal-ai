@@ -33,7 +33,6 @@ const MEMBER_SUB = "auth0|ci-ce-member";
 // Mutable so a single request can act as the owner or a plain member (#599).
 let currentSub = AUTH0_ID;
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: currentSub } } as never;
@@ -212,8 +211,6 @@ function createFieldMapping(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Connector Entity Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -232,8 +229,6 @@ describe("Connector Entity Router", () => {
     currentSub = AUTH0_ID;
     await connection.end();
   });
-
-  // ── GET /api/connector-entities ──────────────────────────────────
 
   describe("GET /api/connector-entities", () => {
     it("should return an empty list when no entities exist", async () => {
@@ -688,8 +683,6 @@ describe("Connector Entity Router", () => {
     });
   });
 
-  // ── GET /api/connector-entities/:id ──────────────────────────────
-
   describe("GET /api/connector-entities/:id", () => {
     it("should return 404 when entity does not exist", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
@@ -755,8 +748,6 @@ describe("Connector Entity Router", () => {
       expect(res.status).toBe(404);
     });
   });
-
-  // ── POST /api/connector-entities ─────────────────────────────────
 
   describe("POST /api/connector-entities", () => {
     it("should return 400 for invalid payload", async () => {
@@ -915,8 +906,6 @@ describe("Connector Entity Router", () => {
     });
   });
 
-  // ── DELETE /api/connector-entities/:id ───────────────────────────
-
   describe("DELETE /api/connector-entities/:id", () => {
     it("should return 404 when entity does not exist", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
@@ -1064,7 +1053,6 @@ describe("Connector Entity Router — Delete with Guards & Impact", () => {
     const mapping = createFieldMapping(organizationId, entityId, colDef.id);
     await db.insert(fieldMappings).values(mapping as never);
 
-    // Entity record
     const record = {
       id: generateId(),
       organizationId,
@@ -1147,8 +1135,6 @@ describe("Connector Entity Router — Delete with Guards & Impact", () => {
 
     return { colDef, mapping, record, tag, tagAssignment, group, member };
   }
-
-  // ── DELETE /api/connector-entities/:id ──────────────────────────
 
   describe("DELETE /api/connector-entities/:id (with guards)", () => {
     it("should return 422 CONNECTOR_INSTANCE_WRITE_DISABLED when instance lacks write capability", async () => {
@@ -1489,8 +1475,6 @@ describe("Connector Entity Router — Delete with Guards & Impact", () => {
     });
   });
 
-  // ── GET /api/connector-entities/:id/impact ─────────────────────
-
   describe("GET /api/connector-entities/:id/impact", () => {
     it("should return correct counts including refFieldMappings", async () => {
       const { organizationId, connectorInstanceId, entity } =
@@ -1638,8 +1622,6 @@ describe("Connector Entity Router — Delete with Guards & Impact", () => {
     });
   });
 });
-
-// ── GET /:id/running-jobs (#453) ─────────────────────────────────────
 
 describe("GET /api/connector-entities/:id/running-jobs (#453)", () => {
   let connection!: ReturnType<typeof postgres>;

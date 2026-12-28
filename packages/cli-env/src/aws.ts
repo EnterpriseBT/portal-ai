@@ -151,7 +151,7 @@ export async function getParam(
   const client = new SSMClient({ region: aws.region });
   try {
     // WithDecryption is a no-op for String params and required for
-    // SecureString — parity with the bash's `--with-decryption`.
+    // SecureString.
     const out = await client.send(
       new GetParameterCommand({ Name: paramName, WithDecryption: true })
     );

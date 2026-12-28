@@ -181,7 +181,6 @@ export const AsyncSearchableSelect: React.FC<AsyncSearchableSelectProps> = ({
         </span>
       )}
 
-      {/* Search input */}
       <MuiAutocomplete<SelectOption>
         options={options}
         value={null}

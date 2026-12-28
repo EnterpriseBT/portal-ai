@@ -15,10 +15,8 @@ import {
 import { IconName } from "@portalai/core/ui";
 
 /**
- * View types for the Settings → AI models section (#1178). They follow
- * `OrganizationAiModelRole` (#1179) and add what its GET doesn't return
- * yet, which #1180 supplies: each model's provider, the models the plan
- * excludes, and what each role sends.
+ * View types for the Settings → AI models section (#1178), built from
+ * `OrganizationAiModelRole` (#1179) by `toAiModelRoleViews`.
  */
 export interface AiModelOption {
   modelId: string;

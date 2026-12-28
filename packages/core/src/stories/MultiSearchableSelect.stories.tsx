@@ -58,8 +58,6 @@ const LARGE_DATASET: SelectOption[] = Array.from({ length: 200 }, (_, i) => ({
   label: `Item ${String(i + 1).padStart(3, "0")}`,
 }));
 
-// ── Meta ─────────────────────────────────────────────────────────────────────
-
 const meta = {
   title: "Components/Form/MultiSearchableSelect",
   parameters: { layout: "centered" },

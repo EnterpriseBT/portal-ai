@@ -1094,9 +1094,7 @@ export class AiService {
     }
   }
 
-  /** A single-shot structured call: the result's `object` matches `schema`.
-   *  The SDK's `generateObject` stays underneath until #1176 decides the
-   *  structured-output mode. */
+  /** A single-shot structured call: the result's `object` matches `schema`. */
   static async generateObject<S extends z.ZodType>(
     args: AiCallContext & {
       schema: S;

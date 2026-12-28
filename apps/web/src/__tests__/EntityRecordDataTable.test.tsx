@@ -40,8 +40,6 @@ const { render, screen, expectNoAxeViolations } = await import("./test-utils");
 const { EntityRecordDataTableUI } =
   await import("../components/EntityRecordDataTable.component");
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("EntityRecordDataTableUI", () => {
   const connectorEntityId = "test-entity-id";
 

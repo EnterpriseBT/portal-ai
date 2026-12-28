@@ -43,8 +43,6 @@ const validMemberWithDetails = {
   deletedBy: null,
 };
 
-// ── List request query ───────────────────────────────────────────────
-
 describe("EntityGroupListRequestQuerySchema", () => {
   it("should accept valid pagination + search params", () => {
     const result = EntityGroupListRequestQuerySchema.safeParse({
@@ -80,8 +78,6 @@ describe("EntityGroupListRequestQuerySchema", () => {
   });
 });
 
-// ── List response ────────────────────────────────────────────────────
-
 describe("EntityGroupListResponsePayloadSchema", () => {
   it("should accept a valid response payload", () => {
     const result = EntityGroupListResponsePayloadSchema.safeParse({
@@ -113,8 +109,6 @@ describe("EntityGroupListResponsePayloadSchema", () => {
   });
 });
 
-// ── Get response ─────────────────────────────────────────────────────
-
 describe("EntityGroupGetResponsePayloadSchema", () => {
   it("should accept a valid get response with members", () => {
     const result = EntityGroupGetResponsePayloadSchema.safeParse({
@@ -143,8 +137,6 @@ describe("EntityGroupGetResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create request body ──────────────────────────────────────────────
 
 describe("EntityGroupCreateRequestBodySchema", () => {
   it("should accept valid input", () => {
@@ -177,8 +169,6 @@ describe("EntityGroupCreateRequestBodySchema", () => {
   });
 });
 
-// ── Create response ──────────────────────────────────────────────────
-
 describe("EntityGroupCreateResponsePayloadSchema", () => {
   it("should accept a valid create response", () => {
     const result = EntityGroupCreateResponsePayloadSchema.safeParse({
@@ -187,8 +177,6 @@ describe("EntityGroupCreateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Update request body ──────────────────────────────────────────────
 
 describe("EntityGroupUpdateRequestBodySchema", () => {
   it("should accept partial update with name only", () => {
@@ -217,8 +205,6 @@ describe("EntityGroupUpdateRequestBodySchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Update response ──────────────────────────────────────────────────
 
 describe("EntityGroupUpdateResponsePayloadSchema", () => {
   it("should accept a valid update response", () => {

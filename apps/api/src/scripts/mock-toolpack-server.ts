@@ -151,7 +151,7 @@ function logHeaders(prefix: string, headers: Record<string, unknown>): void {
 //
 // Used by the four `nasa_diameter_avg_*` tools — they all wrap the
 // same per-record midpoint derivation but vary in their bulkDispatch
-// declaration so §4a–d of docs/LARGE_DATA_OPS.smoke.md can exercise:
+// declaration so a manual walk can exercise:
 //   a) happy path                — fast
 //   b) cost-acknowledgement gate — expensive
 //   c) not-bulk-dispatchable     — no_bulk (no bulkDispatch field)
@@ -520,7 +520,6 @@ function verboseLog(req: Request, res: Response, next: NextFunction): void {
     );
   }
 
-  // Print the response half once the response has been flushed.
   res.on("finish", () => {
     const ms = Date.now() - start;
     const status = capturedStatus || res.statusCode;

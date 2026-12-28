@@ -200,7 +200,6 @@ jest.unstable_mockModule("../../services/seat.service.js", () => ({
   SeatService: { getMember: mockGetMember },
 }));
 
-// buildAnalyticsTools
 const mockBuildAnalyticsTools =
   jest.fn<() => Promise<Record<string, unknown>>>();
 
@@ -437,7 +436,6 @@ async function* makeStream(
   }
 }
 
-/** Build a mock SseUtil. */
 function makeSse() {
   return {
     send: jest.fn(),
@@ -497,8 +495,6 @@ describe("PortalService", () => {
     });
     _idCounter = 0;
   });
-
-  // ── createPortal ─────────────────────────────────────────────────────────
 
   describe("createPortal", () => {
     it("returns portalId and stationContext on success", async () => {
@@ -659,7 +655,7 @@ describe("PortalService", () => {
     // #306 inverts a phase-1 pin. This case used to assert the opposite —
     // "throws … when only custom toolpack rows exist (phase 1)" — because
     // custom packs didn't reach the executor yet. #214 changed that:
-    // `buildAnalyticsTools` accepts builtin-OR-custom (`tools.service.ts:416`),
+    // `buildAnalyticsTools` accepts builtin-OR-custom,
     // so a custom-only station is a valid configuration and this guard was the
     // last thing making it unusable.
     it("opens a portal on a custom-only station", async () => {
@@ -715,19 +711,7 @@ describe("PortalService", () => {
     });
   });
 
-  // ── buildStationContext (#95) ─────────────────────────────────────────────
-
   describe("buildStationContext", () => {
-    // ── #307 regression ───────────────────────────────────────────────
-    //
-    // The packs used to be a caller-supplied argument. The streaming path
-    // passed `(station as any).toolPacks` — a field that does not exist on a
-    // station row — so every streamed turn built its context from `[]`,
-    // `splitBuiltinPacks` short-circuited on the empty input, and the prompt's
-    // capability surface (#284) was empty on every turn. The function now
-    // derives the packs from `station_toolpacks` itself and cannot be handed
-    // the wrong array.
-
     it("#674: carries the caller's attachment counts for the empty-station lines", async () => {
       const { buildStationContext } =
         await import("../../services/portal.service.js");
@@ -955,6 +939,9 @@ describe("PortalService", () => {
       expect(ctx.entityGroups).toEqual([]);
     });
 
+    // #307: the packs were a caller-supplied argument, and the streaming path
+    // passed a field a station row doesn't have, so every streamed turn built
+    // its context from `[]` and the prompt's capability surface (#284) was empty.
     it("derives the station's packs from the station id, unprompted", async () => {
       const { buildStationContext } =
         await import("../../services/portal.service.js");
@@ -1378,8 +1365,6 @@ describe("PortalService", () => {
       ]);
     });
   });
-
-  // ── getPortal ─────────────────────────────────────────────────────────────
 
   describe("getPortal", () => {
     it("returns portal, messages, and coreMessages", async () => {
@@ -1899,8 +1884,6 @@ describe("PortalService", () => {
     });
   });
 
-  // ── addMessage ────────────────────────────────────────────────────────────
-
   describe("addMessage", () => {
     it("persists a user message as a text block", async () => {
       const savedMsg = { id: "msg-new", role: "user", blocks: [] };
@@ -1939,8 +1922,6 @@ describe("PortalService", () => {
     });
   });
 
-  // ── resetPortal ──────────────────────────────────────────────────────────
-
   describe("resetPortal", () => {
     it("deletes all messages and returns count", async () => {
       mockFindById_portal.mockResolvedValue(PORTAL);
@@ -1969,8 +1950,6 @@ describe("PortalService", () => {
       });
     });
   });
-
-  // ── streamResponse ────────────────────────────────────────────────────────
 
   describe("streamResponse", () => {
     const stationContext = {
@@ -2692,8 +2671,6 @@ describe("PortalService", () => {
       expect(toolResultEvent[1].result.rows).toEqual(d3Result.rows);
     });
 
-    // ── system prompt: no entity groups ──────────────────────────────────────
-
     it("system prompt does NOT include Cross-Entity Relationships when entityGroups is empty", async () => {
       mockStreamText.mockReturnValue({
         fullStream: makeStream([{ type: "finish" }]),
@@ -2815,8 +2792,6 @@ describe("PortalService", () => {
       expect(ada[0]).toEqual(bo[0]);
       expect(ada[1]).not.toEqual(bo[1]);
     });
-
-    // ── system prompt: with entity groups ────────────────────────────────────
 
     it("system prompt includes Cross-Entity Relationships when entityGroups is non-empty", async () => {
       let capturedSystem: string | undefined;
@@ -3017,10 +2992,6 @@ describe("PortalService", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// resolveDisplayBlock — d3 (#269)
-// ---------------------------------------------------------------------------
-
 describe("resolveDisplayBlock → d3 (#269)", () => {
   const PROGRAM = "api.d3.select(api.container);";
 
@@ -3162,9 +3133,6 @@ describe("resolveDisplayBlock → data-table pipeline (#349)", () => {
   });
 });
 
-// resolveDisplayBlock — geo (#314)
-// ---------------------------------------------------------------------------
-
 describe("resolveDisplayBlock → geo (#314)", () => {
   const SPEC = {
     layers: [
@@ -3200,9 +3168,6 @@ describe("resolveDisplayBlock → geo (#314)", () => {
   });
 });
 
-// resolveDisplayBlock — help (#1049)
-// ---------------------------------------------------------------------------
-
 describe("resolveDisplayBlock → help (#1049)", () => {
   const HELP = {
     type: "help",
@@ -3236,9 +3201,6 @@ describe("resolveDisplayBlock → help (#1049)", () => {
     ).toBeNull();
   });
 });
-
-// resolveDisplayBlock — invitation (#847)
-// ---------------------------------------------------------------------------
 
 describe("resolveDisplayBlock → invitation (#847)", () => {
   const INVITATION = {
@@ -3390,9 +3352,6 @@ describe("endsOnSelfContainedBlocks (#1049)", () => {
     ).toBe(false);
   });
 });
-
-// resolveDisplayBlock — mutation-result variants
-// ---------------------------------------------------------------------------
 
 describe("resolveDisplayBlock → mutation-result", () => {
   // #1156: the arm parses MutationToolResultSchema, caps and carries extras.

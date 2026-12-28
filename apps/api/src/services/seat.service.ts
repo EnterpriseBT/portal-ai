@@ -63,12 +63,12 @@ export interface CallerToken {
   issuer: string | undefined;
 }
 
-/** Post-commit audit context supplied by the route (`ip` / `user-agent`). */
 /** An invitation email's admission against the per-org limit (#1184). */
 type EmailAdmission =
   | { kind: "admitted"; sendId: string }
   | { kind: "rate_limited"; retryAfterSeconds: number };
 
+/** Post-commit audit context supplied by the route (`ip` / `user-agent`). */
 export interface SeatAuditContext {
   sourceIp: string | null;
   userAgent: string | null;
@@ -86,7 +86,7 @@ export interface SeatAuditContext {
  * a free seat.
  */
 export class SeatService {
-  /** Invite an email to the caller's org at a role. Owner + admin only. */
+  /** Invite an email to the caller's org at a role. Needs `member.invite`. */
   static async invite(
     caller: PermissionContext,
     req: InviteCreateRequest,
@@ -191,7 +191,7 @@ export class SeatService {
     });
   }
 
-  /** The caller org's live pending invitations. Owner + admin only. */
+  /** The caller org's live pending invitations. Needs `member.invite`. */
   static async listInvitations(
     caller: PermissionContext
   ): Promise<InvitationResponse[]> {
@@ -220,7 +220,7 @@ export class SeatService {
     return MailerService.isEnabled();
   }
 
-  /** The caller org's members (membership joined to user). Owner + admin only. */
+  /** The caller org's members (membership joined to user). */
   static async listMembers(caller: PermissionContext): Promise<Member[]> {
     // #621 (Finding B): reading the roster requires only org membership — every
     // member can see who else is in the org (the ShareDialog's grantee picker
@@ -441,7 +441,7 @@ export class SeatService {
     return SeatService.toResponse(inv);
   }
 
-  /** Revoke a pending invitation. Owner + admin only. */
+  /** Revoke a pending invitation. Needs `member.invite`. */
   static async revoke(
     caller: PermissionContext,
     invitationId: string,
@@ -464,7 +464,8 @@ export class SeatService {
     return SeatService.toResponse(updated ?? { ...inv, status: "revoked" });
   }
 
-  /** Rotate the token + extend expiry on a pending invitation. Owner + admin. */
+  /** Rotate the token + extend expiry on a pending invitation. Needs
+   *  `member.invite`. */
   static async resend(
     caller: PermissionContext,
     invitationId: string,
@@ -664,7 +665,7 @@ export class SeatService {
   }
 
   /**
-   * Remove a member from the caller's org (owner + admin). Soft-deletes the
+   * Remove a member from the caller's org (`member.remove`). Soft-deletes the
    * membership. Refuses to remove the **last live owner** — that would strand
    * the org ownerless. The owner-count check + delete run under the seat lock
    * so two concurrent removals of two different owners can't both slip past the

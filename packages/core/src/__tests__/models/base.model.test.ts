@@ -33,11 +33,7 @@ const validData: TestModel = {
   name: "Test Entity",
 };
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("CoreModel", () => {
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should store partial data in _model", () => {
       const instance = new TestModelClass({ id: "1" } as Partial<TestModel>);
@@ -54,8 +50,6 @@ describe("CoreModel", () => {
       expect(instance.toJSON()).toEqual(validData);
     });
   });
-
-  // ── toJSON ──────────────────────────────────────────────────────
 
   describe("toJSON", () => {
     it("should return a deep clone of the internal model", () => {
@@ -75,16 +69,12 @@ describe("CoreModel", () => {
     });
   });
 
-  // ── schema ──────────────────────────────────────────────────────
-
   describe("schema", () => {
     it("should expose the Zod schema of the subclass", () => {
       const instance = new TestModelClass();
       expect(instance.schema).toBe(TestSchema);
     });
   });
-
-  // ── parse ──────────────────────────────────────────────────────
 
   describe("parse", () => {
     it("should return the parsed data for a valid complete model", () => {
@@ -132,8 +122,6 @@ describe("CoreModel", () => {
     });
   });
 
-  // ── validate ────────────────────────────────────────────────────
-
   describe("validate", () => {
     it("should return success for valid complete data", () => {
       const instance = new TestModelClass(validData);
@@ -175,8 +163,6 @@ describe("CoreModel", () => {
       expect(result.success).toBe(false);
     });
   });
-
-  // ── update ───────────────────────────────────────────────────────
 
   describe("update", () => {
     it("should merge partial data into the model", () => {
@@ -248,12 +234,8 @@ describe("CoreModel", () => {
   });
 });
 
-// ── CoreModelFactory ────────────────────────────────────────────────
-
 describe("CoreModelFactory", () => {
   const dateFactory = new DateFactory("UTC");
-
-  // ── Constructor ─────────────────────────────────────────────────
 
   describe("constructor", () => {
     it("should accept a dateFactory and use the default UUIDv4 id factory", () => {
@@ -303,8 +285,6 @@ describe("CoreModelFactory", () => {
       expect(json.created).toBeLessThanOrEqual(after);
     });
   });
-
-  // ── create ──────────────────────────────────────────────────────
 
   describe("create", () => {
     it("should return a CoreModel instance", () => {
@@ -391,8 +371,6 @@ describe("CoreModelFactory", () => {
   });
 });
 
-// ── ModelFactory ────────────────────────────────────────────────────
-
 describe("ModelFactory", () => {
   const dateFactory = new DateFactory("UTC");
 
@@ -423,8 +401,6 @@ describe("ModelFactory", () => {
     return new ItemModelFactory({ coreModelFactory });
   }
 
-  // ── Constructor ─────────────────────────────────────────────────
-
   describe("constructor", () => {
     it("should store the coreModelFactory", () => {
       const factory = buildFactory();
@@ -441,8 +417,6 @@ describe("ModelFactory", () => {
       expect(json.createdBy).toBe("user-1");
     });
   });
-
-  // ── create (via concrete subclass) ──────────────────────────────
 
   describe("create", () => {
     it("should return the concrete model type", () => {

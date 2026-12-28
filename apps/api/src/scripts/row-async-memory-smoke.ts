@@ -1,6 +1,5 @@
 /**
- * Standalone memory smoke for the row-async refactor — case 6 from
- * `docs/SPREADSHEET_PARSER_ROW_ASYNC.spec.md` §Tests.
+ * Standalone memory smoke for the row-async refactor.
  *
  * Drives `replay(plan, lazyWorkbook)` against a 50,000-row × 20-col
  * synthetic dataset whose rows are generated lazily by the

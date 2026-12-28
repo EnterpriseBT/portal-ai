@@ -27,10 +27,7 @@ const BASE: ProbeHashInput = {
   },
 };
 
-// Helper: typed deep clone for per-test mutation.
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-
-// ── Canonicalization ─────────────────────────────────────────────────
 
 describe("probeInputHash — canonicalization (key order invariance)", () => {
   it("treats different key order on endpoint.pagination as the same input", async () => {
@@ -58,8 +55,6 @@ describe("probeInputHash — canonicalization (key order invariance)", () => {
     expect(await probeInputHash(a)).toBe(await probeInputHash(b));
   });
 });
-
-// ── Per-field invalidation (endpoint config) ─────────────────────────
 
 describe("probeInputHash — endpoint field invalidation", () => {
   it("changes when endpoint.path changes", async () => {
@@ -197,8 +192,6 @@ describe("probeInputHash — pagination subfield invalidation", () => {
   }
 });
 
-// ── Display-only fields (rename-only) ────────────────────────────────
-
 describe("probeInputHash — display-only fields excluded from the hash", () => {
   it("ignores `endpoint.key` (rename-only field, not in projection)", async () => {
     const a = clone(BASE);
@@ -215,8 +208,6 @@ describe("probeInputHash — display-only fields excluded from the hash", () => 
     expect(await probeInputHash(a)).toBe(await probeInputHash(b));
   });
 });
-
-// ── Instance-level invalidation ──────────────────────────────────────
 
 describe("probeInputHash — instance-level invalidation", () => {
   it("changes when baseUrl changes", async () => {
@@ -244,8 +235,6 @@ describe("probeInputHash — instance-level invalidation", () => {
   });
 });
 
-// ── Credentials ──────────────────────────────────────────────────────
-
 describe("probeInputHash — credentials invalidation", () => {
   it("changes when a credentials secret changes", async () => {
     const b = clone(BASE);
@@ -264,8 +253,6 @@ describe("probeInputHash — credentials invalidation", () => {
   });
 });
 
-// ── organizationId ───────────────────────────────────────────────────
-
 describe("probeInputHash — organization scope", () => {
   it("changes when organizationId changes (server cache must not collide across orgs)", async () => {
     const b = clone(BASE);
@@ -273,8 +260,6 @@ describe("probeInputHash — organization scope", () => {
     expect(await probeInputHash(BASE)).not.toBe(await probeInputHash(b));
   });
 });
-
-// ── Defense in depth ─────────────────────────────────────────────────
 
 describe("probeInputHash — defense in depth", () => {
   it("ignores extra unrelated keys at the top level", async () => {
@@ -287,8 +272,6 @@ describe("probeInputHash — defense in depth", () => {
     expect(await probeInputHash(polluted)).toBe(baseHash);
   });
 });
-
-// ── Output shape + determinism ───────────────────────────────────────
 
 describe("probeInputHash — output shape", () => {
   it("returns 64 hex characters and is deterministic across consecutive calls", async () => {

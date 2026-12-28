@@ -57,4 +57,4 @@ The device flow needs a **CLI-type Auth0 application** per environment (Native a
 
 ## Testing
 
-`npm run test:unit`; AWS SDK, Auth0 HTTP and `child_process` are mocked (CI has no bastion, IAM secrets, or a human for the device flow). Live paths are verified by the manual checklist in `docs/CLI_DEPLOYED_ENV_ACCESS.smoke.md`.
+`npm run test:unit`; AWS SDK, Auth0 HTTP and `child_process` are mocked (CI has no bastion, IAM secrets, or a human for the device flow). Live paths are checked by hand.

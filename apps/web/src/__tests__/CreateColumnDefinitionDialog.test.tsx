@@ -24,7 +24,6 @@ describe("CreateColumnDefinitionDialog", () => {
     jest.clearAllMocks();
   });
 
-  // #1
   it("should render 'New Column Definition' title", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.getByText("New Column Definition")).toBeInTheDocument();
@@ -46,7 +45,6 @@ describe("CreateColumnDefinitionDialog", () => {
     await expectNoAxeViolations(await screen.findByRole("dialog"));
   });
 
-  // #2
   it("should render empty form fields with defaults", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.getByLabelText(/^Key/)).toHaveValue("");
@@ -54,13 +52,11 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(screen.getByLabelText(/^Type/)).toHaveTextContent("string");
   });
 
-  // #3
   it("should not render content when open is false", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} open={false} />);
     expect(screen.queryByText("New Column Definition")).not.toBeInTheDocument();
   });
 
-  // #4
   it("should show key validation error when submitting empty key", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -72,7 +68,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
   });
 
-  // #5
   it("should show key format error for invalid key", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.change(screen.getByLabelText(/^Key/), {
@@ -87,7 +82,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
   });
 
-  // #6
   it("should show label required error when submitting empty label", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.change(screen.getByLabelText(/^Key/), {
@@ -100,7 +94,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
   });
 
-  // #7
   it("should submit with correct payload for minimal valid form", async () => {
     const onSubmit = jest.fn();
     render(
@@ -131,7 +124,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #8
   it("should submit with all optional fields populated", async () => {
     const onSubmit = jest.fn();
     render(
@@ -174,7 +166,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #9
   it("should submit form on Enter key press (form submission)", async () => {
     const onSubmit = jest.fn();
     render(
@@ -192,7 +183,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #10
   it("should call onClose when Cancel is clicked", () => {
     const onClose = jest.fn();
     render(
@@ -202,7 +192,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  // #11
   it("should show 'Creating...' and disable buttons when pending", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} isPending={true} />);
     expect(screen.getByRole("button", { name: "Creating..." })).toHaveAttribute(
@@ -215,7 +204,6 @@ describe("CreateColumnDefinitionDialog", () => {
     );
   });
 
-  // #12
   it("should display server error message and code via FormAlert", () => {
     render(
       <CreateColumnDefinitionDialog
@@ -232,13 +220,11 @@ describe("CreateColumnDefinitionDialog", () => {
     ).toBeInTheDocument();
   });
 
-  // #13
   it("should not render FormAlert when serverError is null", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  // #14
   it("should have role='alert' on FormAlert when server error is present", () => {
     render(
       <CreateColumnDefinitionDialog
@@ -249,7 +235,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
-  // #15
   it("should show field error on blur for key field", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     const keyField = screen.getByLabelText(/^Key/);
@@ -262,7 +247,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #16
   it("should show field error on blur for label field", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     const labelField = screen.getByLabelText(/^Label/);
@@ -273,7 +257,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #17
   it("should set aria-invalid on key field when validation fails", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -285,7 +268,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #18
   it("should set aria-invalid on label field when validation fails", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -297,14 +279,12 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #19
   it("should have required attribute on key and label fields", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.getByLabelText(/^Key/)).toBeRequired();
     expect(screen.getByLabelText(/^Label/)).toBeRequired();
   });
 
-  // #20
   it("should auto-link aria-describedby to helper text via MUI", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     const keyInput = screen.getByLabelText(/^Key/);
@@ -312,7 +292,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(keyInput).toHaveAttribute("aria-describedby");
   });
 
-  // #21
   it("should render new fields: Validation Pattern, Validation Message, Canonical Format", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.getByLabelText(/^Validation Pattern/)).toBeInTheDocument();
@@ -320,7 +299,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(screen.getByLabelText(/^Canonical Format/)).toBeInTheDocument();
   });
 
-  // #22
   it("should NOT render removed fields: Required, Default Value, Format, Enum Values", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.queryByLabelText(/^Required/)).not.toBeInTheDocument();
@@ -329,7 +307,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(screen.queryByLabelText(/^Enum Values/)).not.toBeInTheDocument();
   });
 
-  // #23
   it("should not include 'currency' in type select options", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.mouseDown(screen.getByLabelText(/^Type/));
@@ -338,13 +315,11 @@ describe("CreateColumnDefinitionDialog", () => {
     ).not.toBeInTheDocument();
   });
 
-  // #24
   it("should render Validation Preset dropdown", () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     expect(screen.getByLabelText(/^Validation Preset/)).toBeInTheDocument();
   });
 
-  // #25
   it("should auto-populate validation fields when Email preset is selected", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.mouseDown(screen.getByLabelText(/^Validation Preset/));
@@ -359,7 +334,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #26
   it("should auto-populate validation fields when URL preset is selected", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.mouseDown(screen.getByLabelText(/^Validation Preset/));
@@ -374,7 +348,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #27
   it("should auto-populate validation fields when UUID preset is selected", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.mouseDown(screen.getByLabelText(/^Validation Preset/));
@@ -389,10 +362,8 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #28
   it("should allow manual editing of validation fields after preset selection", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
-    // Select a preset
     fireEvent.mouseDown(screen.getByLabelText(/^Validation Preset/));
     fireEvent.click(screen.getByRole("option", { name: "Email" }));
     await waitFor(() => {
@@ -400,7 +371,6 @@ describe("CreateColumnDefinitionDialog", () => {
         "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
       );
     });
-    // Manually override
     fireEvent.change(screen.getByLabelText(/^Validation Pattern/), {
       target: { value: "^custom@.*$" },
     });
@@ -409,7 +379,6 @@ describe("CreateColumnDefinitionDialog", () => {
     );
   });
 
-  // #29 — type-aware field disabling
   it("should disable validation fields when type does not support validation", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     // Change type to boolean (validation not supported)
@@ -425,7 +394,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #30 — type-aware canonical format disabling
   it("should disable canonical format when type does not support it", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     // Change type to boolean (no canonical format)
@@ -542,7 +510,6 @@ describe("CreateColumnDefinitionDialog", () => {
     ).toBeInTheDocument();
   });
 
-  // #31 — contextual helper text
   it("should show 'Not applicable' helper text for disabled validation fields", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.mouseDown(screen.getByLabelText(/^Type/));
@@ -554,7 +521,6 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #32 — regex validation
   it("should show error for invalid regex in validation pattern", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     fireEvent.change(screen.getByLabelText(/^Key/), {
@@ -575,7 +541,6 @@ describe("CreateColumnDefinitionDialog", () => {
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
   });
 
-  // #33 — type change clears incompatible fields
   it("should clear validation fields when switching to a type that does not support validation", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
     // Set validation fields first (type=string supports validation)
@@ -595,10 +560,8 @@ describe("CreateColumnDefinitionDialog", () => {
     });
   });
 
-  // #34
   it("should clear validation fields when None preset is selected", async () => {
     render(<CreateColumnDefinitionDialog {...defaultProps} />);
-    // Select Email first
     fireEvent.mouseDown(screen.getByLabelText(/^Validation Preset/));
     fireEvent.click(screen.getByRole("option", { name: "Email" }));
     await waitFor(() => {

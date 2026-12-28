@@ -4,10 +4,9 @@
  * `resolveCreatedBy` so an **instance-level** authored statement is checked
  * against the target object's *real* creator — an author who created X can
  * grant on X. Only management-plane objects with a `createdBy` + org scope are
- * resolvable; `field_mapping`/`entity_record` are data-plane (#599) and `view`
- * is not built yet, so they resolve to `null` (the boundary then rejects an
- * instance statement on them — fail-closed). Slice 5 extends this map with the
- * searchable-label lookup that powers the instance picker.
+ * resolvable; `field_mapping`/`entity_record` are data-plane (#599), so they
+ * resolve to `null` (the boundary then rejects an instance statement on them —
+ * fail-closed). The instance picker's label search is `RbacObjectSearchService`.
  *
  * #829: records and field mappings are parts of their entity with no
  * permission of their own, so they aren't objects here; `resolvePartOwner`

@@ -71,8 +71,6 @@ describe("StationsRepository Integration Tests", () => {
     } as StationInsert;
   }
 
-  // ── create ───────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert and return the full row", async () => {
       const data = makeStation({
@@ -87,8 +85,6 @@ describe("StationsRepository Integration Tests", () => {
       expect(created.organizationId).toBe(orgId);
     });
   });
-
-  // ── findById ───────────────────────────────────────────────────
 
   describe("findById", () => {
     it("should return the station by id", async () => {
@@ -110,8 +106,6 @@ describe("StationsRepository Integration Tests", () => {
       expect(found).toBeUndefined();
     });
   });
-
-  // ── findByOrganizationId ─────────────────────────────────────────
 
   describe("findByOrganizationId", () => {
     it("should return stations scoped to the organization", async () => {
@@ -139,8 +133,6 @@ describe("StationsRepository Integration Tests", () => {
     });
   });
 
-  // ── update ───────────────────────────────────────────────────────
-
   describe("update", () => {
     it("should modify fields and return updated row", async () => {
       const station = await repo.create(
@@ -158,8 +150,6 @@ describe("StationsRepository Integration Tests", () => {
       expect(updated?.description).toBe("new description");
     });
   });
-
-  // ── softDelete ───────────────────────────────────────────────────
 
   describe("softDelete", () => {
     it("should set deleted timestamp and exclude row from subsequent reads", async () => {

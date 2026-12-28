@@ -38,7 +38,6 @@ import {
 
 const AUTH0_ID = "auth0|ci-test-user";
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: AUTH0_ID } } as never;
@@ -353,8 +352,6 @@ function coerceForPgType(value: unknown, pgType: string | undefined): unknown {
   return value;
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Entity Record Router — Sorting", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -390,7 +387,6 @@ describe("Entity Record Router — Sorting", () => {
       db as ReturnType<typeof drizzle>
     );
 
-    // Insert entity records
     const rows = opts.records.map((data, i) =>
       createEntityRecord(
         organizationId,
@@ -707,8 +703,6 @@ describe("Entity Record Router — Sorting", () => {
       });
     });
   });
-
-  // ── Null / empty value handling ──────────────────────────────────
 
   describe("null and empty value handling", () => {
     it("should sort numeric column with missing values (nulls last)", async () => {
@@ -1195,8 +1189,6 @@ describe("Entity Record Router — Advanced Filters", () => {
     );
   }
 
-  // ── String filters ──────────────────────────────────────────────
-
   describe("string filters", () => {
     it("should filter by eq on string column", async () => {
       const { connectorEntityId } = await seedFilterData();
@@ -1309,8 +1301,6 @@ describe("Entity Record Router — Advanced Filters", () => {
     });
   });
 
-  // ── Numeric filters ─────────────────────────────────────────────
-
   describe("numeric filters", () => {
     it("should filter by gt on number column", async () => {
       const { connectorEntityId } = await seedFilterData();
@@ -1396,8 +1386,6 @@ describe("Entity Record Router — Advanced Filters", () => {
     });
   });
 
-  // ── Boolean filters ─────────────────────────────────────────────
-
   describe("boolean filters", () => {
     it("should filter by eq true on boolean column", async () => {
       const { connectorEntityId } = await seedFilterData();
@@ -1442,8 +1430,6 @@ describe("Entity Record Router — Advanced Filters", () => {
       expect(result).toContain("Diana");
     });
   });
-
-  // ── Date filters ────────────────────────────────────────────────
 
   describe("date filters", () => {
     it("should filter by gte on date column", async () => {
@@ -1539,8 +1525,6 @@ describe("Entity Record Router — Advanced Filters", () => {
       expect(names(res)).not.toContain("Eve");
     });
   });
-
-  // ── AND / OR combinators ────────────────────────────────────────
 
   describe("AND / OR combinators", () => {
     it("should combine conditions with AND", async () => {
@@ -1666,8 +1650,6 @@ describe("Entity Record Router — Advanced Filters", () => {
     });
   });
 
-  // ── Filters combined with search ────────────────────────────────
-
   // #805: a NUL in a search or filter value reached Postgres and 500ed.
   describe("NUL characters", () => {
     it("refuses a NUL in the search with 400", async () => {
@@ -1756,8 +1738,6 @@ describe("Entity Record Router — Advanced Filters", () => {
     });
   });
 
-  // ── Error handling ──────────────────────────────────────────────
-
   describe("error handling", () => {
     it("should return 400 for invalid base64 filters", async () => {
       const { connectorEntityId } = await seedFilterData();
@@ -1842,10 +1822,6 @@ describe("Entity Record Router — Advanced Filters", () => {
     });
   });
 });
-
-// Phase 2 slice 6 dropped the JSONB GIN index — the typed wide-table
-// columns are the indexed surface now. The legacy GIN-index tests are
-// obsolete and were removed.
 
 // ═══════════════════════════════════════════════════════════════════
 // GET /:recordId — Single record fetch
@@ -2450,7 +2426,6 @@ describe("Entity Record Router — Write Capability Deletes", () => {
         [row]
       );
 
-      // Delete
       await request(app)
         .delete(singleRecordUrl(connectorEntityId, row.id))
         .set("Authorization", "Bearer test-token");
@@ -2757,8 +2732,6 @@ describe("Entity Record Router — Write Capability Deletes", () => {
     });
   });
 });
-
-// ── Clear-all enqueue (#453) ─────────────────────────────────────────
 
 describe("Entity Record Router — Clear-all enqueue (#453)", () => {
   let connection!: ReturnType<typeof postgres>;

@@ -1,8 +1,7 @@
 /**
  * `portalops vars …` — the managed-config commands over the catalog (#192).
- * Read commands live here in slice 1; writes (set/apply/template) arrive in
- * slice 2. Library-first: these are plain async functions returning data —
- * bin.ts owns flags, guards, and printing.
+ * Library-first: these are plain async functions returning data, and the
+ * mutating ones guard and audit themselves. bin.ts owns flags and printing.
  */
 
 import fs from "node:fs";
@@ -113,7 +112,7 @@ async function fetchValue(
       ? await getSecret(def, entry.name)
       : await getParam(def, entry.name);
   } catch (err) {
-    // A missing key is "(unset)" (bash `|| true`); an authorization or
+    // A missing key is "(unset)"; an authorization or
     // configuration failure must PROPAGATE — silently reporting every key
     // as unset when credentials lapsed would be a lie.
     if (err instanceof EnvInfraError) return null;
@@ -143,7 +142,7 @@ export async function listVars(
 
 // ── get ──────────────────────────────────────────────────────────────
 
-/** One raw value — an explicit single read is never masked (bash parity). */
+/** One raw value — an explicit single read is never masked. */
 export async function getVar(
   def: EnvironmentDefinition,
   key: string
@@ -200,8 +199,7 @@ export async function setVar(
 // ── apply ────────────────────────────────────────────────────────────
 
 /** Parse a KEY=VALUE env file: skip blanks/comments, strip one matching pair
- *  of surrounding quotes, validate EVERY line before any write (bash parity,
- *  api-cli.sh:510-551). */
+ *  of surrounding quotes, validate EVERY line before any write. */
 function parseEnvFile(
   file: string,
   content: string

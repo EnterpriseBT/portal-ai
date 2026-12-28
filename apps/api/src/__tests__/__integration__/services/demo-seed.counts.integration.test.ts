@@ -47,7 +47,7 @@ describe("DemoSeedService (integration): counts", () => {
 
     const result = await DemoSeedService.seed({ orgId, stationId, rows: 0 });
 
-    // Instances created (Sandbox is not used until the transactions slice).
+    // Instances created (Sandbox is used only when transactions are seeded; rows is 0).
     expect(result.instances.map((i) => i.name).sort()).toEqual([
       "Demo API",
       "File Upload — CSV",

@@ -31,9 +31,7 @@ export interface DynamicRecordFieldProps {
   touched?: boolean;
   /** Ref for auto-focus (passed to first field in dialog). */
   inputRef?: React.Ref<HTMLInputElement>;
-  /** Called when the field loses focus. */
   onBlur?: () => void;
-  /** Disable the field (e.g., during submission). */
   disabled?: boolean;
   /**
    * Helper text shown while no error shows, read as the field's description

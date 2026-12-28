@@ -322,8 +322,6 @@ describe("reconcileFieldMappings — integration", () => {
       )) as FieldMappingSelect[];
   }
 
-  // ── Baseline + override happy paths ────────────────────────────────
-
   describe("column definitions outside the org catalog (#834)", () => {
     it("refuses a binding whose column definition isn't in the org catalog, writing nothing", async () => {
       await expect(
@@ -618,8 +616,6 @@ describe("reconcileFieldMappings — integration", () => {
       });
     });
   });
-
-  // ── Reference validation ───────────────────────────────────────────
 
   describe("reference validation", () => {
     it("accepts a reference binding pointing at a sibling staged entity", async () => {

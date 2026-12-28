@@ -377,7 +377,6 @@ describe("EditFieldMappingDialog", () => {
     await waitFor(() => {
       expect(screen.getByText(/trigger re-validation/)).toBeInTheDocument();
     });
-    // Confirm the revalidation
     fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(
@@ -413,7 +412,6 @@ describe("EditFieldMappingDialog", () => {
         fieldMapping={{ ...defaultFieldMapping, required: false }}
       />
     );
-    // Toggle required on
     const switches = screen.getAllByRole("switch");
     fireEvent.click(switches[1]); // Required switch
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

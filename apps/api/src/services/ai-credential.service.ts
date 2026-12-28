@@ -132,7 +132,6 @@ const notFound = () =>
     "Provider account not found"
   );
 
-/** Whether a unique violation (a concurrent save of the same name). */
 const isUniqueViolation = (err: unknown): boolean =>
   (err as { code?: unknown })?.code === UNIQUE_VIOLATION ||
   (err as { cause?: { code?: unknown } })?.cause?.code === UNIQUE_VIOLATION;

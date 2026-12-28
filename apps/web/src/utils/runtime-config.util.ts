@@ -219,7 +219,7 @@ export function shouldShowQaLogin(args: {
   );
 }
 
-/** Auth0 provider settings from the build-time env (dev-only fallback path). */
+/** Auth0 provider settings from the build-time env (SaaS and dev). */
 export function resolveAuth0Settings(): Auth0Settings {
   // `import.meta.env` does not exist outside a Vite build (jest, node scripts);
   // reading it here degrades to empty fields rather than throwing.

@@ -30,7 +30,7 @@ export const MAX_SAMPLES_PER_COLUMN = 5;
 /**
  * Probe samples are sliced to this many records before the heuristic
  * runs. The inference util itself doesn't slice; the adapter does.
- * Re-exported here so the adapter + tests share one source of truth.
+ * Defined here so the adapter + tests share one source of truth.
  */
 export const MAX_RECORDS_SCANNED = 25;
 

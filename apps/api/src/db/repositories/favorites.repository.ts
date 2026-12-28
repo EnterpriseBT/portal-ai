@@ -225,5 +225,4 @@ export class FavoritesRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const favoritesRepo = new FavoritesRepository();

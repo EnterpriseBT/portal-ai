@@ -11,11 +11,8 @@ import { alpha } from "@mui/material/styles";
 import { useRouter } from "@tanstack/react-router";
 
 export interface HttpErrorProps {
-  /** HTTP status code */
   statusCode: number;
-  /** Short title displayed as the heading */
   title: string;
-  /** Longer description below the heading */
   description?: string;
   /** Show a "Go back" button (default: true) */
   showBackButton?: boolean;

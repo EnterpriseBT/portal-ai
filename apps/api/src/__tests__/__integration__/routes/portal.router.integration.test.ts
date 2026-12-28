@@ -106,7 +106,7 @@ async function seedStationToolpacks(
 
 /**
  * Insert a station row and seed its toolpack join rows in one step,
- * matching the legacy `toolPacks` jsonb default of `["data_query"]`.
+ * defaulting to `["data_query"]`.
  */
 async function insertStation(
   db: ReturnType<typeof drizzle>,
@@ -155,8 +155,6 @@ describe("Portal Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── POST /api/portals ─────────────────────────────────────────────
 
   describe("POST /api/portals", () => {
     it("creates a portal for a valid station", async () => {
@@ -409,8 +407,6 @@ describe("Portal Router", () => {
       });
     });
   });
-
-  // ── GET /api/portals ──────────────────────────────────────────────
 
   describe("GET /api/portals", () => {
     it("returns portals scoped to org", async () => {
@@ -722,8 +718,6 @@ describe("Portal Router", () => {
     });
   });
 
-  // ── GET /api/portals/:id ──────────────────────────────────────────
-
   describe("GET /api/portals/:id", () => {
     it("returns portal with messages", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -757,8 +751,6 @@ describe("Portal Router", () => {
       expect(res.body.code).toBe(ApiCode.PORTAL_NOT_FOUND);
     });
   });
-
-  // ── DELETE /api/portals/:id ───────────────────────────────────────
 
   describe("DELETE /api/portals/:id", () => {
     it("soft-deletes a portal", async () => {
@@ -890,8 +882,6 @@ describe("Portal Router", () => {
       await request(app).delete(`/api/portals/${generateId()}`).expect(404);
     });
   });
-
-  // ── PATCH /api/portals/:id ───────────────────────────────────────
 
   describe("PATCH /api/portals/:id", () => {
     it("renames a portal", async () => {
@@ -1080,8 +1070,6 @@ describe("Portal Router", () => {
     });
   });
 
-  // ── DELETE /api/portals/:id/messages ──────────────────────────────
-
   describe("DELETE /api/portals/:id/messages", () => {
     // #1244: a turn's answer can't land in a conversation just cleared.
     it("answers 409 PORTAL_TURN_IN_PROGRESS while a turn runs, and clears once it ends", async () => {
@@ -1171,7 +1159,6 @@ describe("Portal Router", () => {
         .insert(portals)
         .values(portal as never);
 
-      // Seed two messages
       const baseTime = Date.now();
       await (db as ReturnType<typeof drizzle>)
         .insert(schema.portalMessages)

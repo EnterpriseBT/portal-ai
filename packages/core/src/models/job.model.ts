@@ -182,9 +182,8 @@ export type EntityDataDeleteResult = z.infer<
  * connector_sync — generic per-instance sync. The shared sync route
  * resolves the connector adapter via the instance's definition slug
  * and dispatches the full pipeline to `adapter.syncInstance`. Used by
- * every sync-capable connector (gsheets, future Microsoft Excel,
- * future SQL/database, etc.) — the metadata + result shape are
- * connector-agnostic.
+ * every sync-capable connector (Google Sheets, Microsoft Excel, REST
+ * API) — the metadata + result shape are connector-agnostic.
  */
 export const ConnectorSyncMetadataSchema = z.object({
   connectorInstanceId: z.string(),
@@ -291,8 +290,7 @@ export type ConnectorSyncResult = z.infer<typeof ConnectorSyncResultSchema>;
  * worker publishes the same preview payload the synchronous endpoint
  * used to return inline (`FileUploadParseJobResult` in
  * `contracts/file-uploads.contract.ts`); the frontend awaits it via
- * the existing `/api/sse/jobs/:id/events` stream. See
- * `docs/LARGE_FILE_PARSE_STREAMING.plan.md` §Phase 3.
+ * the existing `/api/sse/jobs/:id/events` stream.
  */
 export const FileUploadParseMetadataSchema = z.object({
   organizationId: z.string(),
@@ -680,7 +678,7 @@ export type BulkGeocodeResult = z.infer<typeof BulkGeocodeResultSchema>;
 
 /**
  * sql_query (#130 child E1) — the JOB-tier mode of `sql_query`. The runtime
- * escalates a long/expensive read here (see `TOOLPACK_TAXONOMY.spec.md` D8a):
+ * escalates a long/expensive read here:
  * it runs the validated portal SQL off the request thread at
  * `SQL_QUERY_JOB_TIMEOUT_MS` and stages the result as a handle, returning the
  * handle envelope so the awaiting tool hands it back like any `sql_query`

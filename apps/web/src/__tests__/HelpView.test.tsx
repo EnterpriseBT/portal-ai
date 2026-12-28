@@ -217,8 +217,6 @@ const renderControlled = (
     />
   );
 
-// ── 5.1 — HelpViewUI ────────────────────────────────────────────────
-
 describe("HelpViewUI", () => {
   it("renders six tabs labeled 'Getting Started', 'Glossary', 'FAQ', 'Troubleshooting', 'Functions', 'Version history'", () => {
     renderUI();
@@ -279,7 +277,6 @@ describe("HelpViewUI", () => {
     expect(
       screen.getByRole("tab", { name: "Getting Started" })
     ).toHaveAttribute("aria-selected", "true");
-    // Step content is visible
     expect(screen.getByText("Connect a data source")).toBeInTheDocument();
   });
 
@@ -423,14 +420,11 @@ describe("HelpViewUI", () => {
     );
     await user.click(within(faqEntry).getByText("Station"));
 
-    // Tab switched
     expect(screen.getByRole("tab", { name: "Glossary" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
-    // Glossary entry visible
     expect(screen.getByTestId("glossary-entry-station")).toBeInTheDocument();
-    // scrollIntoView called
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
@@ -582,8 +576,6 @@ describe("HelpViewUI (controlled by props)", () => {
   });
 });
 
-// ── 5.2 — HelpView container ────────────────────────────────────────
-
 describe("HelpView container", () => {
   it("mounts and renders the real glossary + FAQ + getting-started content", () => {
     render(<HelpView />);
@@ -592,7 +584,6 @@ describe("HelpView container", () => {
     expect(
       screen.getByRole("tab", { name: "Getting Started" })
     ).toHaveAttribute("aria-selected", "true");
-    // Header.
     expect(screen.getByRole("heading", { name: "Help" })).toBeInTheDocument();
   });
 
@@ -608,8 +599,6 @@ describe("HelpView container", () => {
     expect(screen.getAllByRole("tabpanel", { hidden: true })).toHaveLength(6);
   });
 });
-
-// ── 5.1c — Entry anchors (#365) ─────────────────────────────────────
 
 describe("HelpView container (release notes, #1128)", () => {
   it("acknowledges a pending release notice when the Version history tab opens", async () => {

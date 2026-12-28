@@ -93,14 +93,11 @@ function seedCollidingCustoms() {
   });
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("Toolpack collision warnings on station dialogs", () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  // Case 124
   it("CreateStationDialog renders the collision Alert when two attached custom packs share a tool name", () => {
     seedCollidingCustoms();
     const { rerender } = render(
@@ -113,24 +110,9 @@ describe("Toolpack collision warnings on station dialogs", () => {
       />
     );
 
-    // No collision until both colliding refs are in the form.toolPacks set;
-    // bypass the autocomplete UI by re-mounting with a controlled set
-    // injected via the form's initial state path — easiest path is to
-    // assert the warning by simulating the user's selection via the
-    // component's tag state. Because the dialog's INITIAL_FORM is
-    // ["data_query"], we type into the autocomplete's input to add the
-    // two colliding refs as freeSolo entries... but the component uses a
-    // closed-options list, so direct DOM manipulation is the cleanest
-    // path: render a fresh dialog and assert default state, then drive
-    // a remount that includes both colliding refs in initial state.
-    //
-    // Practical approach: the component reads initial toolPacks from
-    // INITIAL_FORM. To exercise the collision branch we'd need to
-    // simulate the autocomplete adding two custom refs. Instead, the
-    // EditStationDialog test below exercises the same code path with a
-    // real initial state — that test is the canonical assertion. For
-    // the Create dialog, we verify no false-positive: with the default
-    // single ["data_query"] selection there should be no warning.
+    // The Create dialog opens with no colliding packs selected, so this only
+    // checks there's no false positive; the EditStationDialog test below
+    // covers the warning, from real initial state.
     expect(
       screen.queryByTestId("toolpack-collision-warning")
     ).not.toBeInTheDocument();
@@ -146,7 +128,6 @@ describe("Toolpack collision warnings on station dialogs", () => {
     );
   });
 
-  // Case 125
   it("EditStationDialog renders the collision Alert when the station's existing toolPacks shadow a tool name", () => {
     seedCollidingCustoms();
     const station = {

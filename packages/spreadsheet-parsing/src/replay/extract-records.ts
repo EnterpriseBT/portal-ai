@@ -164,7 +164,6 @@ async function computeEffective(
     const segs = region.segmentsByAxis?.[axis];
     if (!segs || segs.length === 0) continue;
 
-    // Check for a dynamic tail segment.
     const tail = segs[segs.length - 1];
     const isDynamicPivot = tail.kind === "pivot" && tail.dynamic !== undefined;
 

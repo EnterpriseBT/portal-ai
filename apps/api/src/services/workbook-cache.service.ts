@@ -12,7 +12,7 @@ const logger = createLogger({ module: "workbook-cache" });
  * `FILE_UPLOAD_CACHE_TTL_SEC`. Streaming writer + chunk readers — bounded
  * memory regardless of total workbook size.
  *
- * Layout (see `docs/LARGE_FILE_PARSE_STREAMING.plan.md`):
+ * Layout:
  *
  *   {prefix}:meta                                 — JSON SessionMeta
  *   {prefix}:sheet:{sheetId}:rows:{chunkIdx}      — JSON dense row chunk
@@ -297,8 +297,3 @@ export const WorkbookCacheService = {
     }
   },
 };
-
-// The legacy single-blob `set/get/delete(cacheKey, WorkbookData)` API was
-// removed in Phase 4; all three pipelines (file-upload, google-sheets,
-// microsoft-excel) now use the chunked `beginSession` / `readRows` API
-// above. See `docs/LARGE_FILE_PARSE_STREAMING.plan.md` §Phase 4.

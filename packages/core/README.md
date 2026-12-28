@@ -196,7 +196,7 @@ Two rules keep it usable from a static-site generator, both enforced by
 Schemas + types originate in [`@portalai/spreadsheet-parsing`](../spreadsheet-parsing/README.md) and are re-exported here so API + web share one import site:
 
 - **Shapes**: `LayoutPlanSchema`, `RegionSchema`, `ColumnBindingSchema`, `SkipRuleSchema`, `HeaderStrategySchema`, `IdentityStrategySchema`, `WarningSchema`, `DriftReportSchema`, `WorkbookSchema`, `InterpretInputSchema`, `RegionHintSchema`
-- **Enums / constants**: `ORIENTATIONS`, `HEADER_AXES`, `BOUNDS_MODES`, `WARNING_CODES`, `WarningCode`, `DEFAULT_WARNING_SEVERITY`, `DEFAULT_UNTIL_EMPTY_TERMINATOR_COUNT`
+- **Enums / constants**: `WARNING_CODES`, `WarningCode`, `DEFAULT_WARNING_SEVERITY`
 - **Runtime**: `interpret`, `computeWorkbookFingerprint`, `makeWorkbook`, `makeSheetAccessor`
 - **LLM content**: `LlmBridge` namespace (prompt templates + response schemas + sampling helpers for api-side DI)
 - **Endpoint contracts**: `InterpretRequestBodySchema`, `InterpretResponsePayloadSchema`, `PatchLayoutPlanBodySchema`, `LayoutPlanResponsePayloadSchema`, `CommitLayoutPlanRequestBodySchema`, `LayoutPlanCommitResultSchema`

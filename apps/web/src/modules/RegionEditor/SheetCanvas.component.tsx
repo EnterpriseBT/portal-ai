@@ -404,9 +404,6 @@ export const SheetCanvasUI: React.FC<SheetCanvasUIProps> = ({
     autoScrollVelocityRef.current = { vx: 0, vy: 0 };
   }, []);
 
-  // Always-current tick callback — the ref is only invoked inside
-  // `requestAnimationFrame` handlers, so writing it in a layout-less effect
-  // (which runs after commit) is safe and avoids a ref-during-render lint error.
   // The corner button's keyboard activation reads the latest props through a
   // ref, so the memoized header row needn't rebuild for every parent render.
   const selectWholeSheetRef = useRef<() => void>(() => {});
@@ -423,6 +420,9 @@ export const SheetCanvasUI: React.FC<SheetCanvasUIProps> = ({
     };
   }, [readOnly, onRegionDraft, onCornerDraft, sheet.rowCount, sheet.colCount]);
 
+  // Always-current tick callback — the ref is only invoked inside
+  // `requestAnimationFrame` handlers, so writing it in a layout-less effect
+  // (which runs after commit) is safe and avoids a ref-during-render lint error.
   const runAutoScrollTickRef = useRef<() => void>(() => {});
   useEffect(() => {
     runAutoScrollTickRef.current = () => {
@@ -613,12 +613,6 @@ export const SheetCanvasUI: React.FC<SheetCanvasUIProps> = ({
         e.preventDefault();
         onRegionSelect(regionId);
         if (readOnly || !onRegionResize) return;
-        // (Pre-segment-adjustment-util era: this used to bail when
-        // the region had segments because moving / resizing would
-        // leave `positionCount` totals out of sync with the new
-        // span. `RegionDrawingStepUI`'s `handleBoundsChange` now
-        // auto-aligns the trailing segment on every bounds change
-        // so the gate is no longer needed.)
         // The region body sets local `touchAction: "none"`, so touch and
         // mouse take the same synchronous path: capture the pointer and
         // start a move op. A pointerup with no movement is still a clean
@@ -1952,13 +1946,10 @@ export const SheetCanvasUI: React.FC<SheetCanvasUIProps> = ({
                 sheet.colCount
               );
             }
-            // Resize / move are allowed on segmented regions now —
-            // `RegionDrawingStepUI`'s `handleBoundsChange` wraps the
-            // canvas's `onRegionResize` and auto-aligns the trailing
-            // segment on each axis with the new span. Previously
-            // this was gated on `!hasSegments` because positionCount
-            // totals could silently desync; that gate is no longer
-            // load-bearing.
+            // Segmented regions can be resized and moved too:
+            // `RegionDrawingStepUI`'s `handleBoundsChange` auto-aligns
+            // the trailing segment on each axis with the new span, so
+            // positionCount totals can't desync.
             return (
               <RegionOverlayUI
                 key={region.id}

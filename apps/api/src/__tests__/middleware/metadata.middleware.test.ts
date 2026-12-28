@@ -83,8 +83,6 @@ function createMocks(authPayload?: Record<string, unknown>) {
   return { req, res, next };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────────────
-
 describe("getApplicationMetadata", () => {
   beforeEach(() => {
     jest.clearAllMocks();

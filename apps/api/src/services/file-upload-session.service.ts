@@ -6,16 +6,18 @@
  *     rows in status `"pending"`.
  *   - `confirm` — HEADs the S3 object to verify the client's PUT succeeded,
  *     transitions the row to `"uploaded"`.
- *   - `parseSession` — streams every upload in a session from S3 directly
- *     into the chunked Redis cache (see workbook-cache.service.ts and
- *     docs/LARGE_FILE_PARSE_STREAMING.plan.md). Transitions rows to
- *     `"parsed"`. Returns a client-facing preview (inline cells or a
- *     slice flag per the inline-cells threshold).
+ *   - `parseSession` — validates the uploads and enqueues the
+ *     `file_upload_parse` job.
+ *   - `runParseSession` — the job's body: streams every upload in a session
+ *     from S3 directly into the chunked Redis cache (see
+ *     workbook-cache.service.ts). Transitions rows to `"parsed"`. Returns a
+ *     client-facing preview (inline cells or a slice flag per the
+ *     inline-cells threshold).
  *   - `sheetSlice` — serves cell rectangles by pulling row-chunks from the
  *     chunked cache, no full-sheet load.
  *   - `resolveWorkbook` — used by the layout-plan endpoints to look up a
  *     parsed workbook by session id, falling back to re-parse on cache
- *     miss. Reassembles `WorkbookData` from chunks for legacy consumers.
+ *     miss. Returns a lazy `Workbook` over the chunks.
  */
 
 import { and, inArray, lt } from "drizzle-orm";
@@ -718,7 +720,7 @@ export const FileUploadSessionService = {
 
   /**
    * Internal helper: load session meta and verify ownership against the
-   * DB rows tied to the session. Throws 404 / 403 instead of returning.
+   * DB rows tied to the session. Throws a 404 for either.
    */
   async requireSessionMeta(prefix: string, organizationId: string) {
     const meta = await WorkbookCacheService.getSessionMeta(prefix);

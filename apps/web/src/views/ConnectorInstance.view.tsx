@@ -599,7 +599,6 @@ export const ConnectorInstanceView = ({
                   </PageHeader>
                   <TagsDialogUI {...connectorTags.dialogProps(ci.name)} />
 
-                  {/* Section 2: Entities List */}
                   <PageSection
                     title="Entities"
                     icon={<Icon name={IconName.DataObject} />}

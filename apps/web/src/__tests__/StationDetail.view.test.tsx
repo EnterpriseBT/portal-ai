@@ -262,8 +262,6 @@ describe("StationDetailView — attachments (#674)", () => {
   });
 });
 
-// #1063: a member can't list the org's packs (the list mock answers none),
-// so the station read's names are what the chips show.
 // #1070, #1115: the page's Tags row reads this station's tags.
 describe("StationDetailView — tags (#1070)", () => {
   beforeEach(() => mockStationsGet.mockReset());
@@ -283,6 +281,8 @@ describe("StationDetailView — tags (#1070)", () => {
   });
 });
 
+// #1063: a member can't list the org's packs (the list mock answers none),
+// so the station read's names are what the chips show.
 describe("StationDetailView — custom pack names (#1063)", () => {
   it("names a custom pack from the station read", () => {
     mockStationsGet.mockReturnValue(

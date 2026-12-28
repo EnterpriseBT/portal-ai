@@ -96,12 +96,10 @@ export const WIDE_TABLE_METADATA_COLUMNS = [
 
 const METADATA_SET = new Set<string>(WIDE_TABLE_METADATA_COLUMNS);
 
-/** Quote a Postgres identifier. */
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-/** Single-quoted SQL string literal. */
 function quoteLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
@@ -358,8 +356,6 @@ export class WideTableStatementCache {
     const insertSqlTemplate =
       `INSERT INTO ${tableName} (${insertColList}) VALUES (${valuesList})` +
       ` ON CONFLICT (${quoteIdent("entity_record_id")}) DO UPDATE SET ${setClauses}`;
-
-    // ── New helpers ────────────────────────────────────────────────
 
     const normalizedDataJsonbExpr: AliasedExprBuilder = (alias = "w") => {
       const pairs = cols.map((c) => {

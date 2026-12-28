@@ -16,9 +16,8 @@ import {
   AGG_TILE_VERSION,
 } from "../../constants/large-data-ops.constants.js";
 
-// Anchor test that locks the documented values from
-// docs/LARGE_DATA_OPS_PHASE_1.spec.md § In scope item 6. If a constant
-// drifts from its spec'd value, the spec doc needs to drift first.
+// Anchor test that locks the specified values, so changing a limit is a
+// deliberate edit here too.
 
 describe("large-data-ops constants", () => {
   it("exports the resource-limit constants with the documented values", () => {

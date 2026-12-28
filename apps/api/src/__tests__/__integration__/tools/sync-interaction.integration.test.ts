@@ -228,8 +228,6 @@ async function seedStation(db: ReturnType<typeof drizzle>) {
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Sync-after-mutation interaction", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: ReturnType<typeof drizzle>;
@@ -292,7 +290,6 @@ describe("Sync-after-mutation interaction", () => {
   it("sync restores tool-deleted synced records", async () => {
     const s = await seedStation(db);
 
-    // Insert a synced record
     const syncRec = createSyncRecord(
       s.organizationId,
       s.connectorEntityId,
@@ -302,7 +299,6 @@ describe("Sync-after-mutation interaction", () => {
     );
     await db.insert(entityRecords).values(syncRec as never);
 
-    // Delete it via tool
     const deleteTool = new EntityRecordDeleteTool().build(
       s.stationId,
       s.userId
@@ -329,7 +325,6 @@ describe("Sync-after-mutation interaction", () => {
     );
     await db.insert(entityRecords).values(restoredRec as never);
 
-    // The restored record should exist
     const [restored] = await db
       .select()
       .from(entityRecords)
@@ -341,7 +336,6 @@ describe("Sync-after-mutation interaction", () => {
   it("sync overwrites tool-modified synced records", async () => {
     const s = await seedStation(db);
 
-    // Insert a synced record
     const syncRec = createSyncRecord(
       s.organizationId,
       s.connectorEntityId,
@@ -351,7 +345,6 @@ describe("Sync-after-mutation interaction", () => {
     );
     await db.insert(entityRecords).values(syncRec as never);
 
-    // Modify via tool
     const updateTool = new EntityRecordUpdateTool().build(
       s.stationId,
       s.userId

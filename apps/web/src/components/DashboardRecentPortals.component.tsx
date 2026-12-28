@@ -18,7 +18,6 @@ import { decideActionGate } from "../utils/action-gate.util";
 import { emptyListHelp } from "../utils/empty-list-help.util";
 import { RECENT_PORTALS_PARAMS } from "../utils/portal-launcher.context";
 
-/** A portal row on the dashboard. */
 export interface DashboardRecentPortal {
   id: string;
   name: string;

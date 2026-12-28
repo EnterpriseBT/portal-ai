@@ -103,7 +103,6 @@ describe("usePersistedTheme", () => {
         wrapper: createWrapper(),
       });
 
-      // Change to dark
       act(() => {
         result.current.setThemeName("brand.dark");
       });
@@ -114,7 +113,6 @@ describe("usePersistedTheme", () => {
         );
       });
 
-      // Change back to light
       act(() => {
         result.current.setThemeName("brand");
       });
@@ -157,13 +155,11 @@ describe("usePersistedTheme", () => {
       // Should use defaultTheme when localStorage fails
       expect(result.current.themeName).toBe("brand.dark");
 
-      // Should have logged a warning
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         "Failed to read from localStorage:",
         expect.any(Error)
       );
 
-      // Restore
       Storage.prototype.getItem = originalGetItem;
       consoleWarnSpy.mockRestore();
     });
@@ -189,7 +185,6 @@ describe("usePersistedTheme", () => {
       // Theme should still change in memory
       expect(result.current.themeName).toBe("brand.dark");
 
-      // Should have logged a warning
       await waitFor(() => {
         expect(consoleWarnSpy).toHaveBeenCalledWith(
           "Failed to save to localStorage:",
@@ -197,7 +192,6 @@ describe("usePersistedTheme", () => {
         );
       });
 
-      // Restore
       Storage.prototype.setItem = originalSetItem;
       consoleWarnSpy.mockRestore();
     });
@@ -243,7 +237,6 @@ describe("usePersistedTheme", () => {
 
       rerender();
 
-      // setThemeName should be the same reference
       expect(result.current.setThemeName).toBe(firstSetThemeName);
     });
   });

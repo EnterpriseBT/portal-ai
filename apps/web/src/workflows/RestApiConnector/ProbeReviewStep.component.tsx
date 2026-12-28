@@ -1,15 +1,10 @@
 /**
- * Step 3 — Probe & review columns. Replaces phase-1's
- * `FieldMappingsStep`. One section per configured endpoint, each
- * driving its own `EndpointColumnReview`.
+ * Step 3 — Probe & review columns. One section per configured endpoint,
+ * each driving its own `EndpointColumnReview`.
  *
- * In the *create* workflow, endpoints don't have `entityId`s yet, so
- * the probe SDK call can't fire. The step degrades to per-endpoint
- * manual-entry tables (the spec's "fallback to manual" path), and the
- * Re-probe button is rendered disabled with a tooltip pointing at the
- * limitation. The infrastructure (SuggestionChip, DegradationBanner,
- * InferredColumnsTable) is fully populated when an edit-mode workflow
- * (or future detail-view consumer) supplies entityIds + probe results.
+ * Endpoints don't have `entityId`s until Commit, so the workflow
+ * container probes each draft through `probeDraft` and passes the
+ * results in.
  */
 
 import React from "react";

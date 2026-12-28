@@ -2,9 +2,10 @@
  * In-frame bootstrap for the sandboxed D3 runtime (#268).
  *
  * Runs ONLY inside the sandboxed iframe (opaque origin, no-egress CSP —
- * see sandbox-srcdoc.util.ts). Loaded via `?raw` into the srcdoc; it is
- * never imported as a module, so it must stay standalone: no import/export,
- * ES5-compatible syntax, browser globals only.
+ * see sandbox-srcdoc.util.ts). vite.config.ts's chartSandbox() inlines it
+ * into the served sandbox document (#1285); it is never imported as a
+ * module, so it must stay standalone: no import/export, ES5-compatible
+ * syntax, browser globals only.
  *
  * Protocol (bridge.util.ts is the parent-side counterpart, v1):
  *   in:  init { nonce, program, params, theme, size, numbers }
@@ -73,29 +74,11 @@
   }
 
   /**
-   * Painted extent of #root's content, in CSS px, relative to #root's
-   * origin (#278).
-   *
-   * `scrollHeight` measures the DOM box, so it misses marks a program draws
-   * outside its declared SVG viewport (a force simulation settling past its
-   * band, a bottom axis, a legend) — those were painted, clipped, and
-   * silently unaccounted for. `getBBox()` returns the union of an SVG's
-   * descendants in user units regardless of the viewport, and
-   * `getScreenCTM()` converts to CSS px.
-   *
-   * Cost is O(top-level children of #root), never a walk over every mark,
-   * so a 10k-mark chart doesn't pay a measurement tax on each batch.
-   *
-   * Extents are measured from #root's origin: content painted at NEGATIVE
-   * coordinates is not recoverable by growing the frame (that would need a
-   * translate) and is a known limitation, not an oversight.
-   */
-  /**
    * Grow #root to the painted extent (#278).
    *
    * Measuring is not sufficient on its own: marks that escape the SVG
    * viewport also escape the BODY box, whose height is only the SVG's
-   * declared layout height — and the srcdoc's `overflow:hidden` clips them
+   * declared layout height — and the document's `overflow:hidden` clips them
    * there. The frame would grow and the content would still be invisible.
    * Sizing #root to the measurement makes the document box contain what was
    * painted, so nothing clips and no scrollbar can appear in either axis.
@@ -127,6 +110,24 @@
     appliedOffsetY = 0;
   }
 
+  /**
+   * Painted extent of #root's content, in CSS px, relative to #root's
+   * origin (#278).
+   *
+   * `scrollHeight` measures the DOM box, so it misses marks a program draws
+   * outside its declared SVG viewport (a force simulation settling past its
+   * band, a bottom axis, a legend) — those were painted, clipped, and
+   * silently unaccounted for. `getBBox()` returns the union of an SVG's
+   * descendants in user units regardless of the viewport, and
+   * `getScreenCTM()` converts to CSS px.
+   *
+   * Cost is O(top-level children of #root), never a walk over every mark,
+   * so a 10k-mark chart doesn't pay a measurement tax on each batch.
+   *
+   * Content painted at NEGATIVE coordinates can't be reached by growing the
+   * frame, so its overshoot is reported as `offsetX`/`offsetY` for applyExtent
+   * to shift into view.
+   */
   function measureContent() {
     // Compensated: scroll* includes any shift already applied.
     var fallback = {

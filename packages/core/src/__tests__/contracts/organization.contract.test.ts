@@ -86,8 +86,6 @@ describe("OrganizationGetResponseSchema (#620)", () => {
   });
 });
 
-// ── Delete request body ──────────────────────────────────────────────
-
 describe("OrganizationDeleteRequestSchema", () => {
   it("should accept a non-empty confirmationName", () => {
     const result = OrganizationDeleteRequestSchema.safeParse({
@@ -112,8 +110,6 @@ describe("OrganizationDeleteRequestSchema", () => {
   });
 });
 
-// ── Delete response payload ──────────────────────────────────────────
-
 describe("OrganizationDeleteResponseSchema", () => {
   it("should round-trip the deleted organization id", () => {
     const result = OrganizationDeleteResponseSchema.safeParse({ id: "org-1" });
@@ -128,8 +124,6 @@ describe("OrganizationDeleteResponseSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Set-the-set member roles request (#620, spec case 1) ─────────────
 
 describe("MemberRolesSetRequestSchema (#620/#622)", () => {
   it("accepts a non-empty roleSlugs array (system + custom slugs)", () => {

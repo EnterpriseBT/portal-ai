@@ -94,7 +94,6 @@ export function demoSeedHelpers(getDb: () => DbClient) {
     return { orgId, stationId: station.id };
   }
 
-  /** Connector-instance ids linked to a station. */
   async function linkedInstanceIds(stationId: string): Promise<Set<string>> {
     return new Set(
       (

@@ -1,10 +1,3 @@
-/**
- * Repository for the `column_definitions` table.
- *
- * Extends the generic {@link Repository} with organization-scoped queries
- * and key-based upserts.
- */
-
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import type { IndexColumn } from "drizzle-orm/pg-core";
 
@@ -49,7 +42,6 @@ export class ColumnDefinitionsRepository extends Repository<
       );
   }
 
-  /** Find all column definitions for an organization. */
   async findByOrganizationId(
     organizationId: string,
     client: DbClient = db
@@ -65,7 +57,6 @@ export class ColumnDefinitionsRepository extends Repository<
       )) as ColumnDefinitionSelect[];
   }
 
-  /** Find a single column definition by organization + key. */
   async findByKey(
     organizationId: string,
     key: string,
@@ -134,5 +125,4 @@ export class ColumnDefinitionsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const columnDefinitionsRepo = new ColumnDefinitionsRepository();

@@ -86,7 +86,7 @@ export interface TokenBundle {
    * The id_token returned with the auth-code grant. Held for callers
    * that want to decode tenant id + claims without a Graph round-trip
    * — `MicrosoftExcelConnectorService.handleCallback` decodes `tid`
-   * from here to scope the find-or-update.
+   * from here to record the instance's tenant.
    */
   idToken: string;
   expiresIn: number;

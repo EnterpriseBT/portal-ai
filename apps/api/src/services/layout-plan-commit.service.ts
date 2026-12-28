@@ -357,10 +357,10 @@ export class LayoutPlanCommitService {
         await wideTableReconcilerService.reconcileEntity(entity.id, tx);
 
         // Build the `recordFieldKey → normalizedKey` map the record writer
-        // needs so `entity_records.normalizedData` lines up with the
+        // needs so the wide-table values line up with the
         // `FieldMapping.normalizedKey` values reconcile wrote. Static field
-        // bindings expose values under `columnDefinitionId`; pivot +
-        // cellValueField bindings expose values under their source name —
+        // bindings expose values under their source-field name; pivot +
+        // cellValueField bindings under their axis or field name —
         // each binding declares its own `recordFieldKey` so the lookup is
         // uniform. Skip excluded bindings — they have no FieldMapping row.
         const normalizedKeyByRecordFieldKey = new Map<string, string>();
@@ -461,7 +461,7 @@ export class LayoutPlanCommitService {
         // Skip bindings without a columnDefinitionId — the schema's
         // refinement enforces this can only happen when `excluded: true`,
         // and excluded bindings contribute no FieldMapping row anyway
-        // (reconcile filters them at `field-mappings/reconcile.ts:133`).
+        // (`reconcileFieldMappings` filters them out).
         // Skipping here keeps the bucket strictly typed and avoids a
         // narrow-via-nonnull-assertion at the push site.
         if (!binding.columnDefinitionId) continue;
@@ -869,8 +869,8 @@ export class LayoutPlanCommitService {
   /**
    * Write one group's records into `entity_records` via
    * `upsertManyBySourceId`. Translates `ExtractedRecord.fields` (whose keys
-   * are either a `columnDefinitionId` for static field segments or a source
-   * name like `segment.axisName` / `cellValueField.name` for pivot regions)
+   * are the source-field name for static field segments, and
+   * `segment.axisName` / `cellValueField.name` for pivot regions)
    * into `normalizedData` keyed by the binding's resolved `normalizedKey` —
    * the same value reconcile wrote to `FieldMapping.normalizedKey`, so
    * downstream readers can look the record's fields up by the mapping's key.
@@ -1007,8 +1007,8 @@ export class LayoutPlanCommitService {
 
       const keyedData: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(record.fields)) {
-        // Map the record-field key (columnDefinitionId for statics, source
-        // name for pivot/cellValueField) to the same normalizedKey reconcile
+        // Map the record-field key (source-field name for statics, axis or
+        // field name for pivot/cellValueField) to the same normalizedKey reconcile
         // wrote on the FieldMapping. Catalog-key / raw-field-name remain as
         // last-resort fallbacks for entries no binding covered.
         const key =
@@ -1190,11 +1190,6 @@ export class LayoutPlanCommitService {
       }
     });
 
-    // `fieldMappings` is imported above only to satisfy the type-check that
-    // the soft-delete cascade tests reference this subtree consistently —
-    // actual mapping writes happen in reconcileFieldMappings.
-    void fieldMappings;
-
     return { created, updated, unchanged, invalid };
   }
 }
@@ -1205,7 +1200,7 @@ interface PlanBindingWithSource {
   /**
    * The key under which this binding's value will appear in
    * `ExtractedRecord.fields`. Replay emits static field-segment values keyed
-   * by `columnDefinitionId`, but pivot segment + cellValueField values are
+   * by source-field name, and pivot segment + cellValueField values
    * keyed by their human-readable name (axisName / cellValueField.name).
    * `writeRecords` consults this key to translate `record.fields` into
    * `normalizedData` keyed by the FieldMapping's normalizedKey.

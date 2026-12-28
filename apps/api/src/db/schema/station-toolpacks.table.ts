@@ -6,11 +6,7 @@ import { stations } from "./stations.table.js";
 /**
  * Station toolpacks join table.
  *
- * One row per (station, toolpack) assignment. Phase 1 only ever
- * populates `builtin_slug`; the `organization_toolpack_id` column is
- * created nullable here so phase 2's custom-toolpacks migration is
- * purely additive (it introduces the FK target table and starts
- * inserting rows into the existing column).
+ * One row per (station, toolpack) assignment.
  *
  * Exactly one of `builtin_slug` or `organization_toolpack_id` is
  * non-null per row, enforced by the XOR CHECK below and by the

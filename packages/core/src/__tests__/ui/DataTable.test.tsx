@@ -56,8 +56,6 @@ function ConfigHarness({
   );
 }
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("DataTable", () => {
   describe("rendering", () => {
     it("renders column headers", () => {
@@ -171,11 +169,9 @@ describe("DataTable", () => {
           emptyMessage="No records found"
         />
       );
-      // Column headers should still render
       expect(screen.getByText("Name")).toBeInTheDocument();
       expect(screen.getByText("Email")).toBeInTheDocument();
       expect(screen.getByText("Age")).toBeInTheDocument();
-      // Empty message should appear in a table cell
       expect(screen.getByText("No records found")).toBeInTheDocument();
     });
   });
@@ -213,7 +209,6 @@ describe("DataTable", () => {
 
     it("does not render sort labels when onSort is not provided", () => {
       render(<DataTable label="People" columns={columns} rows={rows} />);
-      // No aria-sort on any header
       const headers = screen.getAllByRole("columnheader");
       headers.forEach((h) => {
         expect(h).not.toHaveAttribute("aria-sort");

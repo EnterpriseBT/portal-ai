@@ -267,7 +267,6 @@ describe("extractRecords — matrix id 1b (rows × all-pivot 1 segment)", () => 
   });
 });
 
-// ── Matrix id 1c — 2 segments, no statics ──────────────────────────────────
 describe("extractRecords — matrix id 1c (rows × 2 segments, no statics)", () => {
   function region1c(): Region {
     return {
@@ -333,7 +332,6 @@ describe("extractRecords — matrix id 1c (rows × 2 segments, no statics)", () 
   });
 });
 
-// ── Matrix id 1d — statics + 1 segment ─────────────────────────────────────
 describe("extractRecords — matrix id 1d (rows × statics + 1 segment)", () => {
   function region1d(): Region {
     const base = appleRegion();
@@ -391,7 +389,6 @@ describe("extractRecords — matrix id 1d (rows × statics + 1 segment)", () => 
   });
 });
 
-// ── Matrix id 1f — mixed + skip ────────────────────────────────────────────
 describe("extractRecords — matrix id 1f (rows × statics + pivot + skip)", () => {
   function region1f(): Region {
     const base = appleRegion();
@@ -617,7 +614,6 @@ describe("extractRecords — matrix id 2e (cols × statics + 2 segments)", () =>
   });
 });
 
-// ── Matrix id 2b — cols all-pivot 1 segment ────────────────────────────────
 describe("extractRecords — matrix id 2b (cols × all-pivot 1 segment)", () => {
   function workbook2b() {
     return makeWorkbook({
@@ -675,7 +671,6 @@ describe("extractRecords — matrix id 2b (cols × all-pivot 1 segment)", () => 
   });
 });
 
-// ── Matrix id 2c — cols 2-segments, no statics ─────────────────────────────
 describe("extractRecords — matrix id 2c (cols × 2 segments, no statics)", () => {
   function workbook2c() {
     return makeWorkbook({
@@ -745,7 +740,6 @@ describe("extractRecords — matrix id 2c (cols × 2 segments, no statics)", () 
   });
 });
 
-// ── Matrix id 2d — cols statics + 1 segment ────────────────────────────────
 describe("extractRecords — matrix id 2d (cols × statics + 1 segment)", () => {
   function workbook2d() {
     return makeWorkbook({
@@ -806,7 +800,6 @@ describe("extractRecords — matrix id 2d (cols × statics + 1 segment)", () => 
   });
 });
 
-// ── Matrix id 2f — cols mixed + skip ───────────────────────────────────────
 describe("extractRecords — matrix id 2f (cols × statics + pivot + skip)", () => {
   function workbook2f() {
     return makeWorkbook({
@@ -960,9 +953,8 @@ describe("extractRecords — matrix id 1a (rows × all-field, round-trip)", () =
   });
 });
 
-// ── 2D crosstab — migrated from cells-as-records.test.ts ──────────────────
-// Original matrix id corresponds to the canonical "Quarterly revenue by
-// region" crosstab. Records emitted: 3 (quarters) × 3 (regions) = 9.
+// ── 2D crosstab ───────────────────────────────────────────────────────────
+// The canonical "Quarterly revenue by region" crosstab. Records emitted: 3 (quarters) × 3 (regions) = 9.
 describe("extractRecords — 2D crosstab (migrated from cells-as-records)", () => {
   function crosstabWorkbook() {
     return makeWorkbook({
@@ -1391,9 +1383,8 @@ describe("extractRecords — 2D crosstab with multiple pivot segments per axis",
       "cp-company__rp-quarter": { name: "revenue", nameSource: "user" },
       "cp-special__rp-quarter": { name: "headcount", nameSource: "user" },
     };
-    // Wait — the override key format is `${rowPivotId}__${colPivotId}`.
-    // Row-axis pivot is `rp-quarter`; column-axis pivots are `cp-company`
-    // and `cp-special`. Re-key correctly.
+    // The override key is `${rowPivotId}__${colPivotId}`: the row-axis pivot is
+    // `rp-quarter`; the column-axis pivots are `cp-company` and `cp-special`.
     region.intersectionCellValueFields = {
       "rp-quarter__cp-company": { name: "revenue", nameSource: "user" },
       "rp-quarter__cp-special": { name: "headcount", nameSource: "user" },

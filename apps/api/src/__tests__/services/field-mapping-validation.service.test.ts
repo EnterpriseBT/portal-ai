@@ -87,18 +87,10 @@ const { FieldMappingValidationService } =
   await import("../../services/field-mapping-validation.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   jest.clearAllMocks();
   mockTransaction.mockImplementation(async (fn) => fn("tx-mock"));
 });
-
-// ---------------------------------------------------------------------------
-// validateNormalizedKey
-// ---------------------------------------------------------------------------
 
 describe("FieldMappingValidationService.validateNormalizedKey", () => {
   it("accepts valid normalizedKey formats", () => {
@@ -144,10 +136,6 @@ describe("FieldMappingValidationService.validateNormalizedKey", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// validateNormalizedKeyUniqueness
-// ---------------------------------------------------------------------------
 
 describe("FieldMappingValidationService.validateNormalizedKeyUniqueness", () => {
   it("resolves when no duplicate exists", async () => {
@@ -201,10 +189,6 @@ describe("FieldMappingValidationService.validateNormalizedKeyUniqueness", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// validateEnumValues
-// ---------------------------------------------------------------------------
-
 describe("FieldMappingValidationService.validateEnumValues", () => {
   it("accepts null enumValues", () => {
     expect(() =>
@@ -246,10 +230,6 @@ describe("FieldMappingValidationService.validateEnumValues", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// validateFormat
-// ---------------------------------------------------------------------------
 
 describe("FieldMappingValidationService.validateFormat", () => {
   it("accepts null format for any type", () => {
@@ -332,10 +312,6 @@ describe("FieldMappingValidationService.validateFormat", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// validateDelete
-// ---------------------------------------------------------------------------
-
 describe("FieldMappingValidationService.validateDelete", () => {
   it("passes when entity has no records", async () => {
     mockFindMappingById.mockResolvedValue({
@@ -363,10 +339,6 @@ describe("FieldMappingValidationService.validateDelete", () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// executeDelete
-// ---------------------------------------------------------------------------
 
 describe("FieldMappingValidationService.executeDelete", () => {
   it("cascade soft-deletes group members", async () => {

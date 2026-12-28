@@ -3,7 +3,6 @@ import React from "react";
 import { Box } from "@portalai/core/ui";
 
 export interface TagColorDotUIProps {
-  /** The tag's own colour. */
   color: string;
   /** Diameter in px: 12 beside a chip or option label, 16 on a card. */
   size?: 12 | 16;

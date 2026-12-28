@@ -1,12 +1,11 @@
 /**
- * Sync URL validation for custom-toolpack endpoint URLs — phase 6.
+ * Sync URL validation for custom-toolpack endpoint URLs.
  *
- * Mirror of `apps/api/src/utils/url-safety.util.ts`'s
- * `validateToolpackUrl` half. Lives in `packages/core` so the Zod
+ * Lives in `packages/core` so the Zod
  * refinement on `ToolpackEndpointsSchema` can call it from the
  * contract layer (which mustn't depend on `apps/api`). The
  * authoritative DNS-rebinding-resistant guard is the call-time
- * validator in `apps/api/src/utils/url-safety.util.ts` — this
+ * check in `apps/api/src/utils/guarded-fetch.util.ts` — this
  * function only catches obvious mistakes at registration time so
  * the UI can give immediate feedback.
  *

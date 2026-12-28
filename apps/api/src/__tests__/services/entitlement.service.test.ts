@@ -85,8 +85,6 @@ beforeEach(() => {
   mockResolveTier.mockResolvedValue(makePolicy());
 });
 
-// ── splitBuiltinPacks ─────────────────────────────────────────────────
-
 describe("EntitlementService.splitBuiltinPacks (#284)", () => {
   it("splits configured slugs into effective and unentitled, preserving order", async () => {
     const split = await EntitlementService.splitBuiltinPacks(ORG_ID, [
@@ -149,8 +147,6 @@ describe("EntitlementService.splitBuiltinPacks (#284)", () => {
   });
 });
 
-// ── customRbacEntitled (#622) ─────────────────────────────────────────
-
 describe("EntitlementService.customRbacEntitled (#622)", () => {
   it("reflects the tier's customRbac boolean (fail-closed default false)", async () => {
     expect(await EntitlementService.customRbacEntitled(ORG_ID)).toBe(false);
@@ -171,8 +167,6 @@ describe("EntitlementService.customRbacEntitled (#622)", () => {
     expect(await EntitlementService.customRbacEntitled(ORG_ID)).toBe(true);
   });
 });
-
-// ── byoModelCredentialsEntitled (#1181) ───────────────────────────────
 
 describe("EntitlementService.byoModelCredentialsEntitled (#1181)", () => {
   it("reflects the tier's byoModelCredentials boolean, and throws when the policy can't resolve", async () => {
@@ -203,8 +197,6 @@ describe("EntitlementService.byoModelCredentialsEntitled (#1181)", () => {
     ).rejects.toThrow();
   });
 });
-
-// ── customPacksEntitlement (#1063) ─────────────────────────────────────
 
 describe("EntitlementService.customPacksEntitlement (#1063)", () => {
   it("is false, with the tier, on a plan without custom packs", async () => {
@@ -241,8 +233,6 @@ describe("EntitlementService.customPacksEntitlement (#1063)", () => {
     ).rejects.toThrow("tier lookup failed");
   });
 });
-
-// ── advancedViewFiltersEntitled (#644) ──────────────────────────────────
 
 describe("EntitlementService.advancedViewFiltersEntitled (#644)", () => {
   it("reflects the tier's advancedViewFilters boolean (fail-closed default false)", async () => {
@@ -730,8 +720,6 @@ describe("EntitlementService — excludedCustomPacks (#1045)", () => {
     expect(mockFindNamesByIds_customPacks).not.toHaveBeenCalled();
   });
 });
-
-// ── #1177: AI model entitlements ──────────────────────────────────────
 
 describe("EntitlementService model entitlements (#1177)", () => {
   const OPUS = "claude-opus-4-8";

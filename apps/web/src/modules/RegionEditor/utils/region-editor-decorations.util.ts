@@ -405,14 +405,6 @@ export interface SegmentOverlay {
 // ── Pivot intersection overlays ──────────────────────────────────────────
 
 /**
- * Body-cell rectangle defined by `(row-axis pivot segment R, column-axis
- * pivot segment C)` — i.e. the cells whose row-axis position lies inside `R`
- * and whose column-axis position lies inside `C`. Documented in
- * `segment-intersection.md` as `<intersection-block>` and rendered by the
- * canvas as a single tinted rectangle with a composite axisName label so
- * the user can see which pivot pairing fans out into which body region.
- */
-/**
  * The four "kinds" of body-cell intersection in a 2D crosstab. Keyed by
  * `(row-axis segment kind, column-axis segment kind)`; the off-diagonal
  * `field × pivot` and `pivot × field` collapse to a single visual kind
@@ -427,6 +419,13 @@ export type IntersectionKind =
   | "pivot-pivot"
   | "skip-mixed";
 
+/**
+ * Body-cell rectangle defined by `(row-axis segment R, column-axis segment
+ * C)` — i.e. the cells whose row-axis position lies inside `R` and whose
+ * column-axis position lies inside `C`. The canvas renders it as a single
+ * tinted rectangle; a pivot × pivot one also carries a composite axisName
+ * label, so the user can see which pairing fans out into which body region.
+ */
 export interface IntersectionOverlay {
   /**
    * Stable id derived from the row/column segment indices (and pivot ids

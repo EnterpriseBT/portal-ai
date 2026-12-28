@@ -7,11 +7,6 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 const logger = createLogger({ module: "auth0-service" });
 
 export class Auth0Service {
-  /**
-   * Checks whether the Authorization header contains a Bearer token.
-   * @param authorization - The raw Authorization header value
-   * @returns true if a Bearer token is present
-   */
   public static hasAccessToken(authorization: string | undefined): boolean {
     return !!authorization && authorization.startsWith("Bearer ");
   }

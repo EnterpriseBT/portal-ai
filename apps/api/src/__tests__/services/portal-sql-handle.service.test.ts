@@ -906,8 +906,6 @@ describe("PortalSqlHandleService.authorizeToolRead (#1038)", () => {
   });
 });
 
-// ── getPage (#1267) ─────────────────────────────────────────────────
-
 describe("PortalSqlHandleService.getPage (#1267)", () => {
   type Row = { _record_id: string; n: number };
   const ORDER = {

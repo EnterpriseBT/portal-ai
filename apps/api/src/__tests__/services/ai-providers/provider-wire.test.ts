@@ -479,8 +479,6 @@ describe("every role on one in-cluster endpoint (case 16)", () => {
   });
 });
 
-// ─── Bedrock ────────────────────────────────────────────────────────────────
-
 describe("bedrock", () => {
   // Named static keys: the default AWS credential chain never runs here.
   const BEDROCK = {
@@ -644,8 +642,6 @@ describe("bedrock", () => {
     expect(JSON.stringify(body)).not.toMatch(/cachePoint|thinking|effort/);
   });
 });
-
-// ─── Vertex ─────────────────────────────────────────────────────────────────
 
 describe("vertex", () => {
   const VERTEX = {

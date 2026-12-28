@@ -1,11 +1,10 @@
 /**
- * SQL execution layer for the bulk_transform job processor (#85,
- * Phase 2). Owns the per-batch INSERT-SELECT pattern that copies
- * derived values from the source wide table to the target.
+ * SQL execution layer for the bulk_transform job processor (#85).
+ * Reads and computes the source rows, and writes the derived values to
+ * the targets.
  *
- * Phase 2 implements `expression.kind === "sql"` only. The
- * `expression.kind === "tool"` path is dispatched separately by Phase
- * 4's tool-dispatcher.
+ * An `expression.kind === "tool"` job runs its tool in the
+ * tool-dispatcher, and reads and writes its rows here.
  *
  * The processor (bulk-transform.processor.ts) drives the loop;
  * cancel-flag handling and SSE event emission live there. This service
@@ -165,8 +164,7 @@ export interface BulkTransformBatchOptions {
   sourceConnectorEntityId: string;
   targetConnectorEntityId: string;
   organizationId: string;
-  /** The SQL projection / scalar expression. Aliases on its SELECT list
-   *  must match target wide-column names (`c_<normalized_key>`). */
+  /** The SQL projection. `sql_alias` writes read its columns by alias. */
   expression: string;
   /** Wide-column name (`c_<normalized_key>`) used as the upsert key on
    *  the target's `source_id` column. */
@@ -179,7 +177,7 @@ export interface BulkTransformBatchOptions {
   /** #671: keyset position; omit for the first page. */
   afterEntityRecordId?: string;
   jobId: string;
-  /** User id stamped into the created entity_records audit columns. */
+  /** The job's actor; unused by the read. */
   userId: string;
   /** #671: the job's sourceFilter fragment; only matching rows are read. */
   whereSqlFragment?: string;
@@ -197,7 +195,7 @@ export interface FetchSourceBatchOptions {
   batchSize: number;
   /** #671: keyset position; omit for the first page. */
   afterEntityRecordId?: string;
-  /** Optional source-side WHERE fragment (#85 Phase 4 retry-failed-only). */
+  /** #671: the job's sourceFilter fragment; only matching rows are read. */
   whereSqlFragment?: string;
 }
 
@@ -206,8 +204,7 @@ export interface UpsertSuccessesOptions {
   organizationId: string;
   jobId: string;
   successes: Array<{ sourceKey: string; value: Record<string, unknown> }>;
-  /** User id stamped into the created entity_records audit columns
-   *  (same FK-aware pattern runBatch uses). */
+  /** User id stamped into the created entity_records audit columns. */
   userId: string;
   /** #641: the portal session that started the job, recorded on each record
    *  this inserts as provenance; null when the job has none. */
@@ -216,8 +213,7 @@ export interface UpsertSuccessesOptions {
 
 export interface UpsertSuccessesResult {
   /** Tool-output keys that didn't exist on the target's wide table and
-   *  were dropped (#85 Phase 4 — defense-in-depth until #98 lands the
-   *  proper pre-flight). Empty array on a clean batch. */
+   *  were dropped (defense-in-depth, #98). Empty array on a clean batch. */
   droppedKeys: string[];
 }
 
@@ -494,9 +490,6 @@ export class BulkTransformService {
    * will eventually execute, with a `LIMIT 1` so it touches as little
    * as possible. Surfaces PG syntax / type errors as a typed throw
    * (`BULK_JOB_EXPRESSION_INVALID`) before the job is enqueued.
-   *
-   * The tool calls this from its pre-flight; integration tests in
-   * slice 6 verify the EXPLAIN catches malformed expressions.
    */
   static async explainExpression(
     sourceConnectorEntityId: string,
@@ -572,11 +565,10 @@ export class BulkTransformService {
   }
 
   /**
-   * Read one batch's source rows + projected aliases (#99 slice 4).
+   * Read one batch's source rows + projected aliases (#99).
    *
-   * Slice 4 (#99) split the prior INSERT-SELECT into two stages:
-   * `runBatch` now SELECTs the source batch with the agent's
-   * projection applied, returning one row per source record. The
+   * SELECTs the source batch with the agent's projection applied,
+   * returning one row per source record; it writes nothing. The
    * processor's per-target fan-out (via
    * `BulkTransformService.upsertSuccesses`) is what actually writes to
    * the wide table(s) — that's how the same job can land values into
@@ -841,9 +833,6 @@ export class BulkTransformService {
    * Phase 4). Each success contributes one target row keyed by
    * `source_id`. The success's `value` provides the per-row c_*
    * column payload.
-   *
-   * This SQL — like `runBatch` — is a Phase 4 scaffold; the smoke
-   * test in slice 4 exercises it against a real wide table.
    */
   static async upsertSuccesses(
     opts: UpsertSuccessesOptions
@@ -903,8 +892,8 @@ export class BulkTransformService {
     }
 
     // Wide-table `entity_record_id` is a FK to `entity_records.id`,
-    // so we can't just `gen_random_uuid()` for it. Mirror runBatch's
-    // CTE pattern: upsert entity_records first (partial unique index
+    // so we can't just `gen_random_uuid()` for it. In one statement,
+    // upsert entity_records first (partial unique index
     // on (connector_entity_id, source_id) WHERE deleted IS NULL),
     // then upsert the wide table referencing the returned ids.
     const targetEntityIdLit = `'${opts.targetConnectorEntityId.replace(/'/g, "''")}'`;

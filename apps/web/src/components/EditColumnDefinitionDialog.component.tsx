@@ -354,7 +354,6 @@ const EditForm: React.FC<{
       }
     >
       <Stack spacing={2} sx={{ pt: 1 }}>
-        {/* Key (read-only) */}
         <TextField
           label="Key"
           value={cd.key}
@@ -364,7 +363,6 @@ const EditForm: React.FC<{
           slotProps={{ htmlInput: { "aria-readonly": true } }}
         />
 
-        {/* Label */}
         <TextField
           inputRef={labelRef}
           label="Label"
@@ -388,7 +386,6 @@ const EditForm: React.FC<{
           size="small"
         />
 
-        {/* Type */}
         <TextField
           select
           label="Type"
@@ -416,7 +413,6 @@ const EditForm: React.FC<{
           })}
         </TextField>
 
-        {/* Description */}
         <TextField
           label="Description"
           value={description}
@@ -427,7 +423,6 @@ const EditForm: React.FC<{
           rows={2}
         />
 
-        {/* Validation Preset */}
         <Select
           label="Validation Preset"
           value={preset}
@@ -443,7 +438,6 @@ const EditForm: React.FC<{
           }
         />
 
-        {/* Validation Pattern */}
         <TextField
           label="Validation Pattern"
           value={validationPattern}
@@ -474,7 +468,6 @@ const EditForm: React.FC<{
           }}
         />
 
-        {/* Validation Message */}
         <TextField
           label="Validation Message"
           value={validationMessage}
@@ -502,7 +495,6 @@ const EditForm: React.FC<{
             />
           ))}
 
-        {/* Canonical Format */}
         {type !== "number" && (
           <Select
             label="Canonical Format"
@@ -531,7 +523,6 @@ const EditForm: React.FC<{
           />
         )}
 
-        {/* Revalidation confirmation */}
         {showRevalidationWarning && (
           <Alert
             severity="info"
@@ -554,7 +545,6 @@ const EditForm: React.FC<{
           </Alert>
         )}
 
-        {/* Warnings */}
         {warnings && warnings.length > 0 && (
           <Alert severity="warning">
             <Typography variant="body2" sx={{ fontWeight: "bold", mb: 0.5 }}>

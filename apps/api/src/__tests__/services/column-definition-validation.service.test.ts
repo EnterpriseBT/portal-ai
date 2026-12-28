@@ -20,10 +20,6 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
 const { ColumnDefinitionValidationService } =
   await import("../../services/column-definition-validation.service.js");
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   jest.clearAllMocks();
 });

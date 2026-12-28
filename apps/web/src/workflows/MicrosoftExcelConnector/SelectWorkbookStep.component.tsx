@@ -15,7 +15,6 @@ import type { ServerError } from "../../utils/api.util";
 export interface SelectWorkbookStepUIProps {
   /** Currently selected driveItemId, or null. */
   value: string | null;
-  /** Called when the user picks a workbook. */
   onSelect: (driveItemId: string) => void;
   /**
    * Async search delegating to the SDK's searchWorkbooks. Returns

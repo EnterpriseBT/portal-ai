@@ -1,9 +1,8 @@
 /**
  * `portalai member …` — org membership (#190). Commands take EMAILS (how
  * humans identify users) and resolve them to ids via the store; the store
- * stays id-keyed. `member switch` bumps the membership's lastLogin — the
- * app's current-org selector — making the CLI the org switcher the UI
- * doesn't have yet.
+ * stays id-keyed. `member switch` bumps the membership's lastLogin, the
+ * app's current-org selector.
  */
 
 import {

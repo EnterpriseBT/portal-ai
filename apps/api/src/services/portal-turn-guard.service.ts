@@ -12,11 +12,11 @@ import type { PortalMessageSelect } from "../db/schema/zod.js";
 const logger = createLogger({ module: "portal-turn-guard" });
 
 /**
- * Lock lifetime — sized to the longest a turn can run (`stepCountIs(10)` ×
- * `maxRetries: 3` in `PortalService.streamResponse`). It is a *backstop*, not
- * the primary release: the fresh path releases in a `finally` the moment its
+ * Lock lifetime, renewed while the turn runs
+ * ({@link TURN_LOCK_HEARTBEAT_MS}). It is a *backstop*, not the primary
+ * release: the fresh path releases in a `finally` the moment its
  * turn ends. The TTL only matters when a holder dies without releasing (ECS
- * task killed mid-turn), and it caps how long a reconnect will wait.
+ * task killed mid-turn), and it caps how long a reconnect waits on a dead turn.
  */
 export const TURN_LOCK_TTL_MS = 180_000;
 

@@ -8,8 +8,6 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
 
 const { canonicalizeString } = await import("../../utils/canonicalize.util.js");
 
-// ── canonicalizeString ──────────────────────────────────────────────
-
 describe("canonicalizeString", () => {
   it('lowercases with "lowercase" format', () => {
     expect(canonicalizeString("HELLO World", "lowercase")).toBe("hello world");

@@ -130,7 +130,7 @@ function deriveShape(
 /**
  * Units charged per successful call (#499). The class-baseline expensive unit
  * is a bulk-geocode row (≈$0.00075 vendor); one d3 codegen is an Opus 4.8
- * call (≈$0.06 modeled — see docs/TIER_PRICING_MODEL.md §1), an ~80× ratio.
+ * call (≈$0.06 modeled), an ~80× ratio.
  * Charging the ratio keeps per-unit vendor cost uniform across the class,
  * which is what makes the tier ceilings meaningful. Registered as a cost
  * resolver at tool build (tools.service.ts). Retries within one call are NOT

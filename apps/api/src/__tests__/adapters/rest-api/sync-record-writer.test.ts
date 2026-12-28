@@ -141,8 +141,6 @@ beforeEach(() => {
   transactionMock.mockImplementation((fn) => fn("tx"));
 });
 
-// ── Buffering ─────────────────────────────────────────────────────────
-
 describe("createSyncRecordWriter — buffering", () => {
   it("issues no query while the buffer is below the batch size", async () => {
     const w = createSyncRecordWriter(makeCtx());
@@ -223,8 +221,6 @@ describe("createSyncRecordWriter — buffering", () => {
     expect(findBySourceIdsForSyncMock).toHaveBeenCalledTimes(4); // 3 full + 1 remainder
   });
 });
-
-// ── Classification ────────────────────────────────────────────────────
 
 describe("createSyncRecordWriter — classification", () => {
   it("classifies created / updated / unchanged from one bulk read", async () => {
@@ -341,8 +337,6 @@ describe("createSyncRecordWriter — classification", () => {
   });
 });
 
-// ── Wide-table mirror ─────────────────────────────────────────────────
-
 describe("createSyncRecordWriter — wide-table mirror", () => {
   it("mirrors the batch in one upsertMany call", async () => {
     const w = createSyncRecordWriter(makeCtx());
@@ -401,8 +395,6 @@ describe("createSyncRecordWriter — wide-table mirror", () => {
   });
 });
 
-// ── Counts contract ───────────────────────────────────────────────────
-
 describe("counts contract", () => {
   /**
    * One fixture — a created, an updated and an unchanged record — whose
@@ -445,8 +437,6 @@ describe("counts contract", () => {
     expect((await drive()).recordIndex).toBe(3);
   });
 });
-
-// ── Unchanged path does no no-op work (slice 3) ───────────────────────
 
 describe("createSyncRecordWriter — unchanged rows skip no-op work (#440)", () => {
   /** Prime the bulk read so both records classify as unchanged. */

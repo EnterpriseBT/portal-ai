@@ -1,10 +1,3 @@
-/**
- * Repository for the `portals` table.
- *
- * Extends the generic {@link Repository} with station-scoped and
- * org-scoped portal lookups.
- */
-
 import {
   and,
   eq,
@@ -154,5 +147,4 @@ export class PortalsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const portalsRepo = new PortalsRepository();

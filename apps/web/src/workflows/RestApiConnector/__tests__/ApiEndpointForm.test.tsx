@@ -332,7 +332,7 @@ describe("ApiEndpointForm — records source radio (mutual exclusion)", () => {
   it("switching the radio swaps which input is rendered and clears the other", async () => {
     // `delay: null` removes the inter-event event-loop yields the direct
     // userEvent API applies; under a loaded CI runner those yields balloon
-    // ~10x and trip jest's 5s default (the test is correct, just slow).
+    // ~10x and trip the test timeout (the test is correct, just slow).
     const user = userEvent.setup({ delay: null });
     const onSubmit = jest.fn();
     render(
@@ -443,7 +443,6 @@ describe("ApiEndpointForm — Suggest button + onSuggest wiring", () => {
       ).not.toBeDisabled()
     );
 
-    // Click Suggest.
     await userEvent.click(screen.getByRole("button", { name: /^suggest$/i }));
 
     await waitFor(() => expect(onSuggest).toHaveBeenCalledTimes(1));
@@ -591,7 +590,7 @@ describe("ApiEndpointForm — Suggest button + onSuggest wiring", () => {
     // fireEvent.change instead of userEvent.type: the test only cares
     // that the hint round-trips through onSuggest with whitespace
     // trimmed; userEvent.type's per-keystroke rerender (32 chars × ~30
-    // ms each on a slow CI runner) was tripping Jest's default 5 s
+    // ms each on a slow CI runner) was tripping the test
     // timeout.
     fireEvent.change(
       screen.getByRole("textbox", { name: /suggestion hint/i }),

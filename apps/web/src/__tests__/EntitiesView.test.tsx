@@ -103,8 +103,6 @@ const emptyEntities = {
   error: null,
 };
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("EntitiesView", () => {
   const mockOnDeleteEntity = jest.fn();
 

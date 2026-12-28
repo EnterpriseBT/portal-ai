@@ -5,7 +5,6 @@
  * plan excludes. Read once here for both `platform_help` (the help pack, which
  * turns it into guidance) and `station_context` (always available, which
  * reports it as `status`), so the two never describe a station differently.
- * Moved out of `platform-help.tool.ts` (#367, #674, #848, #1045) unchanged.
  */
 import { describeStationAttachmentGaps } from "@portalai/core/content";
 import {

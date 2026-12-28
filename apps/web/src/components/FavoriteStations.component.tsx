@@ -24,7 +24,6 @@ import { emptyListHelp } from "../utils/empty-list-help.util";
 /** How many favorite stations the dashboard shows (#1080). */
 export const FAVORITE_STATIONS_DASHBOARD_MAX = 6;
 
-/** One favorite station on the dashboard. */
 export interface FavoriteStationItem {
   station: { id: string; name: string; description?: string | null };
   /** When the caller last opened a portal in it (epoch ms), or null. */

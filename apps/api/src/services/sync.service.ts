@@ -6,8 +6,7 @@
  * delegates the eligibility gate (`adapter.assertSyncEligibility`) and
  * the actual pipeline (`adapter.syncInstance`) to it. The job type
  * (`connector_sync`), the BullMQ metadata, and the response shape are
- * uniform across every sync-capable connector — gsheets today, plus
- * future Microsoft Excel, SQL/database, and others.
+ * uniform across every sync-capable connector.
  */
 
 import type { ConnectorSyncMetadata, JobType } from "@portalai/core/models";

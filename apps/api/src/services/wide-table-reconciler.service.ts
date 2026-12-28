@@ -15,10 +15,9 @@
  *   - `dropTable(entityId, client?)`           — drop the table + its
  *                                                 catalog rows (delete paths)
  *
- * Phase 1: detect-and-refuse on type changes; retire columns are NOT
+ * Reconcile detects and refuses type changes; retired columns are NOT
  * physically dropped (`retired_at` is set, the Postgres column stays
- * on disk). Phase 5 introduces staged type changes and the column-drop
- * maintenance job.
+ * on disk).
  */
 
 import { createHash } from "node:crypto";
@@ -413,7 +412,7 @@ export class WideTableReconcilerService {
     await (client as typeof db).execute(
       sql.raw(`DROP TABLE IF EXISTS ${tableName} CASCADE`)
     );
-    // Clear metadata catalog for that entity (hard delete — safe in phase 1).
+    // Clear metadata catalog for that entity (hard delete).
     const rows = await this.columnsRepo.findByConnectorEntityId(
       connectorEntityId,
       { includeRetired: true },
@@ -603,9 +602,8 @@ export class WideTableReconcilerService {
         continue;
       }
       if (a.retiredAt !== null) {
-        // Retired then re-introduced — phase 1 treats this as a type
-        // change candidate; if types match, callers must un-retire
-        // explicitly. We refuse for now (rare path; punted to phase 5).
+        // Retired then re-introduced: refused as a type change when the
+        // types differ; otherwise the column stays retired.
         if (a.pgType !== d.pgType) {
           typeChanges.push({
             fieldMappingId: d.fieldMappingId,
@@ -614,7 +612,6 @@ export class WideTableReconcilerService {
             desiredPgType: d.pgType,
           });
         }
-        // else: silently ignored — same column, will continue to be retired.
         continue;
       }
       if (a.pgType !== d.pgType) {

@@ -50,10 +50,8 @@ if (environment.TRUST_PROXY_HOPS > 0) {
 // repeated key yields an array; no route reads a nested query, and qs stays
 // out of every request's path. `redactQuery` handles the flat bracket form.
 
-// Register all connector adapters
 registerAdapters();
 
-// HTTP request/response logging - logs all incoming requests
 app.use(httpLogger);
 
 // Propagate req.log into AsyncLocalStorage so service-layer loggers

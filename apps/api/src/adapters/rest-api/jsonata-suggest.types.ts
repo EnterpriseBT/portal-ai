@@ -18,7 +18,6 @@
 
 import type { AiModelAttribution } from "@portalai/core/registries";
 
-/** Input to a single suggest call. */
 export interface JsonataSuggesterInput {
   /** Pre-truncated sample. The suggester does not re-truncate. */
   sampleResponse: unknown;
@@ -36,7 +35,6 @@ export interface JsonataSuggesterInput {
   organizationId?: string;
 }
 
-/** Output of a single suggest call. */
 export interface JsonataSuggesterOutput {
   /** A JSONata expression as plain text. The route validates it
    *  against the full (untruncated) sample before returning to the

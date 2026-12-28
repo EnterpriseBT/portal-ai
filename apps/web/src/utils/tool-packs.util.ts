@@ -56,11 +56,9 @@ export function stationToolpackLabels(
 
 // ── Built-in entitlements (#284) ─────────────────────────────────────
 //
-// #214 shipped `TierPolicy.entitlements` with two axes: `customToolpacks`
-// (a boolean, already surfaced) and `builtinToolpacks` (an allowlist of
-// slugs, enforced in `ToolService.buildAnalyticsTools` and surfaced
-// nowhere). The helpers below are the built-in axis's read side; the
-// custom axis stays the boolean it already is.
+// `TierPolicy.entitlements` (#214) has two axes: `customToolpacks` (a
+// boolean) and `builtinToolpacks` (an allowlist of slugs, enforced in
+// `ToolService.buildAnalyticsTools`). The helpers below read them.
 
 /**
  * Every built-in slug — the permissive fallback used whenever the tier

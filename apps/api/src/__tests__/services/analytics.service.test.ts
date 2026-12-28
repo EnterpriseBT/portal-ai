@@ -25,7 +25,7 @@ const mockFindByOrganizationId_colDefs = jest
   .fn<() => Promise<unknown[]>>()
   .mockResolvedValue([]);
 
-// Mock direct db import for _connector_instances metadata query in loadStation
+// Stub the db client so importing the service opens no connection.
 const _mockSelectChain = {
   from: () => _mockSelectChain,
   where: () => Promise.resolve([]),
@@ -267,10 +267,6 @@ function setupLoadStationMocks(): void {
   mockFindByConnectorEntityId_members.mockResolvedValue([]);
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("AnalyticsService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -283,10 +279,6 @@ describe("AnalyticsService", () => {
     // station's in-memory AlaSQL state went with the slice. Nothing to
     // clean up here.
   });
-
-  // -----------------------------------------------------------------------
-  // loadStation
-  // -----------------------------------------------------------------------
 
   describe("loadStation()", () => {
     it("returns entity metadata and entity groups (no records map after slice 5)", async () => {
@@ -530,43 +522,21 @@ describe("AnalyticsService", () => {
     });
   });
 
-  // -----------------------------------------------------------------------
-  // sqlQuery
-  // -----------------------------------------------------------------------
-
-  // Phase 3 slice 2: sqlQuery moved off AlaSQL onto Postgres-direct and
-  // these AlaSQL-shaped expectations (`[customers]`, "Blocked SQL operation",
-  // "Station not loaded") no longer match. Slice 5 deletes the AlaSQL surface
-  // entirely and replaces these tests with new envelope-shape assertions
-  // alongside the new Postgres-direct integration suite at
-  // `apps/api/src/__tests__/__integration__/services/portal-sql.service.integration.test.ts`.
+  // sqlQuery runs on Postgres, so it's covered by
+  // `__integration__/services/portal-sql.service.integration.test.ts`.
   describe.skip("sqlQuery() — AlaSQL-coupled, retired in slice 2", () => {
     it("placeholder — see portal-sql.service.integration.test.ts", () => {
       expect(true).toBe(true);
     });
   });
 
-  // The chart-spec compute + validators were removed in #272.
-
-  // -----------------------------------------------------------------------
-  // resolveIdentity
-  // -----------------------------------------------------------------------
-
-  // Phase 3 slice 3: resolveIdentity now reads from the phase-2 wide
-  // tables (via `wideTableRepo.fetchProjectedRows`) instead of the AlaSQL
-  // preload. The old unit tests below seeded AlaSQL via `loadStation` —
-  // they no longer drive the new code path. Integration-level coverage
-  // for the Postgres-direct surface lives in
-  // `apps/api/src/__tests__/__integration__/services/analytics-resolve-identity.integration.test.ts`.
+  // resolveIdentity runs on Postgres, so it's covered by
+  // `__integration__/tools/resolve-identity-view-scoping.integration.test.ts`.
   describe.skip("resolveIdentity() — AlaSQL-coupled, retired in slice 3", () => {
     it("placeholder", () => {
       expect(true).toBe(true);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // cluster
-  // -----------------------------------------------------------------------
 
   describe("cluster()", () => {
     it("should return k-means clusters and centroids", () => {
@@ -760,10 +730,6 @@ describe("AnalyticsService", () => {
       expect(result.centroids).toHaveLength(2);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // regression
-  // -----------------------------------------------------------------------
 
   describe("regression()", () => {
     it("should compute linear regression with high R² for linear data", () => {
@@ -1051,10 +1017,6 @@ describe("AnalyticsService", () => {
       expect(result.coefficients[3]).toBeCloseTo(1, 1);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // logisticRegression
-  // -----------------------------------------------------------------------
 
   describe("logisticRegression()", () => {
     const SEPARABLE_RECORDS = [
@@ -1577,10 +1539,6 @@ describe("AnalyticsService", () => {
       ).rejects.toThrow(/at least 4 observations/);
     });
   });
-
-  // -----------------------------------------------------------------------
-  // hypothesisTest
-  // -----------------------------------------------------------------------
 
   describe("hypothesisTest()", () => {
     it("t_test_one_sample returns p ≈ 0 when sample mean is far from μ₀", () => {

@@ -52,10 +52,7 @@ export interface XlsxToCacheContext {
 /**
  * Coerce an ExcelJS raw cell value into the `ChunkCell` union we store in
  * the chunked cache. Lossy compared to `WorkbookCell.value` (Date → ISO
- * string, formula objects → their `result`, hyperlinks → display text);
- * the legacy WorkbookData path was already lossy here through
- * `JSON.stringify(workbook)`, so the round-trip behavior matches the
- * pre-Phase-4 single-blob cache.
+ * string, formula objects → their `result`, hyperlinks → display text).
  */
 export function coerceCell(raw: unknown): ChunkCell {
   if (raw === null || raw === undefined) return null;
@@ -196,9 +193,6 @@ const WorkbookReader = (
  *
  *   - the shared-strings cache (one entry per unique string in the file)
  *   - one chunk's worth of staged rows (`STAGE_SIZE × maxColCount`)
- *
- * vs. the legacy `xlsxToWorkbook`, which `readAll`'d the entire stream into
- * a Buffer + held the full sparse cell array.
  *
  * Trade-off: merged-cell metadata is dropped on the streaming path. ExcelJS'
  * streaming reader sees `mergeCell` tags but does not surface them, and a

@@ -22,7 +22,6 @@ import type { ColumnDataType } from "../../models/column-definition.model.js";
 
 // ── Helper ──────────────────────────────────────────────────────────
 
-/** Builds a FilterGroup conveniently in tests. */
 function group(
   combinator: "and" | "or",
   conditions: (
@@ -36,8 +35,6 @@ function group(
 function cond(field: string, operator: string, value: unknown) {
   return { field, operator, value } as FilterGroup["conditions"][number];
 }
-
-// ── FilterOperatorEnum ──────────────────────────────────────────────
 
 describe("FilterOperatorEnum", () => {
   it("should accept all valid operators", () => {
@@ -69,8 +66,6 @@ describe("FilterOperatorEnum", () => {
   });
 });
 
-// ── FilterCombinatorEnum ────────────────────────────────────────────
-
 describe("FilterCombinatorEnum", () => {
   it("should accept 'and' and 'or'", () => {
     expect(FilterCombinatorEnum.safeParse("and").success).toBe(true);
@@ -81,8 +76,6 @@ describe("FilterCombinatorEnum", () => {
     expect(FilterCombinatorEnum.safeParse("xor").success).toBe(false);
   });
 });
-
-// ── FilterConditionSchema ───────────────────────────────────────────
 
 describe("FilterConditionSchema", () => {
   it("should accept a valid string condition", () => {
@@ -157,8 +150,6 @@ describe("FilterConditionSchema", () => {
   });
 });
 
-// ── FilterGroupSchema ───────────────────────────────────────────────
-
 describe("FilterGroupSchema", () => {
   it("should accept a simple AND group with one condition", () => {
     const result = FilterGroupSchema.safeParse({
@@ -212,8 +203,6 @@ describe("FilterGroupSchema", () => {
   });
 });
 
-// ── FilterExpressionSchema ──────────────────────────────────────────
-
 describe("FilterExpressionSchema", () => {
   it("should accept a complete filter expression", () => {
     const expression = {
@@ -234,8 +223,6 @@ describe("FilterExpressionSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── OPERATORS_BY_COLUMN_TYPE ────────────────────────────────────────
 
 describe("OPERATORS_BY_COLUMN_TYPE", () => {
   it("should have entries for every ColumnDataType", () => {
@@ -298,8 +285,6 @@ describe("OPERATORS_BY_COLUMN_TYPE", () => {
   });
 });
 
-// ── countConditions ─────────────────────────────────────────────────
-
 describe("countConditions", () => {
   it("should count flat conditions", () => {
     const expr = group("and", [cond("a", "eq", "1"), cond("b", "eq", "2")]);
@@ -314,8 +299,6 @@ describe("countConditions", () => {
     expect(countConditions(expr)).toBe(3);
   });
 });
-
-// ── measureDepth ────────────────────────────────────────────────────
 
 describe("measureDepth", () => {
   it("should return 1 for a flat group", () => {
@@ -334,8 +317,6 @@ describe("measureDepth", () => {
     expect(measureDepth(expr)).toBe(4);
   });
 });
-
-// ── validateFilterLimits ────────────────────────────────────────────
 
 describe("validateFilterLimits", () => {
   it("should return null for a valid expression", () => {
@@ -383,8 +364,6 @@ describe("validateFilterLimits", () => {
     expect(validateFilterLimits(expr)).toBeNull();
   });
 });
-
-// ── validateOperatorTypeCompat ──────────────────────────────────────
 
 describe("validateOperatorTypeCompat", () => {
   const columnTypes: Record<string, ColumnDataType> = {
@@ -477,8 +456,6 @@ describe("validateOperatorTypeCompat", () => {
     }
   });
 });
-
-// ── filterDateValueError (#1398) ────────────────────────────────────
 
 describe("filterDateValueError", () => {
   it("accepts a real date and a real date-time", () => {

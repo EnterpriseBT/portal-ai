@@ -17,7 +17,7 @@
  * with no credential.
  *
  * So every Redis call here is bounded and **rejects** on timeout. Rejection
- * is precisely what the four call sites already treat as "allow", so their
+ * is precisely what the call sites already treat as "allow", so their
  * documented posture becomes true without changing any of them.
  */
 

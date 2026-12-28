@@ -6,8 +6,8 @@
  *
  *   1. Seed an org + user + station + portal.
  *   2. Mock BulkTransformService.fetchSourceBatch + upsertSuccesses
- *      (the wide-table SQL is a Phase 2/4 scaffold; Smoke C focuses
- *      on the dispatcher control flow + worker hook + portal SSE).
+ *      (Smoke C focuses on the dispatcher control flow + worker hook
+ *      + portal SSE).
  *   3. Mock ToolService.lookupBulkDispatchable to return a stub
  *      bulkDispatch-able tool whose executor injects deterministic
  *      failures for specific source keys.

@@ -18,7 +18,6 @@ export interface ConnectorInstanceReconnectButtonUIProps {
   errorMessage: string | null;
   /** Click handler — opens the OAuth popup. */
   onReconnect: () => void;
-  /** Closes the error alert. */
   onDismissError: () => void;
   /**
    * Visual variant. `"contained"` is the high-emphasis style used when

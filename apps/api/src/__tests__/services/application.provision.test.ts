@@ -282,12 +282,6 @@ describe("provisionOrganizationFor (the shared transaction body)", () => {
   });
 });
 
-// The former `setupOrganization` (create-user + provision) is removed (#583);
-// its create-then-provision behavior now lives in `ensureProvisioned` and is
-// covered by the ensureProvisioned integration tests, which exercise the real
-// advisory lock + find-or-create against Postgres (not mockable meaningfully
-// here). This unit suite keeps its coverage of the provisioning core below.
-
 describe("createOrganizationForEmail", () => {
   it("unknown email → throws (users originate in Auth0)", async () => {
     repos.users.findByEmail.mockResolvedValue(null);

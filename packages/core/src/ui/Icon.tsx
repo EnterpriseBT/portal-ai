@@ -157,9 +157,6 @@ const ProviderMark = React.lazy(() => import("./ProviderMark.js"));
 const ConnectorMark = React.lazy(() => import("./ConnectorMark.js"));
 
 export interface IconProps extends Omit<MuiSvgIconProps, "children"> {
-  /**
-   * Name of icon.
-   */
   name: IconName;
 }
 
@@ -321,7 +318,6 @@ export const Icon = React.forwardRef<SVGSVGElement, IconProps>(
         );
       }
       default:
-        // If no name is provided or the name doesn't match, render children as a custom icon
         throw new Error(
           `Icon name "${name}" is not recognized. Please provide a valid icon name or use children to define a custom icon.`
         );

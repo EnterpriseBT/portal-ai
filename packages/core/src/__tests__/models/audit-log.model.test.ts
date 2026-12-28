@@ -20,8 +20,6 @@ const validFields = {
   metadata: { confirmationName: "Acme" },
 };
 
-// ── Tests (spec: core model plan) ────────────────────────────────────
-
 describe("AuditLogEntrySchema", () => {
   it("round-trips through the factory with the actor as createdBy", () => {
     const parsed = new AuditLogEntryModelFactory()

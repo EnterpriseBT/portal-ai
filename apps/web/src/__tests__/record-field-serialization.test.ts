@@ -30,8 +30,6 @@ function col(
   };
 }
 
-// ── serializeRecordFields ────────────────────────────────────────────
-
 describe("serializeRecordFields", () => {
   it("serializes string field", () => {
     const { data, errors } = serializeRecordFields([col("name", "string")], {
@@ -285,8 +283,6 @@ describe("serializeRecordFields", () => {
   });
 });
 
-// ── validateRequiredFields ───────────────────────────────────────────
-
 describe("validateRequiredFields", () => {
   it("returns error for empty required string", () => {
     const errors = validateRequiredFields(
@@ -328,8 +324,6 @@ describe("validateRequiredFields", () => {
     expect(errors).toEqual({});
   });
 });
-
-// ── initializeRecordFields ───────────────────────────────────────────
 
 describe("initializeRecordFields", () => {
   it("initializes string with defaultValue", () => {
@@ -408,8 +402,6 @@ describe("initializeRecordFields", () => {
     expect(values.name).toBe("Alice");
   });
 });
-
-// ── normalizedKey differs from key ──────────────────────────────────
 
 describe("normalizedKey used as data key (not col.key)", () => {
   it("serializeRecordFields uses normalizedKey for input and output", () => {

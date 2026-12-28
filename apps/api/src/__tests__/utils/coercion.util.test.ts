@@ -16,8 +16,6 @@ import {
   NUMBER_TOO_SMALL_MESSAGE,
 } from "../../utils/coercion.util.js";
 
-// ── coerceString ────────────────────────────────────────────────────
-
 describe("coerceString", () => {
   it("returns null for null", () => {
     expect(coerceString(null)).toEqual({ value: null });
@@ -39,8 +37,6 @@ describe("coerceString", () => {
     expect(coerceString("hello")).toEqual({ value: "hello" });
   });
 });
-
-// ── coerceNumber ────────────────────────────────────────────────────
 
 describe("coerceNumber", () => {
   it("returns null for null", () => {
@@ -268,8 +264,6 @@ describe("coerceNumber", () => {
   });
 });
 
-// ── coerceBoolean ───────────────────────────────────────────────────
-
 describe("coerceBoolean", () => {
   it("returns null for null", () => {
     expect(coerceBoolean(null)).toEqual({ value: null });
@@ -333,8 +327,6 @@ describe("coerceBoolean", () => {
     expect(result.error).toContain("inactive");
   });
 });
-
-// ── coerceDate ──────────────────────────────────────────────────────
 
 describe("coerceDate", () => {
   it("returns null for null", () => {
@@ -410,8 +402,6 @@ describe("coerceDate", () => {
     expect(coerceDate("2021-09-05", "!!!invalid!!!").error).toBeUndefined();
   });
 });
-
-// ── coerceDatetime ──────────────────────────────────────────────────
 
 // #968 adversarial walk: native parsing rolled an impossible day over
 // ("2026-02-30" → 2026-03-02) and stored it as valid.
@@ -568,8 +558,6 @@ describe("coerceDatetime", () => {
   });
 });
 
-// ── coerceEnum ──────────────────────────────────────────────────────
-
 describe("coerceEnum", () => {
   it("returns null for null", () => {
     expect(coerceEnum(null)).toEqual({ value: null });
@@ -583,8 +571,6 @@ describe("coerceEnum", () => {
     expect(coerceEnum(1)).toEqual({ value: "1" });
   });
 });
-
-// ── coerceJson ──────────────────────────────────────────────────────
 
 describe("coerceJson", () => {
   it("returns null for null", () => {
@@ -619,8 +605,6 @@ describe("coerceJson", () => {
   });
 });
 
-// ── coerceArray ─────────────────────────────────────────────────────
-
 describe("coerceArray", () => {
   it("returns null for null", () => {
     expect(coerceArray(null)).toEqual({ value: null });
@@ -647,8 +631,6 @@ describe("coerceArray", () => {
   });
 });
 
-// ── coerceReference ─────────────────────────────────────────────────
-
 describe("coerceReference", () => {
   it("returns null for null", () => {
     expect(coerceReference(null)).toEqual({ value: null });
@@ -662,8 +644,6 @@ describe("coerceReference", () => {
     expect(coerceReference(123)).toEqual({ value: "123" });
   });
 });
-
-// ── coerceReferenceArray ────────────────────────────────────────────
 
 describe("coerceReferenceArray", () => {
   it("returns null for null", () => {

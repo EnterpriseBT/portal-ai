@@ -39,7 +39,6 @@ export const MessageTimestampUI: React.FC<MessageTimestampUIProps> = ({
 
 export type MessageTimestampProps = Omit<MessageTimestampUIProps, "zone">;
 
-/** Shows a message's time in the viewer's zone. */
 export const MessageTimestamp: React.FC<MessageTimestampProps> = (props) => (
   <MessageTimestampUI {...props} zone={useViewerTimeZone()} />
 );

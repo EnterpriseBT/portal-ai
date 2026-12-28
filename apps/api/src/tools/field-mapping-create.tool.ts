@@ -144,7 +144,6 @@ export class FieldMappingCreateTool extends Tool<typeof InputSchema> {
             };
           }
 
-          // Batch-load unique column definitions
           const uniqueColDefIds = [
             ...new Set(items.map((item) => item.columnDefinitionId)),
           ];

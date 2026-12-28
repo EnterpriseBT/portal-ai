@@ -51,7 +51,7 @@ Spec: `docs/<SLUG>.spec.md`. Discovery: `docs/<SLUG>.discovery.md`. Issue: #<N> 
 
 <N> slices, each behind a green test suite and each leaving the repo compilable. They land as **commits on `<branch>`** — one feature, one PR (per `docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
 
-Run tests from each package (never invoke jest directly — `feedback_use_npm_test_scripts`):
+Run tests from each package (never invoke jest directly: the scripts set the `NODE_OPTIONS` ESM needs):
 
 ```bash
 cd <pkg> && npm run test:unit

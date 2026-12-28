@@ -190,8 +190,8 @@ export const apiConnector = {
     /**
      * One-shot AI-assist for the JSONata transform editor. Sends the
      * captured `sampleResponse` (from a prior `previewPage` call) and
-     * an optional `promptHint` to the server, which asks a Haiku-4.5
-     * suggester for an expression, validates it against the full
+     * an optional `promptHint` to the server, which asks the
+     * suggester model for an expression, validates it against the full
      * sample, retries once on validation failure, and returns
      * `{ expression, warning }`. `warning` is `null` on success and
      * populated when both attempts failed validation — the UI still

@@ -8,8 +8,6 @@ import { environment } from "../../environment.js";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// ── id ──────────────────────────────────────────────────────────────
-
 describe("SystemUtilities.id", () => {
   describe("v4", () => {
     it("is a UUIDv4Factory instance", () => {
@@ -60,8 +58,6 @@ describe("requireSystemId", () => {
   });
 });
 
-// ── utc ─────────────────────────────────────────────────────────────
-
 describe("SystemUtilities.utc", () => {
   it("is a DateFactory instance", () => {
     expect(SystemUtilities.utc).toBeInstanceOf(DateFactory);
@@ -80,8 +76,6 @@ describe("SystemUtilities.utc", () => {
     expect(SystemUtilities.utc).toBe(SystemUtilities.utc);
   });
 });
-
-// ── tz() ────────────────────────────────────────────────────────────
 
 describe("SystemUtilities.tz()", () => {
   it("returns a DateFactory for the given timezone", () => {

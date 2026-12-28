@@ -175,7 +175,6 @@ describe("Multi-write smoke — bulk_transform fan-out (#99 slice 5)", () => {
       deletedBy: null,
     } as never);
 
-    // Reset per-test test hooks.
     upsertCalls.length = 0;
     upsertImpl = async (_opts) => ({
       droppedKeys: [],

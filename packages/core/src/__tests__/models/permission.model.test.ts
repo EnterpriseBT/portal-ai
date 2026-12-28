@@ -43,8 +43,6 @@ import {
 } from "../../models/permission.model.js";
 import { highestRole } from "../../models/organization-user.model.js";
 
-// ── Tests (spec cases 1–2) ───────────────────────────────────────────
-
 describe("PermissionStatementSchema (spec case 1)", () => {
   const base = {
     id: "stmt-1",
@@ -238,8 +236,6 @@ describe("highestRole (#620)", () => {
   });
 });
 
-// ── PermissionGrant (#621) ───────────────────────────────────────────
-
 describe("PermissionGrantSchema (#621)", () => {
   const base = new PermissionGrantModelFactory()
     .create("user-1")
@@ -308,8 +304,6 @@ describe("PermissionGrantSchema (#621)", () => {
     ]);
   });
 });
-
-// ── Group + UserGroup (#622 slice 1) ─────────────────────────────────
 
 describe("Group / UserGroup schemas (#622)", () => {
   it("POLICY_PRINCIPAL_TYPES includes group", () => {

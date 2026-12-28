@@ -28,7 +28,7 @@ const mockFindById_group = jest.fn<() => Promise<unknown>>();
 const mockFindManyByIds_orgPacks = jest.fn<() => Promise<unknown[]>>();
 const mockFindById_org = jest.fn<() => Promise<unknown>>();
 
-// Mock direct db import for _connector_instances metadata query in loadStation
+// Stub the db client so importing the services opens no connection.
 const _mockSelectChain = {
   from: () => _mockSelectChain,
   where: () => Promise.resolve([]),
@@ -458,10 +458,8 @@ describe("buildAnalyticsTools()", () => {
     // statistics
     expect(tools.cluster).toBeDefined();
     expect(tools.hypothesis_test).toBeDefined();
-    // regression
     expect(tools.regression).toBeDefined();
     expect(tools.forecast).toBeDefined();
-    // web_search
     expect(tools.web_search).toBeDefined();
   });
 
@@ -2381,10 +2379,6 @@ describe("agent prompt prefix budget (#1232)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// callWebhook
-// ---------------------------------------------------------------------------
-
 describe("callWebhook()", () => {
   beforeEach(() => {
     mockFetch.mockReset();
@@ -2448,7 +2442,6 @@ describe("callWebhook()", () => {
   it("should enforce timeout via AbortController", async () => {
     // Simulate a timeout by having fetch reject with an abort error
     mockFetch.mockImplementation(async (_url, opts) => {
-      // Check that an abort signal is provided
       expect(opts!.signal).toBeDefined();
       return fetchResp({});
     });
@@ -2512,11 +2505,6 @@ describe("callWebhook()", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Tier toolpack entitlements (#214) — availability is a projection of the
-// org's tier row; the builder is the single enforcement point.
-// ---------------------------------------------------------------------------
-
 describe("callWebhook() outbound guard (#931)", () => {
   beforeEach(() => {
     mockFetch.mockReset();
@@ -2560,6 +2548,8 @@ describe("callWebhook() outbound guard (#931)", () => {
   });
 });
 
+// Availability is a projection of the org's tier row; the builder is the
+// single enforcement point.
 describe("buildAnalyticsTools() tier entitlements (#214)", () => {
   beforeEach(() => {
     jest.clearAllMocks();

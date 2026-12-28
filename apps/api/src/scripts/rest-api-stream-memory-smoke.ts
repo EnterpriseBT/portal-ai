@@ -1,6 +1,5 @@
 /**
- * Standalone memory smoke for the REST API streaming sync path —
- * slice 5 of `docs/REST_API_STREAM_PARSE.plan.md`.
+ * Standalone memory smoke for the REST API streaming sync path.
  *
  * Spins an in-process `node:http` server that streams a large JSON
  * `{"items":[…]}` body under native HTTP backpressure, then drives

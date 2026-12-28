@@ -1,6 +1,5 @@
 /**
- * Memory smoke test for the REST API streaming sync path — slice 5 of
- * `docs/REST_API_STREAM_PARSE.plan.md` §Tests.
+ * Memory smoke test for the REST API streaming sync path.
  *
  * Spawns `src/scripts/rest-api-stream-memory-smoke.ts` as a child Node
  * process with `NODE_OPTIONS=--max-old-space-size=256`. The child

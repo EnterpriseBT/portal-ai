@@ -7,7 +7,6 @@ import {
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import type { Response } from "express";
 
-/** Create a mock Express Response */
 function createMockResponse(): Response {
   const res = {
     status: jest.fn().mockReturnThis(),

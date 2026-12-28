@@ -177,5 +177,4 @@ export class InvitationsRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const invitationsRepo = new InvitationsRepository();

@@ -125,181 +125,17 @@ src/
 
 ## Project Conventions
 
-### File Naming
+File suffixes, naming, import order and component structure are in the root [`CLAUDE.md`](../../CLAUDE.md), and so is the [Component File Policy](../../CLAUDE.md#component-file-policy-application-wide): at most two components per file, a pure `<Name>UI` plus its `<Name>` container, with tests and stories rendering the UI one.
 
-We use descriptive suffixes to indicate the type and purpose of each file:
+### Workflows and modules
 
-- **Components**: `*.component.tsx` - Reusable UI components
-  - Example: `Header.component.tsx`, `NavbarMenu.component.tsx`
+- **`components/`** holds small UI pieces.
+- **`modules/<ModuleName>/`** holds large reusable blocks that know nothing about connectors, routes or features (`RegionEditor`).
+- **`workflows/<WorkflowName>/`** holds end-to-end user flows (`FileUploadConnector`, `RestApiConnector`), which may embed modules.
 
-- **Views**: `*.view.tsx` - Page-level components
-  - Example: `Dashboard.view.tsx`, `Login.view.tsx`
-
-- **Layouts**: `*.layout.tsx` - Layout wrapper components
-  - Example: `Authorized.layout.tsx`, `Public.layout.tsx`
-
-- **Stories**: `*.stories.tsx` - Storybook stories
-  - Example: `Header.stories.tsx`
-
-- **Tests**: `*.test.tsx` or `*.test.ts` - Jest tests
-  - Example: `Header.component.test.tsx`
-
-- **Utils**: `*.util.ts` - Utility functions and custom hooks
-  - Example: `api.util.ts`, `storage.util.ts`
-
-### Naming Conventions
-
-- **Components, Views, Layouts**: PascalCase with descriptive names
-  - `LoginForm`, `Dashboard`, `AuthorizedLayout`
-
-- **Functions & Hooks**: camelCase
-  - `useAuthFetch`, `useStorage`, `formatDate`
-
-- **Constants**: UPPER_SNAKE_CASE
-  - `API_BASE_URL`, `DEFAULT_THEME`
-
-- **Interfaces & Types**: PascalCase
-  - `UserProfile`, `HttpErrorProps`, `ThemeName`
-
-### Component Structure
-
-Components should follow this general structure:
-
-```typescript
-import React from "react";
-import { useCustomHook } from "../utils/hooks.util";
-
-// Props interface
-interface MyComponentProps {
-  title: string;
-  onAction?: () => void;
-}
-
-// Component
-export const MyComponent: React.FC<MyComponentProps> = ({ title, onAction }) => {
-  // Hooks
-  const customData = useCustomHook();
-
-  // Event handlers
-  const handleClick = () => {
-    onAction?.();
-  };
-
-  // Render
-  return (
-    <Box>
-      <Typography>{title}</Typography>
-      {/* Component JSX */}
-    </Box>
-  );
-};
-```
-
-### Component File Policy
-
-Every `*.component.tsx`, `*.view.tsx`, and `*.layout.tsx` file follows the application-wide rules spelled out in the top-level [`CLAUDE.md`](../../CLAUDE.md#component-file-policy-application-wide). In short:
-
-- **Max two components per file.** Inline helper components are not allowed; if it deserves a name, it deserves its own file.
-- **Single-component file → pure UI component.** No hooks, no contexts, no data fetching — purely props-driven.
-- **Two-component file → UI + implementation pair only.** The second export must be the container/implementation of the UI component in the same file.
-- **Naming.** Pure UI component `<ComponentName>UI` (`<ComponentName>UIProps`). Implementation component `<ComponentName>` (`<ComponentName>Props`) — it wires hooks/state and renders `<ComponentName>UI />`.
-- **Tests target the UI component** so they don't need SDK, router, or provider mocks. Container wiring is exercised by higher-level integration tests.
-- **Stories render the UI component** so they don't need context setup.
-
-### Workflow Modules
-
-Multi-step user workflows (wizards, import flows, etc.) live in `src/workflows/<WorkflowName>/` as self-contained modules:
-
-```
-workflows/
-  CSVConnector/
-    index.ts                              # Barrel exports
-    CSVConnectorWorkflow.component.tsx     # Container + pure UI component
-    UploadStep.component.tsx              # Step 1 panel
-    EntityStep.component.tsx              # Step 2 panel
-    ColumnMappingStep.component.tsx       # Step 3 panel
-    ReviewStep.component.tsx              # Step 4 panel
-    utils/
-      upload-workflow.util.ts             # Workflow state machine hook
-    __tests__/
-      CSVConnectorWorkflow.test.tsx       # Unit tests for the workflow UI
-      UploadStep.test.tsx                 # Unit tests for step components
-    stories/
-      CSVConnectorWorkflow.stories.tsx    # Storybook stories for the workflow
-```
-
-**Key conventions:**
-- Components (`*.component.tsx`) in the workflow root
-- Hooks and helpers (`*.util.ts`) in the `utils/` subfolder
-- Tests (`*.test.tsx`) in the `__tests__/` subfolder — co-located with the workflow
-- Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the workflow
-- Each workflow exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
-- `index.ts` re-exports only what something outside the folder imports; an unused re-export fails `lint:unused`
-
-### Modules
-
-Large-scale reusable building blocks live in `src/modules/<ModuleName>/`. A module is **structurally identical to a workflow** but is **context-agnostic** — it is intended to be embedded by multiple components and/or workflows rather than serving a single end-to-end user flow.
-
-Use a module (not a workflow) when:
-
-- The block is shared by two or more consumers (workflows, views, or other modules), or is planned to be.
-- The block has no single "owning" user flow — it's a surface, not a wizard.
-- The block knows nothing connector-, route-, or feature-specific; consumers seed it with inputs and read back emitted state.
-
-```
-modules/
-  RegionEditor/
-    index.ts                              # Barrel exports: only what consumers import
-    RegionEditor.component.tsx            # Container + pure UI component
-    RegionDrawingStep.component.tsx       # Substep / panel (if multi-step)
-    ReviewStep.component.tsx              # Substep / panel
-    utils/
-      region-editor.util.ts               # State hooks, helpers
-    __tests__/
-      RegionEditor.test.tsx
-      RegionDrawingStep.test.tsx
-    stories/
-      RegionEditor.stories.tsx
-      RegionDrawingStep.stories.tsx
-```
-
-**Key conventions** (same as Workflow Modules):
-
-- Components (`*.component.tsx`) in the module root
-- Hooks and helpers (`*.util.ts`) in the `utils/` subfolder
-- Tests (`*.test.tsx`) in the `__tests__/` subfolder — co-located with the module
-- Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the module
-- Each module exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
-- `index.ts` re-exports only what something outside the folder imports; an unused re-export fails `lint:unused`
+Folder layout, stepper validation and when to use which: [`CLAUDE.md`](CLAUDE.md) → "Workflow Module Pattern" and "Module Pattern".
 
 **Bootstrap imports a module's `register.util`, never its barrel (#1131).** A barrel re-exports the module's heavy components, so importing it from `main.tsx` puts them in every page's first load: MapLibre did, despite its lazy gate. A heavy widget loads behind `React.lazy` in its gate (`MapWidgetGate`, `D3WidgetGate`). `bootstrap-imports.guard.test.ts` names the cause, and the bundle budget (below) measures the result.
-
-**Module vs. Workflow vs. Component:**
-
-- **`components/`** — small, general-purpose UI primitives (a button variant, a form alert, a chip).
-- **`modules/`** — large, self-contained, reusable building blocks; may be multi-step internally, but do not own a user journey. Consumers embed them.
-- **`workflows/`** — end-to-end, context-specific user flows (e.g., `FileUploadConnector`). Own routing, entry/exit, commit actions. May embed one or more modules.
-
-### Import Organization
-
-Organize imports in this order:
-
-1. React and React-related libraries
-2. Third-party libraries
-3. Monorepo packages (`@portalai/*`)
-4. Local components and utilities
-5. Types and interfaces
-6. Styles and assets
-
-```typescript
-import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Box } from "@mui/material";
-import { ThemeProvider } from "@portalai/core";
-import { Header } from "../components/Header.component";
-import { sdk } from "../api/sdk";
-import type { UserProfile } from "@portalai/core/contracts";
-```
 
 ## Routing
 
@@ -355,8 +191,9 @@ through `useCapabilities()` (`src/utils/use-capabilities.util.ts`):
   (`NAV_ITEMS` + `visibleNavItems()` in `SidebarNav.component.tsx`) and the route
   guard. An item shows when the caller may view **any** of its `pageIds` (so a
   role granted only `connector_catalog` still sees Connectors).
-- **`canOnResource(type, verb)`** — coarse class-level `{read,write,delete}` for
-  affordances only; the per-object boundary stays a server check.
+- **`canOnResource(type, "create")`** — whether the caller may create one. An
+  existing object's actions read its own `capabilities`, never this map's
+  `write` or `delete` (`CLAUDE.md` → "Action Affordances & Permissions").
 
 Both **fail closed** (an absent map → `false`). A page whose sub-tabs are backed
 by different resources (Connectors → `connectors` / `connector_catalog`) gates
@@ -514,11 +351,11 @@ npm run test:coverage
 
 ### Writing Tests
 
-Tests use Jest with React Testing Library. Place test files next to the components they test or in `__tests__/` directories.
+Tests use Jest with React Testing Library. They live in `__tests__/`: `src/__tests__/` for app code, or the module's or workflow's own.
 
 ```typescript
 import { render, screen } from "@testing-library/react";
-import { Header } from "./Header.component";
+import { Header } from "../components/Header.component";
 
 describe("Header", () => {
   it("renders the title", () => {

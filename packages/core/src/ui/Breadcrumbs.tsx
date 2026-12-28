@@ -8,7 +8,6 @@ import { Icon } from "./Icon.js";
 import type { IconName } from "./Icon.js";
 
 export interface BreadcrumbItem {
-  /** Display label for the breadcrumb. */
   label: string;
   /** Optional icon to display before the label. */
   icon?: IconName;
@@ -19,7 +18,6 @@ export interface BreadcrumbItem {
 export interface BreadcrumbsProps {
   /** Ordered list of breadcrumb items from root to current page. */
   items: BreadcrumbItem[];
-  /** Called when a breadcrumb link is clicked. */
   onNavigate?: (href: string, event: React.MouseEvent) => void;
   /** MUI separator between items. Defaults to "/". */
   separator?: MuiBreadcrumbsProps["separator"];

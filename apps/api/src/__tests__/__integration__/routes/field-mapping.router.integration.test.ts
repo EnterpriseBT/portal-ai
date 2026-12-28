@@ -29,7 +29,6 @@ const MEMBER_AUTH0_ID = "auth0|ci-test-member";
 /** #685: the caller; tests flip it to the member. */
 let currentSub = AUTH0_ID;
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: currentSub } } as never;
@@ -346,8 +345,6 @@ async function seedWithCapabilities(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Field Mapping Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -366,8 +363,6 @@ describe("Field Mapping Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── GET /api/field-mappings ──────────────────────────────────────
 
   describe("GET /api/field-mappings", () => {
     it("should return an empty list when no field mappings exist", async () => {
@@ -495,7 +490,6 @@ describe("Field Mapping Router", () => {
         organizationId,
       } = await seedFullChain(db as ReturnType<typeof drizzle>);
 
-      // Create a second entity
       const entity2 = createConnEntity(organizationId, connectorInstanceId);
       await (db as ReturnType<typeof drizzle>)
         .insert(connectorEntities)
@@ -521,8 +515,6 @@ describe("Field Mapping Router", () => {
       );
     });
   });
-
-  // ── GET /api/field-mappings/:id ──────────────────────────────────
 
   describe("GET /api/field-mappings/:id", () => {
     it("should return 404 when field mapping does not exist", async () => {
@@ -628,8 +620,6 @@ describe("Field Mapping Router", () => {
     });
   });
 
-  // ── POST /api/field-mappings ─────────────────────────────────────
-
   describe("POST /api/field-mappings", () => {
     it("should return 400 for invalid payload", async () => {
       await seedFullChain(db as ReturnType<typeof drizzle>);
@@ -717,7 +707,6 @@ describe("Field Mapping Router", () => {
       const { connectorEntityId, columnDefinitionId, organizationId } =
         await seedFullChain(db as ReturnType<typeof drizzle>);
 
-      // Seed an existing field mapping
       const existing = createFieldMap(
         organizationId,
         connectorEntityId,
@@ -754,7 +743,6 @@ describe("Field Mapping Router", () => {
         organizationId,
       } = await seedFullChain(db as ReturnType<typeof drizzle>);
 
-      // Seed an existing field mapping on entity 1
       const existing = createFieldMap(
         organizationId,
         connectorEntityId,
@@ -767,7 +755,6 @@ describe("Field Mapping Router", () => {
         .insert(fieldMappings)
         .values(existing as never);
 
-      // Create a second entity
       const entity2 = createConnEntity(organizationId, connectorInstanceId);
       await (db as ReturnType<typeof drizzle>)
         .insert(connectorEntities)
@@ -815,8 +802,6 @@ describe("Field Mapping Router", () => {
       expect(getRes.body.payload.fieldMapping.sourceField).toBe("email_addr");
     });
   });
-
-  // ── PATCH /api/field-mappings/:id ────────────────────────────────
 
   describe("PATCH /api/field-mappings/:id", () => {
     it("#745: a malformed body names the field", async () => {
@@ -929,8 +914,6 @@ describe("Field Mapping Router", () => {
       expect(res.body.payload.fieldMapping.isPrimaryKey).toBe(true);
     });
   });
-
-  // ── Wide-table reconciler trigger wiring ─────────────────────────
 
   describe("wide-table reconciler trigger wiring", () => {
     async function infoSchemaCols(
@@ -1112,8 +1095,6 @@ describe("Field Mapping Router", () => {
     });
   });
 
-  // ── POST — refNormalizedKey ────────────────────────────────────────
-
   describe("POST /api/field-mappings — refNormalizedKey", () => {
     it("persists refNormalizedKey and refEntityKey for a reference-array column", async () => {
       const { connectorEntityId, organizationId } = await seedFullChain(
@@ -1144,8 +1125,6 @@ describe("Field Mapping Router", () => {
       expect(res.body.payload.fieldMapping.refEntityKey).toBe("contacts");
     });
   });
-
-  // ── PATCH — refNormalizedKey ────────────────────────────────────────
 
   describe("PATCH /api/field-mappings/:id — refNormalizedKey", () => {
     it("can set refNormalizedKey and refEntityKey", async () => {
@@ -1211,8 +1190,6 @@ describe("Field Mapping Router", () => {
       expect(res.body.payload.fieldMapping.refNormalizedKey).toBeNull();
     });
   });
-
-  // ── DELETE /api/field-mappings/:id ───────────────────────────────
 
   describe("DELETE /api/field-mappings/:id", () => {
     it("should return 404 when field mapping does not exist", async () => {
@@ -1310,18 +1287,15 @@ describe("Field Mapping Router", () => {
         .insert(fieldMappings)
         .values(mapping as never);
 
-      // Verify it exists
       const listBefore = await request(app)
         .get(`/api/field-mappings?connectorEntityId=${connectorEntityId}`)
         .set("Authorization", "Bearer test-token");
       expect(listBefore.body.payload.total).toBe(1);
 
-      // Delete
       await request(app)
         .delete(`/api/field-mappings/${mapping.id}`)
         .set("Authorization", "Bearer test-token");
 
-      // Verify it's gone
       const listAfter = await request(app)
         .get(`/api/field-mappings?connectorEntityId=${connectorEntityId}`)
         .set("Authorization", "Bearer test-token");
@@ -1329,8 +1303,6 @@ describe("Field Mapping Router", () => {
       expect(listAfter.body.payload.fieldMappings).toHaveLength(0);
     });
   });
-
-  // ── GET /api/field-mappings/:id/impact ──────────────────────────────
 
   describe("DELETE /api/field-mappings/:id — in use by a curated view (#802)", () => {
     async function mappingOnEmptyEntity() {
@@ -1634,8 +1606,6 @@ describe("Field Mapping Router", () => {
       expect(res.body.code).toBe(ApiCode.FIELD_MAPPING_NOT_FOUND);
     });
   });
-
-  // ── GET /api/field-mappings/:id/validate-bidirectional ───────────
 
   describe("GET /api/field-mappings/:id/validate-bidirectional", () => {
     it("returns 400 when the column type is not reference-array", async () => {
@@ -2098,7 +2068,6 @@ describe("Field Mapping Router", () => {
         .insert(fieldMappings)
         .values(existing as never);
 
-      // Create a second column definition
       const colDef2 = createColDef(organizationId);
       await (db as ReturnType<typeof drizzle>)
         .insert(columnDefinitions)
@@ -2139,7 +2108,6 @@ describe("Field Mapping Router", () => {
           normalizedKey: "email",
         });
 
-      // Create a second entity
       const entity2 = createConnEntity(organizationId, connectorInstanceId);
       await (db as ReturnType<typeof drizzle>)
         .insert(connectorEntities)
@@ -2412,8 +2380,6 @@ describe("Field Mapping Router", () => {
       expect(returned.enumValues).toEqual(["A", "B"]);
     });
   });
-
-  // ── Write capability guards ─────────────────────────────────────────
 
   describe("Write capability guards", () => {
     describe("POST /api/field-mappings", () => {

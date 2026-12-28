@@ -43,8 +43,6 @@ const validRecord = {
   deletedBy: null,
 };
 
-// ── Create request body ──────────────────────────────────────────────
-
 describe("EntityGroupMemberCreateRequestBodySchema", () => {
   it("should accept valid input", () => {
     const result = EntityGroupMemberCreateRequestBodySchema.safeParse({
@@ -86,8 +84,6 @@ describe("EntityGroupMemberCreateRequestBodySchema", () => {
   });
 });
 
-// ── Create response ──────────────────────────────────────────────────
-
 describe("EntityGroupMemberCreateResponsePayloadSchema", () => {
   it("should accept a valid create response", () => {
     const result = EntityGroupMemberCreateResponsePayloadSchema.safeParse({
@@ -96,8 +92,6 @@ describe("EntityGroupMemberCreateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Update request body ──────────────────────────────────────────────
 
 describe("EntityGroupMemberUpdateRequestBodySchema", () => {
   it("should accept partial update with linkFieldMappingId", () => {
@@ -120,8 +114,6 @@ describe("EntityGroupMemberUpdateRequestBodySchema", () => {
   });
 });
 
-// ── Update response ──────────────────────────────────────────────────
-
 describe("EntityGroupMemberUpdateResponsePayloadSchema", () => {
   it("should accept a valid update response", () => {
     const result = EntityGroupMemberUpdateResponsePayloadSchema.safeParse({
@@ -130,8 +122,6 @@ describe("EntityGroupMemberUpdateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Overlap response ─────────────────────────────────────────────────
 
 describe("EntityGroupMemberOverlapResponsePayloadSchema", () => {
   it("should accept valid overlap data", () => {
@@ -184,8 +174,6 @@ describe("EntityGroupMemberOverlapResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Resolve response ─────────────────────────────────────────────────
 
 describe("EntityGroupResolveResponsePayloadSchema", () => {
   it("should accept valid resolve response with nested records", () => {

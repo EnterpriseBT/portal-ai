@@ -8,11 +8,6 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
  * `organizationToolpackId` is set per row (XOR), enforced both here
  * and by a CHECK constraint on the `station_toolpacks` table.
  *
- * Phase 1 only ever populates `builtinSlug`. The
- * `organizationToolpackId` column exists from phase 1 (nullable,
- * unused) so phase 2's `organization_toolpacks` migration is purely
- * additive.
- *
  * Sync with the Drizzle `station_toolpacks` table is enforced at
  * compile time via `apps/api/src/db/schema/type-checks.ts` and at
  * runtime via drizzle-zod derived schemas in

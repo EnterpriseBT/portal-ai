@@ -13,9 +13,9 @@ import { organizations } from "./organizations.table.js";
  * trail (a retried login webhook producing two `auth.login` rows is accurate,
  * not a bug) — unlike the billing ledger's `tool_call_id` dedup. Tamper-
  * evidence is enforced two ways: the repository surfaces no update/delete
- * method, and the migration `REVOKE`s UPDATE/DELETE on this table from the
- * app role. Retained past org soft-delete (#197) — the org-delete is itself
- * audited — and purged only by the retention job past
+ * method, and a trigger (migration 0096) refuses every UPDATE/DELETE but the
+ * retention purge's. Retained past org soft-delete (#197) — the org-delete is
+ * itself audited — and purged only by the retention job past
  * `AUDIT_LOG_RETENTION_MONTHS`.
  *
  * Kept in sync with `AuditLogEntrySchema` in `@portalai/core` via

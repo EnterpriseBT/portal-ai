@@ -1194,7 +1194,6 @@ stationRouter.delete(
             );
           }
 
-          // Soft-delete all portals
           await DbService.repository.portals.softDeleteMany(
             portalIds,
             userId,

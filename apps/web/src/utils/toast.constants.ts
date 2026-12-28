@@ -33,9 +33,8 @@ export const TOAST_AUTO_HIDE_MS: Record<ToastSeverity, number | null> = {
 };
 
 /**
- * Bottom-right — matching `Toolpacks` and `EditLayoutPlan`, and deliberately
- * clear of `UpdateBanner`, which stays bottom-center as a recorded holdout
- * (it reports a polled condition, not the outcome of an action).
+ * Bottom-right — deliberately clear of `UpdateBanner`, which stays
+ * bottom-center as a recorded holdout (it reports a polled condition, not the outcome of an action).
  */
 export const TOAST_ANCHOR = {
   vertical: "bottom",

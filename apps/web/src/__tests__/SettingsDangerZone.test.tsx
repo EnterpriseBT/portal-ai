@@ -172,8 +172,6 @@ const openOrganizationTab = async () => {
   await userEvent.click(screen.getByRole("tab", { name: "Organization" }));
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("SettingsView — Danger zone (#197 slice 5)", () => {
   it("#691: shows no danger zone to a caller without org.delete", async () => {
     mockCurrent.mockReturnValue(

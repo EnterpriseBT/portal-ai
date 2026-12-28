@@ -19,8 +19,6 @@ function validBase() {
   };
 }
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("StationToolpackSchema", () => {
   it("accepts a row with only builtinSlug", () => {
     const result = StationToolpackSchema.safeParse({

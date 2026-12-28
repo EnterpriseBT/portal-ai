@@ -51,9 +51,8 @@ export interface EndpointColumnReviewUIProps {
   onAddRow: () => void;
   onRemoveRow: (index: number) => void;
   onReprobe?: () => void;
-  /** Probe-trigger affordance disabled when no entityId is wired in
-   *  the create flow. The label still renders so the affordance is
-   *  visible; clicking it does nothing. */
+  /** Disables Re-probe but keeps it visible, with `reprobeDisabledHint`
+   *  as its title. */
   reprobeDisabled?: boolean;
   reprobeDisabledHint?: string;
   /** Forwarded to InferredColumnsTableUI to power the column-definition picker. */

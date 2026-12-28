@@ -96,8 +96,6 @@ const emptyGroups = {
   error: null,
 };
 
-// ── Tests ───────────────────────────────────────────────────────────
-
 describe("EntityGroupsView", () => {
   const mockOnCreateGroup = jest.fn();
   const mockOnDeleteGroup = jest.fn();

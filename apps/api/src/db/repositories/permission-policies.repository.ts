@@ -1,7 +1,3 @@
-/**
- * Repository for the `permission_policies` table (#598).
- */
-
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { permissionPolicies } from "../schema/index.js";

@@ -37,8 +37,6 @@ const validFieldMapping = {
   deletedBy: null,
 };
 
-// ── List request query ───────────────────────────────────────────────
-
 describe("FieldMappingListRequestQuerySchema", () => {
   it("should accept a valid query with connectorEntityId", () => {
     const result = FieldMappingListRequestQuerySchema.safeParse({
@@ -87,8 +85,6 @@ describe("FieldMappingListRequestQuerySchema", () => {
   });
 });
 
-// ── List response ────────────────────────────────────────────────────
-
 describe("FieldMappingListResponsePayloadSchema", () => {
   it("should accept a valid response payload", () => {
     const result = FieldMappingListResponsePayloadSchema.safeParse({
@@ -118,8 +114,6 @@ describe("FieldMappingListResponsePayloadSchema", () => {
   });
 });
 
-// ── Get response ─────────────────────────────────────────────────────
-
 describe("FieldMappingGetResponsePayloadSchema", () => {
   it("should accept a valid get response", () => {
     const result = FieldMappingGetResponsePayloadSchema.safeParse({
@@ -133,8 +127,6 @@ describe("FieldMappingGetResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create request body ──────────────────────────────────────────────
 
 describe("FieldMappingCreateRequestBodySchema", () => {
   it("should accept a valid create body with required fields only", () => {
@@ -277,8 +269,6 @@ describe("FieldMappingCreateRequestBodySchema", () => {
   });
 });
 
-// ── Create response ──────────────────────────────────────────────────
-
 describe("FieldMappingCreateResponsePayloadSchema", () => {
   it("should accept a valid create response", () => {
     const result = FieldMappingCreateResponsePayloadSchema.safeParse({
@@ -287,8 +277,6 @@ describe("FieldMappingCreateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Update request body ──────────────────────────────────────────────
 
 describe("FieldMappingUpdateRequestBodySchema", () => {
   it("should accept an update with required fields", () => {
@@ -360,8 +348,6 @@ describe("FieldMappingUpdateRequestBodySchema", () => {
   });
 });
 
-// ── Update response ──────────────────────────────────────────────────
-
 describe("FieldMappingUpdateResponsePayloadSchema", () => {
   it("should accept a valid update response", () => {
     const result = FieldMappingUpdateResponsePayloadSchema.safeParse({
@@ -370,8 +356,6 @@ describe("FieldMappingUpdateResponsePayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 });
-
-// ── Delete response ─────────────────────────────────────────────────
 
 describe("FieldMappingDeleteResponsePayloadSchema", () => {
   it("should accept a valid delete response with cascaded counts", () => {
@@ -404,8 +388,6 @@ describe("FieldMappingDeleteResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Impact response ─────────────────────────────────────────────────
 
 describe("FieldMappingImpactResponsePayloadSchema", () => {
   it("should accept a valid impact response", () => {

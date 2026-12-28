@@ -8,12 +8,8 @@ const __dirname = path.dirname(__filename);
 
 /**
  * Guards against regressions of the legacy `sdk.uploads` / `useFileUpload`
- * surface retired by `SPREADSHEET_PARSING.frontend.plan.md` §Phase 6.8.
- *
- * This is an AST-lite scan — it walks the web source tree and greps for
- * forbidden patterns. A single intentional reference inside `api/uploads.api.ts`
- * is allowed until `FILE_UPLOAD_DEPRECATION.plan.md` §Phase 4 removes the
- * module after the 410-gate bake window.
+ * surface, now replaced by `sdk.fileUploads`. It walks the web source tree and
+ * greps for forbidden patterns.
  */
 
 const WEB_SRC = path.resolve(__dirname, "..");

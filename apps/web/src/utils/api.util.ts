@@ -273,7 +273,7 @@ export const useAuthFetch = () => {
 };
 
 /**
- * Hook that wraps `useQuery` with authenticated fetching via Auth0.
+ * Hook that wraps `useQuery` with authenticated fetching (`useAuthFetch`).
  * Automatically attaches a Bearer token to every request.
  *
  * @param queryKey - A unique TanStack Query key for caching/invalidation.
@@ -459,7 +459,7 @@ function safeRequestKey<TVariables>(
 }
 
 /**
- * Hook that wraps `useMutation` with authenticated fetching via Auth0.
+ * Hook that wraps `useMutation` with authenticated fetching (`useAuthFetch`).
  * Automatically attaches a Bearer token to every request.
  *
  * @param config.url             - The API endpoint to send the mutation to.

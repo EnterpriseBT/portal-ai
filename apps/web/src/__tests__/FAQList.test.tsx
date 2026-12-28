@@ -150,8 +150,6 @@ describe("FAQList", () => {
   });
 });
 
-// ── Controlled expansion (#365) ─────────────────────────────────────
-
 describe("FAQList expansion", () => {
   const renderControlled = (
     props: Partial<React.ComponentProps<typeof FAQList>> = {}

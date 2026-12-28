@@ -102,7 +102,6 @@ jest.unstable_mockModule(
 );
 
 // Wide-table statement cache — drives the keyField pre-flight (#85).
-// Default mock provides the keyField columns used by VALID_INPUT.
 // Default mock returns a column set that covers both the source
 // keyField check (Step 2a) and the target alias check (Step 2b)
 // for VALID_INPUT — `acreage` matches the default expression's

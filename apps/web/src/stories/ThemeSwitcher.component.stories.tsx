@@ -99,12 +99,6 @@ export const MultipleThemes: Story = {
         themeName: "brand.dark",
         icon: IconName.Moon,
       },
-      // Future theme examples:
-      // {
-      //   label: "High Contrast",
-      //   themeName: "brand.contrast",
-      //   icon: IconName.Settings,
-      // },
     ],
   },
 };

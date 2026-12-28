@@ -48,10 +48,6 @@ function mapping(overrides: Record<string, unknown> = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   jest.clearAllMocks();
 });
@@ -597,10 +593,6 @@ describe("NormalizationService.normalize", () => {
     expect(result.isValid).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// normalizeMany
-// ---------------------------------------------------------------------------
 
 describe("NormalizationService.normalizeMany", () => {
   it("loads mappings once and normalizes all items", async () => {

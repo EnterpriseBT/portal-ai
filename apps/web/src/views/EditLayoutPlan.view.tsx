@@ -127,15 +127,6 @@ export interface EditLayoutPlanViewUIProps {
   connectorInstanceName: string | null;
 
   /**
-   * Snackbar feedback for the auto-PATCH that fires inside the Commit
-   * flow (originally a standalone Save Draft button; the user-visible
-   * button was removed because the auto-save covers every case where
-   * a user actually cared about persistence — clicking Commit). The
-   * toast still exists because PATCH failures need to surface
-   * somewhere before the commit-job error path can take over.
-   */
-
-  /**
    * Slice 3c — entity-picker catalog. Sheet-derived options merged
    * with user-staged extras (whatever the editor's "Create new entity"
    * affordance has produced this session). The picker is keyed on
@@ -289,9 +280,8 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   // Breadcrumb shared by every branch (loading, error, not-editable, editor)
   // so the user always has a one-click path back to the detail view. The
   // third crumb falls back to a generic label while the connector-name
-  // query is still in flight. The header used to host a standalone
-  // "Save draft" button — removed in favor of auto-saving inside the
-  // Commit flow (see `handleCommit`'s leading PATCH).
+  // query is still in flight. There is no "Save draft" button: Commit
+  // saves first (see `handleCommit`'s leading PATCH).
   const header = (
     <PageHeader
       breadcrumbs={[
@@ -831,8 +821,7 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       );
       setStep(1);
     } catch (err) {
-      // Surface as the same Save-Draft snackbar channel — it's the
-      // only inline-error path the editor has today.
+      // A toast: the editor has no inline alert for an interpret failure.
       toast.error(serverErrorMessage(err, "Interpret failed."));
     }
   }, [editContext, regions, connectorInstanceId, interpretMutate, toast]);

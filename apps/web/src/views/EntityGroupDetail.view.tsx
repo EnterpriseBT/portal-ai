@@ -271,7 +271,6 @@ export const EntityGroupDetailViewUI: React.FC<
           />
         </PageHeader>
 
-        {/* Members table */}
         <PageSection
           title="Members"
           icon={<Icon name={IconName.Person} />}
@@ -301,7 +300,6 @@ export const EntityGroupDetailViewUI: React.FC<
         </PageSection>
       </Stack>
 
-      {/* Add member dialog */}
       <AddGroupMemberDialog
         open={addMemberOpen}
         onClose={onCloseAddMember}
@@ -320,7 +318,6 @@ export const EntityGroupDetailViewUI: React.FC<
         serverError={addMemberServerError}
       />
 
-      {/* Edit group dialog */}
       <EditEntityGroupDialog
         open={editOpen}
         onClose={onCloseEdit}
@@ -330,7 +327,6 @@ export const EntityGroupDetailViewUI: React.FC<
         serverError={editServerError}
       />
 
-      {/* Delete group confirmation */}
       <DeleteEntityGroupDialog
         open={deleteDialogOpen}
         onClose={closeDeleteDialog}
@@ -342,7 +338,6 @@ export const EntityGroupDetailViewUI: React.FC<
         serverError={deleteServerError ?? null}
       />
 
-      {/* Remove member confirmation */}
       <RemoveGroupMemberDialog
         open={!!removeDialogMemberId}
         onClose={() => setRemoveDialogMemberId(null)}
@@ -366,7 +361,6 @@ export const EntityGroupDetailView: React.FC<EntityGroupDetailViewProps> = ({
   const navigate = useNavigate();
   const { fetchWithAuth } = useAuthFetch();
 
-  // Fetch group
   const groupResult = sdk.entityGroups.get(entityGroupId);
 
   // Mutations
@@ -383,10 +377,8 @@ export const EntityGroupDetailView: React.FC<EntityGroupDetailViewProps> = ({
     enabled: deleteDialogOpenForImpact,
   });
 
-  // Edit group dialog state
   const [editOpen, setEditOpen] = useState(false);
 
-  // Add member dialog state
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
   const [selectedFieldMappingId, setSelectedFieldMappingId] = useState<

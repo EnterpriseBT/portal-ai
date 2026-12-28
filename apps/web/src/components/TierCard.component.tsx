@@ -33,7 +33,6 @@ import type { BillingTier } from "@portalai/core/contracts";
 const GENERIC_CONTACT_TIER_LABEL = "Enterprise";
 
 export interface TierCardUIProps {
-  /** The tier to render. */
   tier: BillingTier;
   /** Whether this tier is the org's current plan (drives the grid + CTA copy). */
   isCurrentPlan: boolean;

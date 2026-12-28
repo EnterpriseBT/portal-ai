@@ -33,7 +33,6 @@ const INITIAL_STATE: ProgressiveRowsState = {
 
 const toErrorMessage = (error: unknown): string => {
   if ((error as { code?: string }).code === "READ_HANDLE_EXPIRED") {
-    // Same copy as QueryResultDataBlock — the refresh affordance is #270.
     return "The chart's data has expired from cache. Re-run the original query to refresh.";
   }
   return error instanceof Error ? error.message : "Unknown error";

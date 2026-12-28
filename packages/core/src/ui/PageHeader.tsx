@@ -13,7 +13,6 @@ export { BreadcrumbItem };
 export interface PageHeaderProps {
   /** Ordered breadcrumb trail from root to current page. */
   breadcrumbs?: BreadcrumbItem[];
-  /** Called when a breadcrumb link is clicked. */
   onNavigate?: BreadcrumbsProps["onNavigate"];
   /** Page title displayed as h1. */
   title: string;

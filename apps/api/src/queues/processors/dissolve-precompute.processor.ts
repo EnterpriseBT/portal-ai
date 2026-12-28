@@ -229,7 +229,7 @@ async function runDissolve(
 
   // #643: dissolve the caller's own view scope, not the org-wide data. The
   // scope hash keys the rows so a viewer is only ever served coverage computed
-  // for exactly their entitlement (was org-wide buildSessionViews).
+  // for exactly their entitlement.
   const build = await PortalSqlService.resolveViewsForSession(
     stationScope(stationId),
     organizationId,

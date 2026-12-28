@@ -55,7 +55,6 @@ export function DataResult<T extends ResultsMap>({
     </>
   );
 
-  // Error: find first errored entry
   const errorEntry = entries.find(([, query]) => query.isError && query.error);
   if (errorEntry) {
     const [key, query] = errorEntry;
@@ -113,7 +112,6 @@ export function DataResult<T extends ResultsMap>({
     );
   }
 
-  // Success: build data map and call children
   const dataMap = Object.fromEntries(
     entries.map(([k, query]) => [k, query.data])
   ) as ExtractDataMap<T>;

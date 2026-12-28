@@ -1,10 +1,3 @@
-/**
- * Repository for the `portal_results` table.
- *
- * Extends the generic {@link Repository} with station-scoped lookups
- * for saved/pinned analytics results.
- */
-
 import { and, eq, getTableColumns, inArray, type SQL } from "drizzle-orm";
 
 import {
@@ -193,5 +186,4 @@ export class PortalResultsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const portalResultsRepo = new PortalResultsRepository();

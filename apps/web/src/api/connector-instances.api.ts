@@ -137,7 +137,7 @@ export const connectorInstances = {
 
   /**
    * Non-terminal jobs locking this instance — drives the
-   * <ConnectorInstanceLockChip> + disabled mutation buttons on the
+   * <ConnectorInstanceLockAlertUI> + disabled mutation buttons on the
    * connector-instance detail view. Frontend invalidates this key on
    * the SSE terminal event for any of the listed jobs (see
    * `ConnectorInstance.view.tsx`).
@@ -203,7 +203,6 @@ export const connectorInstances = {
    * Trigger a manual sync for a sync-capable connector instance.
    *
    * Connector-agnostic: the API resolves the appropriate adapter
-   * (gsheets today, future Microsoft Excel, future SQL/database, etc.)
    * via the connector definition slug and dispatches its `syncInstance`
    * pipeline. The route is fast-return — it enqueues a `connector_sync`
    * BullMQ job and replies with the `{ jobId }` so the caller can

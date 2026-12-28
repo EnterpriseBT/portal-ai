@@ -4,19 +4,14 @@ export default {
   // 1 GB is restarted between test files, so memory held across files (ESM
   // module graphs under --experimental-vm-modules) can't accumulate.
   workerIdleMemoryLimit: "1GB",
-  // Use ts-jest preset for ESM
   preset: "ts-jest/presets/default-esm",
 
-  // Node test environment for Express API
   testEnvironment: "node",
 
-  // Root directory
   rootDir: ".",
 
-  // File extensions
   moduleFileExtensions: ["ts", "js", "json"],
 
-  // Transform TypeScript files with ts-jest
   transform: {
     "^.+\\.ts$": [
       "ts-jest",
@@ -27,7 +22,6 @@ export default {
     ],
   },
 
-  // Treat .ts files as ESM
   extensionsToTreatAsEsm: [".ts"],
 
   // Map .js imports back to .ts source files
@@ -44,13 +38,11 @@ export default {
     "<rootDir>/src/__tests__/__integration__/",
   ],
 
-  // Setup file run before tests
   setupFiles: [
     "<rootDir>/src/__tests__/setup.ts",
     "<rootDir>/src/__tests__/connector-type-settings.setup.ts",
   ],
 
-  // Coverage configuration
   collectCoverageFrom: [
     "src/**/*.ts",
     "!src/index.ts",
@@ -63,6 +55,5 @@ export default {
 
   coverageReporters: ["text", "lcov", "clover"],
 
-  // Silence logs during tests
   silent: true,
 };

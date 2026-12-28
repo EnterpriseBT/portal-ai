@@ -5,7 +5,7 @@
  * reads only — no update/soft-delete/hard-delete methods. The single delete
  * path is `deleteOlderThan` (the retention purge), which sets the
  * `app.audit_retention_purge` session flag so the DB's append-only trigger
- * (migration 0094) permits it. The trigger blocks every other UPDATE/DELETE.
+ * (migration 0096) permits it. The trigger blocks every other UPDATE/DELETE.
  */
 
 import { and, eq, lt, sql, asc, desc, inArray } from "drizzle-orm";
@@ -130,5 +130,4 @@ export class AuditLogRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const auditLogRepo = new AuditLogRepository();

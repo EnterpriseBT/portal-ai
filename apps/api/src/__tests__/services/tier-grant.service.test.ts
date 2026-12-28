@@ -55,8 +55,6 @@ beforeEach(() => {
   mockInsertIfNew.mockReset().mockResolvedValue(true);
 });
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("TierGrantService.apply — source-agnostic", () => {
   it("applied: a changed grant writes the org update + event row in one transaction", async () => {
     const outcome = await TierGrantService.apply(fakeSource(GRANT), {});

@@ -5,8 +5,6 @@ const { MAX_NUL_PATH_LENGTH, findNul, stripNul, stripNulDeep } =
 
 const NUL = "\u0000";
 
-// ── findNul ─────────────────────────────────────────────────────────
-
 describe("findNul", () => {
   it("finds a NUL in a top-level string value", () => {
     expect(findNul({ name: `Ops${NUL}x` })).toEqual({ path: "name" });
@@ -90,8 +88,6 @@ describe("findNul", () => {
   });
 });
 
-// ── stripNul ────────────────────────────────────────────────────────
-
 describe("stripNul", () => {
   it("removes every NUL", () => {
     expect(stripNul(`${NUL}a${NUL}${NUL}b${NUL}`)).toBe("ab");
@@ -101,8 +97,6 @@ describe("stripNul", () => {
     expect(stripNul("a\tb")).toBe("a\tb");
   });
 });
-
-// ── stripNulDeep ────────────────────────────────────────────────────
 
 describe("stripNulDeep", () => {
   it("returns the same reference and 0 for clean input", () => {

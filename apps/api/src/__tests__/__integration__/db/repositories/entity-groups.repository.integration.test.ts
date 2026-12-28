@@ -245,8 +245,6 @@ describe("EntityGroupsRepository Integration Tests", () => {
     return { entityId: entity.id, fieldMappingId: mapping.id };
   }
 
-  // ── create ───────────────────────────────────────────────────────
-
   describe("create", () => {
     it("should insert and return the full row", async () => {
       const data = makeGroup({ name: "my-group", description: "A test group" });
@@ -258,8 +256,6 @@ describe("EntityGroupsRepository Integration Tests", () => {
       expect(created.organizationId).toBe(orgId);
     });
   });
-
-  // ── findByOrganizationId ─────────────────────────────────────────
 
   describe("findByOrganizationId", () => {
     it("should return groups scoped to the organization", async () => {
@@ -287,8 +283,6 @@ describe("EntityGroupsRepository Integration Tests", () => {
     });
   });
 
-  // ── findByName ───────────────────────────────────────────────────
-
   describe("findByName", () => {
     it("should return the group on exact name match within org", async () => {
       const data = makeGroup({ name: "exact-name" });
@@ -312,8 +306,6 @@ describe("EntityGroupsRepository Integration Tests", () => {
       expect(found).toBeUndefined();
     });
   });
-
-  // ── findByConnectorEntityId ──────────────────────────────────────
 
   describe("findByConnectorEntityId", () => {
     it("should return groups the entity belongs to", async () => {
@@ -357,8 +349,6 @@ describe("EntityGroupsRepository Integration Tests", () => {
     });
   });
 
-  // ── update ───────────────────────────────────────────────────────
-
   describe("update", () => {
     it("should modify fields and return updated row", async () => {
       const group = await repo.create(
@@ -376,8 +366,6 @@ describe("EntityGroupsRepository Integration Tests", () => {
       expect(updated?.description).toBe("new desc");
     });
   });
-
-  // ── softDelete ───────────────────────────────────────────────────
 
   describe("softDelete", () => {
     it("should set deleted timestamp and exclude row from subsequent reads", async () => {

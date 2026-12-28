@@ -1,12 +1,11 @@
 /**
- * Portal SQL orchestration — Phase 3 wide-table cutover.
+ * Portal SQL orchestration.
  *
- * `PortalSqlService.runSqlQuery` is the new home for the LLM's
- * `sql_query` tool. It replaces the AlaSQL-backed `AnalyticsService.sqlQuery`
- * path: every call runs against Postgres inside a `READ ONLY` transaction
- * with a per-call set of temp views aliased to the station's entity keys.
+ * `PortalSqlService.runSqlQuery` runs the SQL of the LLM's `sql_query`
+ * tool: every call runs against Postgres inside a `READ ONLY` transaction
+ * with a per-call set of temp views named by the curated views' keys.
  *
- * The pipeline (see `docs/ENTITY_RECORDS_WIDE_TABLE_PHASE_3.spec.md`):
+ * The pipeline:
  *
  *   1. `validatePortalSql` — deny-list + comment/quote-aware multi-statement
  *      scan. Throws `PORTAL_SQL_FORBIDDEN` on violation.
@@ -319,12 +318,10 @@ const VIEW_HIDDEN_COLUMNS = new Set<string>([
   "is_valid",
 ]);
 
-/** Quote a SQL identifier (double-quote, escape embedded `"`). */
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-/** Quote a SQL string literal (single-quote, escape embedded `'`). */
 function quoteLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
@@ -503,11 +500,11 @@ export interface SqlExecutionScope {
 }
 
 export interface SessionViewBuild {
-  /** CREATE TEMP VIEW DDL strings, one per read-capable entity. */
+  /** CREATE TEMP VIEW DDL strings, one per granted view. */
   views: ReadonlyArray<string>;
   /**
-   * `entityKey` → temp view name. Today these are equal — the entity's
-   * `key` IS the view name. The indirection lets future revisions add
+   * View key → temp view name. Today these are equal — the curated view's
+   * `key` IS the temp view name. The indirection lets future revisions add
    * a prefix without rewriting callers.
    */
   viewMap: ReadonlyMap<string, string>;
@@ -2901,7 +2898,7 @@ function parseExplainEstimate(result: unknown): {
  * Specifically:
  *
  *   - `42P01 undefined_table` → `PORTAL_SQL_FORBIDDEN` with an
- *     "unknown entity: <name>" hint (read-disabled entity, or hallucinated).
+ *     "unknown entity: <name>" hint (a view not granted, or hallucinated).
  *   - `57014 query_canceled`  → `PORTAL_SQL_TIMEOUT`.
  *   - `25006 read_only_sql_transaction` → `PORTAL_SQL_FORBIDDEN` (the
  *     LLM bypassed the deny-list somehow; the tx-level read-only flag

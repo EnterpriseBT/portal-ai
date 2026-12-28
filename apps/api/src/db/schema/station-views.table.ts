@@ -7,9 +7,9 @@ import { stations } from "./stations.table.js";
 import { curatedViews } from "./curated-views.table.js";
 
 /**
- * Station view attachment (#599) — the sole data attachment for a station,
- * replacing the connector-instance attachment (`station_instances`). A
- * station's session surfaces the attached views the caller can read.
+ * Station view attachment (#599) — the curated views attached to a station,
+ * beside its connector instances (`station_instances`). A station's
+ * session surfaces the attached views the caller can read.
  */
 export const stationViews = pgTable(
   "station_views",

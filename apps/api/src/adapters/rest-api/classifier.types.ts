@@ -62,7 +62,7 @@ export interface ApiColumnClassification {
   columnDefinitionId: string | null;
   /** Snake-case identifier the user is most likely to expect for this column. */
   suggestedNormalizedKey: string;
-  /** May refine heuristicType (e.g. `string` → `date`). */
+  /** May refine `inferredType` (e.g. `string` → `date`). */
   suggestedSemanticType: ColumnDataType;
   /** Clamp to [0, 1] at the adapter — the model occasionally returns out-of-band values. */
   confidence: number;

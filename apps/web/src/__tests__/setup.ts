@@ -19,9 +19,6 @@ configure({ asyncUtilTimeout: 5_000 });
 global.TextEncoder = TextEncoder;
 global.TextDecoder = TextDecoder as typeof global.TextDecoder;
 
-// Extend Jest matchers with jest-dom
-// This provides matchers like toBeInTheDocument(), toHaveClass(), etc.
-
 // Mock window.matchMedia for Material-UI components
 Object.defineProperty(window, "matchMedia", {
   writable: true,

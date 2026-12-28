@@ -1,7 +1,6 @@
 /**
  * Portable response schemas (#1176): every schema a role hands to
  * `generateObject` must be one every provider's structured output accepts.
- * Spec: docs/PROVIDER_ADAPTERS.spec.md → "Response schemas (portable)".
  */
 
 import { describe, it, expect } from "@jest/globals";

@@ -16,7 +16,6 @@ import type { ConnectorAdapter } from "./adapter.interface.js";
 export class ConnectorAdapterRegistry {
   private static readonly adapters = new Map<string, ConnectorAdapter>();
 
-  /** Register an adapter for a connector definition slug. */
   static register(slug: string, adapter: ConnectorAdapter): void {
     this.adapters.set(slug, adapter);
   }
@@ -30,12 +29,10 @@ export class ConnectorAdapterRegistry {
     return this.adapters.get(slug);
   }
 
-  /** Check whether an adapter is registered for the given slug. */
   static has(slug: string): boolean {
     return this.adapters.has(slug);
   }
 
-  /** Return all registered slugs. */
   static slugs(): string[] {
     return [...this.adapters.keys()];
   }

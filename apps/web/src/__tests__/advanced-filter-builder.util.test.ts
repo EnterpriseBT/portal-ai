@@ -71,8 +71,6 @@ describe("serializeFilterExpression / deserializeFilterExpression", () => {
   });
 });
 
-// ── isFilterExpressionEmpty ─────────────────────────────────────────
-
 describe("isFilterExpressionEmpty", () => {
   it("should return true for expression with no conditions", () => {
     expect(isFilterExpressionEmpty({ combinator: "and", conditions: [] })).toBe(
@@ -98,8 +96,6 @@ describe("isFilterExpressionEmpty", () => {
     ).toBe(false);
   });
 });
-
-// ── countActiveConditions ───────────────────────────────────────────
 
 describe("countActiveConditions", () => {
   it("should return 0 for empty expression", () => {
@@ -164,8 +160,6 @@ describe("createEmptyGroup", () => {
   });
 });
 
-// ── getOperatorLabel ────────────────────────────────────────────────
-
 describe("getOperatorLabel", () => {
   it("should return human labels for known operators", () => {
     expect(getOperatorLabel("eq")).toBe("is");
@@ -181,8 +175,6 @@ describe("getOperatorLabel", () => {
     expect(getOperatorLabel("unknown_op")).toBe("unknown_op");
   });
 });
-
-// ── collectConditions ───────────────────────────────────────────────
 
 describe("collectConditions", () => {
   it("should return empty array for empty expression", () => {
@@ -220,8 +212,6 @@ describe("collectConditions", () => {
     expect(conditions.map((c) => c.field)).toEqual(["a", "b", "c", "d"]);
   });
 });
-
-// ── removeConditionByIndex ──────────────────────────────────────────
 
 describe("removeConditionByIndex", () => {
   it("should remove the condition at the given flat index", () => {
@@ -299,8 +289,6 @@ describe("removeConditionByIndex", () => {
     expect(collectConditions(result).map((c) => c.field)).toEqual(["a"]);
   });
 });
-
-// ── stripInvalidColumns ─────────────────────────────────────────────
 
 describe("stripInvalidColumns", () => {
   const validKeys = new Set(["name", "age", "status"]);
@@ -401,8 +389,6 @@ describe("stripInvalidColumns", () => {
     expect(removed).toEqual([]);
   });
 });
-
-// ── hasInvalidFilterValues (#1398) ──────────────────────────────────
 
 describe("hasInvalidFilterValues", () => {
   const columns = [

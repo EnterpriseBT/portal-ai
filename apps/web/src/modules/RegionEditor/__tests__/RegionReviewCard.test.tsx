@@ -741,8 +741,6 @@ describe("RegionReviewCardUI — chip sort", () => {
     expect(bIdx).toBeLessThan(cIdx);
   });
 
-  // (filter tests below need >8-chip fixtures; see manyBindings helper.)
-
   test("includes pivot and intersection chips in the sort", () => {
     setup({
       headerAxes: ["row", "column"],

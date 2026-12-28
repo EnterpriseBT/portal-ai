@@ -1,10 +1,3 @@
-/**
- * Repository for the `users` table.
- *
- * Extends the generic {@link Repository} with user-specific queries
- * such as lookup by Auth0 subject ID and upsert-on-login.
- */
-
 import { eq, and, isNull, sql } from "drizzle-orm";
 import { users } from "../schema/index.js";
 import { db } from "../client.js";
@@ -120,7 +113,6 @@ export class UsersRepository extends Repository<
     return current?.mark ?? null;
   }
 
-  /** Find a user by email address. */
   async findByEmail(
     email: string,
     client: DbClient = db
@@ -134,5 +126,4 @@ export class UsersRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in route handlers / services. */
 export const usersRepo = new UsersRepository();

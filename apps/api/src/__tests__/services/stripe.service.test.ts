@@ -87,8 +87,6 @@ beforeEach(() => {
   StripeService.resetForTests();
 });
 
-// ── isConfigured ─────────────────────────────────────────────────────
-
 describe("StripeService.isConfigured", () => {
   it("is true only when both keys are present", () => {
     expect(StripeService.isConfigured()).toBe(true);
@@ -101,8 +99,6 @@ describe("StripeService.isConfigured", () => {
     expect(StripeService.isConfigured()).toBe(false);
   });
 });
-
-// ── constructEvent ───────────────────────────────────────────────────
 
 describe("StripeService.constructEvent", () => {
   it("returns the verified event and hands the SDK the exact raw bytes", () => {
@@ -135,8 +131,6 @@ describe("StripeService.constructEvent", () => {
     );
   });
 });
-
-// ── getPrice (case 13) ───────────────────────────────────────────────
 
 describe("StripeService.getPrice", () => {
   const stripePrice = {
@@ -264,8 +258,6 @@ describe("StripeService client + API passthroughs", () => {
     );
   });
 });
-
-// ── createCheckoutSession tax params (#217) ──────────────────────────
 
 describe("StripeService.createCheckoutSession — Stripe Tax (#217)", () => {
   const args = {

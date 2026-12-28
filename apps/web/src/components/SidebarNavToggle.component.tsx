@@ -20,7 +20,6 @@ export interface SidebarNavToggleProps {
 /** WCAG 2.5.8: a pointer target is at least 24×24 CSS px. */
 export const MIN_TARGET_PX = 24;
 
-/** The toggle's visible width for a variant. */
 const visibleWidth = (
   variant: "full" | "compact",
   spacing: (n: number) => string

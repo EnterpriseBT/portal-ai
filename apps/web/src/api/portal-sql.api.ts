@@ -14,8 +14,8 @@ import type {
  * Frontend SDK for the portal-sql query-handle endpoints (#85 Phase 3).
  *
  * Snapshot fetch returns a paged window of rows the server staged in
- * Redis. The handle was produced by `sql_query` / `visualize` /
- * `visualize_tree` for result sets exceeding `INLINE_ROWS_THRESHOLD`.
+ * Redis. The handle was produced by `sql_query` / `visualize_d3` /
+ * `visualize_map` for result sets exceeding `INLINE_ROWS_THRESHOLD`.
  */
 
 /** One page of a handle (#1267): its rows, the saved count (`total`), and

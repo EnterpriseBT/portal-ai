@@ -1,7 +1,3 @@
-/**
- * Repository for the `permission_statements` table (#598).
- */
-
 import { and, eq, inArray } from "drizzle-orm";
 
 import { permissionStatements } from "../schema/index.js";
@@ -41,7 +37,6 @@ export class PermissionStatementsRepository extends Repository<
     );
   }
 
-  /** All live statements for a single policy. */
   async findByPolicyId(
     policyId: string,
     client: DbClient = db

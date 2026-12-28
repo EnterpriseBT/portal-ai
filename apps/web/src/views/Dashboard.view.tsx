@@ -67,7 +67,7 @@ export const DashboardView: React.FC = () => {
     id: string;
     name: string;
   } | null>(null);
-  // #690: through the SDK, bound to the current target (was a raw fetch).
+  // #690: through the SDK, bound to the current target.
   const {
     mutate: deletePortal,
     isPending: deletePending,

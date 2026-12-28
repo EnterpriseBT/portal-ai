@@ -65,8 +65,6 @@ beforeEach(() => {
   });
 });
 
-// ── Pure UI ──────────────────────────────────────────────────────────
-
 describe("TableWidgetUI", () => {
   it("has no axe violations", async () => {
     const { container } = render(
@@ -254,8 +252,6 @@ describe("TableWidgetUI", () => {
   });
 });
 
-// ── Container ────────────────────────────────────────────────────────
-
 describe("TableWidget", () => {
   // Hooks can't be conditional, so the query is always constructed — what
   // matters is that it is DISABLED, so an inline table issues no request.
@@ -435,8 +431,6 @@ describe("TableWidget", () => {
     expect(screen.queryByRole("button", { name: "Refresh table" })).toBeNull();
   });
 });
-
-// ── Paging a handle (#1267) ─────────────────────────────────────────
 
 describe("TableWidget paging a handle (#1267)", () => {
   const HANDLE = {

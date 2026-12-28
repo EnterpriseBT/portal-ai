@@ -10,8 +10,7 @@ export default defineConfig({
   // Exclude the dynamic per-entity wide tables (`er__<connector_entity_id>`).
   // They are created at runtime by the wide-table reconciler and intentionally
   // not modelled in static Drizzle schema; without this filter, both
-  // `introspect` and `generate` try to drop them. See
-  // docs/ENTITY_RECORDS_WIDE_TABLE_PHASE_1.spec.md.
+  // `introspect` and `generate` try to drop them.
   // `system_principal` (#956, migration 0134) is raw SQL with no Drizzle
   // table, so `db:push` would read it as drift and drop it.
   tablesFilter: ["!er__*", "!system_principal"],

@@ -196,8 +196,6 @@ describe("EntityTagAssignmentsRepository Integration Tests", () => {
     deletedBy: null,
   });
 
-  // ── findByTarget ─────────────────────────────────────────────────
-
   describe("findByTarget", () => {
     it("returns the object's tags with their assignment ids", async () => {
       const entityId = await seedEntity();
@@ -249,8 +247,6 @@ describe("EntityTagAssignmentsRepository Integration Tests", () => {
     });
   });
 
-  // ── findByTargetIds ──────────────────────────────────────────────
-
   describe("findByTargetIds", () => {
     it("batch-loads tags for multiple objects", async () => {
       const entityId1 = await seedEntity();
@@ -295,8 +291,6 @@ describe("EntityTagAssignmentsRepository Integration Tests", () => {
       expect(map.has(entityWithoutTag)).toBe(false);
     });
   });
-
-  // ── insertIfAbsent ───────────────────────────────────────────────
 
   describe("insertIfAbsent", () => {
     it("creates an assignment, then reports the existing one", async () => {
@@ -375,8 +369,6 @@ describe("EntityTagAssignmentsRepository Integration Tests", () => {
     });
   });
 
-  // ── findAssignment ───────────────────────────────────────────────
-
   describe("findAssignment", () => {
     it("finds an assignment only on its own object", async () => {
       const entityId = await seedEntity();
@@ -421,8 +413,6 @@ describe("EntityTagAssignmentsRepository Integration Tests", () => {
       ).toBeUndefined();
     });
   });
-
-  // ── Unique constraint ────────────────────────────────────────────
 
   describe("unique constraint", () => {
     it("should reject duplicate (connectorEntityId, entityTagId) at DB level", async () => {

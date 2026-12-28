@@ -35,8 +35,6 @@ const SAMPLE_FILES: SampleFile[] = [
   },
 ];
 
-// --- Component ---
-
 export const SampleFiles: React.FC = () => {
   return (
     <Stack

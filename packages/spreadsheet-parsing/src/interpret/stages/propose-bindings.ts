@@ -198,7 +198,7 @@ function applyAxisNameSuggestions(
 }
 
 /**
- * Stage 6 — assemble the final region shape. Writes:
+ * Stage 7 — assemble the final region shape. Writes:
  *   - `headerStrategyByAxis[axis]` for every declared header axis
  *   - `columnBindings` from classifications (axis-scoped locators)
  *   - `identityStrategy` from the best candidate

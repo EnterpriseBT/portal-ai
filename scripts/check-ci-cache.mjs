@@ -19,8 +19,7 @@
  * `js-yaml`. Under YAML 1.1 the `on:` key parses as boolean `true`, which
  * silently breaks any rule that reads a workflow's triggers.
  *
- * Rules land slice by slice, each with the change that satisfies it — see
- * `docs/TURBOREPO_CI_CACHING.plan.md`:
+ * Rules (see `docs/TURBOREPO_CI_CACHING.plan.md`):
  *   - rule 3: required-check job names are exactly the three gated on `main`,
  *     and a sharded check's name sits on the aggregator over its shards (#857)
  *   - rule 4: those workflows' `concurrency.group` leads with a literal

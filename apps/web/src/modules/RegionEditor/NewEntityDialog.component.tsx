@@ -26,7 +26,6 @@ export interface NewEntityDialogUIProps {
    * duplicates so consumers can trust the emitted key is unique.
    */
   existingKeys: string[];
-  /** Optional seed for the Label field. */
   initialLabel?: string;
   /**
    * C2 org-wide pre-check. When provided, the dialog awaits this async

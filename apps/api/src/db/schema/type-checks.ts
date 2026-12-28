@@ -189,66 +189,54 @@ const _inferredToModel: _InferredToModel = true;
 
 // ── Organization ────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _OrgDrizzleToModel = IsAssignable<OrganizationSelect, Organization>;
 const _orgDrizzleToModel: _OrgDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _OrgModelToDrizzle = IsAssignable<Organization, OrganizationSelect>;
 const _orgModelToDrizzle: _OrgModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _OrgInferredRow = InferSelectModel<typeof organizations>;
 type _OrgInferredToModel = IsAssignable<_OrgInferredRow, Organization>;
 const _orgInferredToModel: _OrgInferredToModel = true;
 
 // ── Tier ─────────────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _TierDrizzleToModel = IsAssignable<TierSelect, Tier>;
 const _tierDrizzleToModel: _TierDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _TierModelToDrizzle = IsAssignable<Tier, TierSelect>;
 const _tierModelToDrizzle: _TierModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _TierInferredRow = InferSelectModel<typeof tiers>;
 type _TierInferredToModel = IsAssignable<_TierInferredRow, Tier>;
 const _tierInferredToModel: _TierInferredToModel = true;
 
 // ── Usage ────────────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _UsageDrizzleToModel = IsAssignable<UsageSelect, Usage>;
 const _usageDrizzleToModel: _UsageDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _UsageModelToDrizzle = IsAssignable<Usage, UsageSelect>;
 const _usageModelToDrizzle: _UsageModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _UsageInferredRow = InferSelectModel<typeof usage>;
 type _UsageInferredToModel = IsAssignable<_UsageInferredRow, Usage>;
 const _usageInferredToModel: _UsageInferredToModel = true;
 
 // ── CommercialEvent ──────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _CommEvtDrizzleToModel = IsAssignable<
   CommercialEventSelect,
   CommercialEvent
 >;
 const _commEvtDrizzleToModel: _CommEvtDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _CommEvtModelToDrizzle = IsAssignable<
   CommercialEvent,
   CommercialEventSelect
 >;
 const _commEvtModelToDrizzle: _CommEvtModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _CommEvtInferredRow = InferSelectModel<typeof commercialEvents>;
 type _CommEvtInferredToModel = IsAssignable<
   _CommEvtInferredRow,
@@ -258,21 +246,18 @@ const _commEvtInferredToModel: _CommEvtInferredToModel = true;
 
 // ── ToolUsageLedgerEntry ─────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _LedgerDrizzleToModel = IsAssignable<
   ToolUsageLedgerSelect,
   ToolUsageLedgerEntry
 >;
 const _ledgerDrizzleToModel: _LedgerDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _LedgerModelToDrizzle = IsAssignable<
   ToolUsageLedgerEntry,
   ToolUsageLedgerSelect
 >;
 const _ledgerModelToDrizzle: _LedgerModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _LedgerInferredRow = InferSelectModel<typeof toolUsageLedger>;
 type _LedgerInferredToModel = IsAssignable<
   _LedgerInferredRow,
@@ -282,30 +267,24 @@ const _ledgerInferredToModel: _LedgerInferredToModel = true;
 
 // ── AuditLogEntry ────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _AuditDrizzleToModel = IsAssignable<AuditLogSelect, AuditLogEntry>;
 const _auditDrizzleToModel: _AuditDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _AuditModelToDrizzle = IsAssignable<AuditLogEntry, AuditLogSelect>;
 const _auditModelToDrizzle: _AuditModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _AuditInferredRow = InferSelectModel<typeof auditLog>;
 type _AuditInferredToModel = IsAssignable<_AuditInferredRow, AuditLogEntry>;
 const _auditInferredToModel: _AuditInferredToModel = true;
 
 // ── Invitation ───────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _InvitationDrizzleToModel = IsAssignable<InvitationSelect, Invitation>;
 const _invitationDrizzleToModel: _InvitationDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _InvitationModelToDrizzle = IsAssignable<Invitation, InvitationSelect>;
 const _invitationModelToDrizzle: _InvitationModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _InvitationInferredRow = InferSelectModel<typeof invitations>;
 type _InvitationInferredToModel = IsAssignable<
   _InvitationInferredRow,
@@ -336,21 +315,18 @@ const _invitationEmailInferredToModel: _InvitationEmailInferredToModel = true;
 
 // ── OrganizationUser ─────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _OrgUserDrizzleToModel = IsAssignable<
   OrganizationUserSelect,
   OrganizationUser
 >;
 const _orgUserDrizzleToModel: _OrgUserDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _OrgUserModelToDrizzle = IsAssignable<
   OrganizationUser,
   OrganizationUserSelect
 >;
 const _orgUserModelToDrizzle: _OrgUserModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _OrgUserInferredRow = InferSelectModel<typeof organizationUsers>;
 type _OrgUserInferredToModel = IsAssignable<
   _OrgUserInferredRow,
@@ -373,22 +349,18 @@ const _modelToBase: _ModelToBase = true;
 
 // ── ConnectorDefinition ─────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _ConnDefDrizzleToModel = IsAssignable<
   ConnectorDefinitionSelect,
   ConnectorDefinition
 >;
 const _connDefDrizzleToModel: _ConnDefDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _ConnDefModelToDrizzle = IsAssignable<
   ConnectorDefinition,
   ConnectorDefinitionSelect
 >;
 const _connDefModelToDrizzle: _ConnDefModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _ConnDefInferredRow = InferSelectModel<typeof connectorDefinitions>;
 type _ConnDefInferredToModel = IsAssignable<
   _ConnDefInferredRow,
@@ -398,7 +370,6 @@ const _connDefInferredToModel: _ConnDefInferredToModel = true;
 
 // ── ConnectorInstance ──────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _ConnInstDrizzleToModel = IsAssignable<
   ConnectorInstanceSelect,
   ConnectorInstance
@@ -415,7 +386,6 @@ type _ConnInstModelToDrizzle = IsAssignable<
 >;
 const _connInstModelToDrizzle: _ConnInstModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _ConnInstInferredRow = InferSelectModel<typeof connectorInstances>;
 type _ConnInstInferredToModel = IsAssignable<
   _ConnInstInferredRow,
@@ -425,36 +395,30 @@ const _connInstInferredToModel: _ConnInstInferredToModel = true;
 
 // ── Job ─────────────────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _JobDrizzleToModel = IsAssignable<JobSelect, Job>;
 const _jobDrizzleToModel: _JobDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _JobModelToDrizzle = IsAssignable<Job, JobSelect>;
 const _jobModelToDrizzle: _JobModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _JobInferredRow = InferSelectModel<typeof jobs>;
 type _JobInferredToModel = IsAssignable<_JobInferredRow, Job>;
 const _jobInferredToModel: _JobInferredToModel = true;
 
 // ── ColumnDefinition ─────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _ColDefDrizzleToModel = IsAssignable<
   ColumnDefinitionSelect,
   ColumnDefinition
 >;
 const _colDefDrizzleToModel: _ColDefDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _ColDefModelToDrizzle = IsAssignable<
   ColumnDefinition,
   ColumnDefinitionSelect
 >;
 const _colDefModelToDrizzle: _ColDefModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _ColDefInferredRow = InferSelectModel<typeof columnDefinitions>;
 type _ColDefInferredToModel = IsAssignable<
   _ColDefInferredRow,
@@ -464,21 +428,18 @@ const _colDefInferredToModel: _ColDefInferredToModel = true;
 
 // ── ConnectorEntity ──────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _ConnEntDrizzleToModel = IsAssignable<
   ConnectorEntitySelect,
   ConnectorEntity
 >;
 const _connEntDrizzleToModel: _ConnEntDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _ConnEntModelToDrizzle = IsAssignable<
   ConnectorEntity,
   ConnectorEntitySelect
 >;
 const _connEntModelToDrizzle: _ConnEntModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _ConnEntInferredRow = InferSelectModel<typeof connectorEntities>;
 type _ConnEntInferredToModel = IsAssignable<
   _ConnEntInferredRow,
@@ -488,7 +449,6 @@ const _connEntInferredToModel: _ConnEntInferredToModel = true;
 
 // ── FieldMapping ─────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _FieldMapDrizzleToModel = IsAssignable<FieldMappingSelect, FieldMapping>;
 const _fieldMapDrizzleToModel: _FieldMapDrizzleToModel = true;
 
@@ -501,7 +461,6 @@ type _FieldMapModelToDrizzle = IsAssignable<
 >;
 const _fieldMapModelToDrizzle: _FieldMapModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _FieldMapInferredRow = InferSelectModel<typeof fieldMappings>;
 type _FieldMapInferredToModel = IsAssignable<
   _FieldMapInferredRow,
@@ -534,36 +493,30 @@ const _entRecModelToHydrated: _EntRecModelToHydrated = true;
 
 // ── EntityTag ────────────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _EntTagDrizzleToModel = IsAssignable<EntityTagSelect, EntityTag>;
 const _entTagDrizzleToModel: _EntTagDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _EntTagModelToDrizzle = IsAssignable<EntityTag, EntityTagSelect>;
 const _entTagModelToDrizzle: _EntTagModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _EntTagInferredRow = InferSelectModel<typeof entityTags>;
 type _EntTagInferredToModel = IsAssignable<_EntTagInferredRow, EntityTag>;
 const _entTagInferredToModel: _EntTagInferredToModel = true;
 
 // ── EntityTagAssignment ──────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _EntTagAssignDrizzleToModel = IsAssignable<
   EntityTagAssignmentSelect,
   EntityTagAssignment
 >;
 const _entTagAssignDrizzleToModel: _EntTagAssignDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _EntTagAssignModelToDrizzle = IsAssignable<
   EntityTagAssignment,
   EntityTagAssignmentSelect
 >;
 const _entTagAssignModelToDrizzle: _EntTagAssignModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _EntTagAssignInferredRow = InferSelectModel<typeof entityTagAssignments>;
 type _EntTagAssignInferredToModel = IsAssignable<
   _EntTagAssignInferredRow,
@@ -583,36 +536,30 @@ const _favoriteInferredToModel: _FavoriteInferredToModel = true;
 
 // ── EntityGroup ─────────────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _EntGrpDrizzleToModel = IsAssignable<EntityGroupSelect, EntityGroup>;
 const _entGrpDrizzleToModel: _EntGrpDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _EntGrpModelToDrizzle = IsAssignable<EntityGroup, EntityGroupSelect>;
 const _entGrpModelToDrizzle: _EntGrpModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _EntGrpInferredRow = InferSelectModel<typeof entityGroups>;
 type _EntGrpInferredToModel = IsAssignable<_EntGrpInferredRow, EntityGroup>;
 const _entGrpInferredToModel: _EntGrpInferredToModel = true;
 
 // ── EntityGroupMember ───────────────────────────────────────────────
 
-// Drizzle select row → core Zod model (every DB row must satisfy the model)
 type _EntGrpMemDrizzleToModel = IsAssignable<
   EntityGroupMemberSelect,
   EntityGroupMember
 >;
 const _entGrpMemDrizzleToModel: _EntGrpMemDrizzleToModel = true;
 
-// Core Zod model → Drizzle select row (every model value must be a valid row)
 type _EntGrpMemModelToDrizzle = IsAssignable<
   EntityGroupMember,
   EntityGroupMemberSelect
 >;
 const _entGrpMemModelToDrizzle: _EntGrpMemModelToDrizzle = true;
 
-// Also verify the raw InferSelectModel matches
 type _EntGrpMemInferredRow = InferSelectModel<typeof entityGroupMembers>;
 type _EntGrpMemInferredToModel = IsAssignable<
   _EntGrpMemInferredRow,

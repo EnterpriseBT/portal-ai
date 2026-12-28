@@ -1,9 +1,6 @@
 /**
  * Resource-limit constants for the large-data-ops feature
- * (issue #85). Shared between apps/api and (eventually) apps/web.
- *
- * See docs/LARGE_DATA_OPS_PHASE_1.spec.md for the contract these
- * values pin.
+ * (issue #85). Shared between apps/api and apps/web.
  */
 
 /** Per-job cap on total records written; bulk tool route rejects past this. */

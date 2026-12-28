@@ -109,8 +109,6 @@ describe("truncateForPrompt — objects", () => {
   });
 });
 
-// ── buildJsonataSuggestPrompt ────────────────────────────────────────
-
 describe("buildJsonataSuggestPrompt", () => {
   const sample = { data: { items: [{ id: 1, name: "x" }] } };
 

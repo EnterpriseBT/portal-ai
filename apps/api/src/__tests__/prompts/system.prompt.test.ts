@@ -1704,10 +1704,6 @@ describe("buildSystemPrompt — read-only connectors (#824)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Current time section (#90)
-// ---------------------------------------------------------------------------
-
 describe("buildSystemPrompt — Current time (#90)", () => {
   it("renders the ## Current time section with the org's timezone", () => {
     const prompt = render(
@@ -2079,10 +2075,6 @@ describe("buildSystemPrompt — geospatial SQL guidance (#316)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Help section (#367)
-// ---------------------------------------------------------------------------
-
 describe("buildSystemPrompt — Help (#367, #1050)", () => {
   // #1050: `## Help` is the help pack's section, so these run on a station
   // that has it.
@@ -2306,10 +2298,6 @@ describe("buildSystemPrompt — a custom pack the plan excludes (#1045)", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Members section (#847)
-// ---------------------------------------------------------------------------
-
 describe("buildSystemPrompt — Members (#847)", () => {
   const withMembers = () =>
     render(makeContext({ effectiveToolPacks: ["member_management"] }));
@@ -2347,8 +2335,6 @@ describe("buildSystemPrompt — Members (#847)", () => {
     );
     // The turn ends on invitation blocks (`endsOnSelfContainedBlocks`).
     expect(members).toMatch(/invitation blocks are your whole answer/);
-    // #1232 moved the already-pending case (show it with invitation_show)
-    // into member_invite's description; invitation-tools.test.ts holds it.
   });
 
   // #1232: the already-pending case is member_invite's description
@@ -2375,10 +2361,6 @@ describe("buildSystemPrompt — Members (#847)", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Response Style wording (#1102)
-// ---------------------------------------------------------------------------
 
 describe("buildSystemPrompt — control-plane change cards (#1156)", () => {
   const style = (effectiveToolPacks: StationContext["effectiveToolPacks"]) => {
@@ -2455,10 +2437,6 @@ describe("buildSystemPrompt — Response Style wording (#1102)", () => {
     expect(style()).toMatch(/never a list or a restatement/i);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Who You're Talking To (#1100)
-// ---------------------------------------------------------------------------
 
 describe("buildSystemPrompt — Who You're Talking To (#1100)", () => {
   const ADA: NonNullable<StationContext["caller"]> = {

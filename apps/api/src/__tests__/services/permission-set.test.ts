@@ -224,8 +224,7 @@ describe("PermissionSet — switch parity (spec case 8)", () => {
     return new PermissionSet(ctx(role), statements);
   };
 
-  // The pre-#598 switch semantics, as fixed expectations (NOT a call into the
-  // retired resolveEffect — so this survives its deletion in slice 4).
+  // The pre-#598 role-switch semantics, as fixed expectations.
   type Case = [
     Parameters<PermissionSet["can"]>[0],
     Parameters<PermissionSet["can"]>[1],
@@ -343,8 +342,6 @@ describe("PermissionSet — assertWithinBoundary (#621)", () => {
     ).not.toThrow();
   });
 });
-
-// ── assertStatementsWithinBoundary (#622 slice 2) ─────────────────────
 
 describe("PermissionSet.assertStatementsWithinBoundary (#622)", () => {
   const ownerSet = () =>

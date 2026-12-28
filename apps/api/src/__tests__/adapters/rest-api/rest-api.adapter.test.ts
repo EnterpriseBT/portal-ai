@@ -465,8 +465,6 @@ describe("restApiAdapter.assertSyncEligibility", () => {
   });
 });
 
-// ── syncInstance auth wiring ─────────────────────────────────────────
-
 describe("restApiAdapter.syncInstance — auth", () => {
   let originalFetch: typeof globalThis.fetch;
   let fetchMock: jest.Mock<typeof globalThis.fetch>;
@@ -690,8 +688,6 @@ describe("restApiAdapter.syncInstance — auth", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
-
-// ── syncInstance pagination + templating ─────────────────────────────
 
 describe("restApiAdapter.syncInstance — pagination + templating", () => {
   let originalFetch: typeof globalThis.fetch;
@@ -1154,8 +1150,6 @@ describe("restApiAdapter.syncInstance — pagination + templating", () => {
   });
 });
 
-// ── testConnection ────────────────────────────────────────────────────
-
 // ── #458: totalCount pre-flight probe ────────────────────────────────
 //
 // When EVERY endpoint carries a `totalCount` config, the sync issues one
@@ -1597,8 +1591,6 @@ describe("restApiAdapter.testConnection", () => {
   });
 });
 
-// ── toPublicAccountInfo ──────────────────────────────────────────────
-
 describe("restApiAdapter.toPublicAccountInfo", () => {
   it("returns the instance's baseUrl as the identity label", () => {
     const out = restApiAdapter.toPublicAccountInfo!(null, INSTANCE as never);
@@ -1629,8 +1621,6 @@ describe("restApiAdapter.toPublicAccountInfo", () => {
     expect(out.identity).toBe("API");
   });
 });
-
-// ── discoverColumnsWithSamples (slice 5) ─────────────────────────────
 
 describe("restApiAdapter.discoverColumnsWithSamples", () => {
   let originalFetch: typeof globalThis.fetch;
@@ -2171,8 +2161,6 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
   });
 });
 
-// ── probeEndpointDraft (slice 6) ─────────────────────────────────────
-
 describe("restApiAdapter.probeEndpointDraft", () => {
   let originalFetch: typeof globalThis.fetch;
   let fetchMock: jest.Mock<typeof globalThis.fetch>;
@@ -2489,8 +2477,6 @@ describe("restApiAdapter.probeEndpointDraft", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
-
-// ── previewEndpointPage ──────────────────────────────────────────────
 
 describe("restApiAdapter.previewEndpointPage", () => {
   let originalFetch: typeof globalThis.fetch;

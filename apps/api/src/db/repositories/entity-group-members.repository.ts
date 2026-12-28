@@ -1,10 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
-/**
- * Repository for the `entity_group_members` table.
- *
- * Extends the generic {@link Repository} with group-scoped lookups,
- * duplicate detection, and primary-member management.
- */
 
 import { and, eq, isNull, inArray } from "drizzle-orm";
 
@@ -332,5 +326,4 @@ export class EntityGroupMembersRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const entityGroupMembersRepo = new EntityGroupMembersRepository();

@@ -250,8 +250,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
     return group.id;
   }
 
-  // ── findByEntityGroupId ──────────────────────────────────────────
-
   describe("findByEntityGroupId", () => {
     it("should return enriched members with entity and field mapping details when include is passed", async () => {
       const groupId = await seedGroup();
@@ -307,8 +305,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
     });
   });
 
-  // ── findByConnectorEntityId ──────────────────────────────────────
-
   describe("findByConnectorEntityId", () => {
     it("should return all group memberships for an entity", async () => {
       const { entityId, fieldMappingId } = await seedEntityWithMapping();
@@ -330,8 +326,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
       expect(results).toHaveLength(0);
     });
   });
-
-  // ── findExisting ─────────────────────────────────────────────────
 
   describe("findExisting", () => {
     it("should detect an existing member", async () => {
@@ -367,8 +361,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
     });
   });
 
-  // ── findPrimary ──────────────────────────────────────────────────
-
   describe("findPrimary", () => {
     it("should return the primary member", async () => {
       const groupId = await seedGroup();
@@ -394,8 +386,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
     });
   });
 
-  // ── clearPrimary ─────────────────────────────────────────────────
-
   describe("clearPrimary", () => {
     it("should set isPrimary to false on all members of a group", async () => {
       const groupId = await seedGroup();
@@ -420,8 +410,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
       expect(primary).toBeUndefined();
     });
   });
-
-  // ── setPrimary ───────────────────────────────────────────────────
 
   describe("setPrimary", () => {
     it("should set the given member as primary and clear the previous primary", async () => {
@@ -468,8 +456,6 @@ describe("EntityGroupMembersRepository Integration Tests", () => {
       expect(updated!.isPrimary).toBe(true);
     });
   });
-
-  // ── Unique constraint ────────────────────────────────────────────
 
   describe("unique constraint", () => {
     it("should reject duplicate (entityGroupId, connectorEntityId) at DB level", async () => {

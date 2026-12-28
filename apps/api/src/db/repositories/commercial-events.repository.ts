@@ -44,5 +44,4 @@ export class CommercialEventsRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const commercialEventsRepo = new CommercialEventsRepository();

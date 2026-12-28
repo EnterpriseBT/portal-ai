@@ -759,12 +759,6 @@ describe("PinnedResultDetailUI", () => {
   });
 });
 
-// ── Container wiring (#286) ───────────────────────────────────────────
-//
-// "Unpin" and the confirm-dialog "Delete" were two byte-identical
-// hand-rolled `fetchWithAuth` calls. Both now route through one handler on
-// the SDK mutation, so both paths need container-level coverage.
-
 describe("PinnedResultDetailView container — live data (#640)", () => {
   const sharedPin = (
     viewerIsDefiner = false,
@@ -1016,6 +1010,8 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
   });
 });
 
+// #286: Unpin and the confirm dialog's Delete go through one handler on the
+// SDK mutation, so both paths need container-level coverage.
 describe("PinnedResultDetailView container — remove", () => {
   const renderContainer = () => {
     const queryClient = new QueryClient();

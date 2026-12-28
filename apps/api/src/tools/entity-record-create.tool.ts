@@ -169,7 +169,6 @@ export class EntityRecordCreateTool extends Tool<typeof InputSchema> {
             });
           }
 
-          // Build models
           const factory = new EntityRecordModelFactory();
           const parsedModels = items.map((item, idx) => {
             const norm = normResults[idx];

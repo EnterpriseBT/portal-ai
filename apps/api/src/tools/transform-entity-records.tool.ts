@@ -294,20 +294,12 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
         try {
           const parsed = this.validate(input);
 
-          // Slice 0 (#99): writes[] is the agent's per-column mapping.
-          // Slice 0 keeps single-write behavior — read writes[0] where
-          // the prior `targetConnectorEntityId` / `targetColumn` lived.
-          // Slice 2 expands pre-flight to validate every entry; slice 3
-          // expands the lock check to the array; slice 4 expands the
-          // processor's write path.
           const writes = parsed.expression.writes;
           const targetConnectorEntityIds = Array.from(
             new Set(writes.map((w) => w.targetConnectorEntityId))
           ).sort();
-          // Slice 0 (#99) used `primaryTargetId` for the legacy
-          // single-target lock + signature paths. Slice 3 generalizes
-          // the lock to the full array; until then, `writes[0]`'s
-          // target stands in.
+          // `writes[0]`'s target stands in for the set in the existence
+          // re-check and the cost signature; the lock covers every target.
           const primaryTargetId = writes[0].targetConnectorEntityId;
 
           // Step 1 — source + target exist + org-scoped. #829: the permission
@@ -941,10 +933,6 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
           // Surface as a structured envelope so the agent reads the
           // recommendation rather than a stringified throw.
           return toEnvelope(err);
-        } finally {
-          // Avoid leaking the unused `stationId` arg; the variable is
-          // closed over for future per-station scope checks.
-          void stationId;
         }
       },
     });

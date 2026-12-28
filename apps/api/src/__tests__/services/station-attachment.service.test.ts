@@ -108,10 +108,6 @@ beforeEach(() => {
   mockInstanceSoftDelete.mockResolvedValue(0);
 });
 
-// ---------------------------------------------------------------------------
-// assertAttachable (spec case 4)
-// ---------------------------------------------------------------------------
-
 describe("StationAttachmentService.assertAttachable", () => {
   const denied = async (p: Promise<unknown>) => {
     const err = await p.then(
@@ -329,10 +325,6 @@ describe("StationAttachmentService.applyChanges", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// attachViews / detachViews (#1036)
-// ---------------------------------------------------------------------------
 
 describe("StationAttachmentService.attachViews / detachViews (#1036)", () => {
   const CTX = { userId: "user-1", organizationId: ORG, roles: [] as never[] };
@@ -571,10 +563,6 @@ describe("StationAttachmentService.attachViews / detachViews (#1036)", () => {
     expect(event.metadata).toMatchObject({ sourcePortalId: "portal-9" });
   });
 });
-
-// ---------------------------------------------------------------------------
-// listViewsForStations (#1036)
-// ---------------------------------------------------------------------------
 
 describe("StationAttachmentService.listViewsForStations (#1036)", () => {
   const summary = (id: string, createdBy = "u") => ({

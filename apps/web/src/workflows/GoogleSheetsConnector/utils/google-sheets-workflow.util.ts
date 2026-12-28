@@ -49,7 +49,7 @@ export type GoogleSheetsStep = 0 | 1 | 2 | 3;
 export interface GoogleSheetsWorkflowCallbacks {
   /**
    * Calls the API's select-sheet endpoint after the user picks a
-   * spreadsheet from the searchable list. Returns the parseSession-
+   * spreadsheet in the Google Picker. Returns the parseSession-
    * shape payload the wrapper converts into a `Workbook`.
    */
   loadSheet: (input: {

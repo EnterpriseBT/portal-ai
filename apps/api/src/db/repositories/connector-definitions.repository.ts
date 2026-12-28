@@ -1,9 +1,3 @@
-/**
- * Repository for the `connector_definitions` table.
- *
- * Extends the generic {@link Repository} with connector-specific queries.
- */
-
 import { eq, and, sql, isNull } from "drizzle-orm";
 import type { IndexColumn } from "drizzle-orm/pg-core";
 import { connectorDefinitions } from "../schema/index.js";
@@ -36,7 +30,6 @@ export class ConnectorDefinitionsRepository extends Repository<
     return row;
   }
 
-  /** Find all connector definitions in a given category. */
   async findByCategory(
     category: string,
     client: DbClient = db
@@ -76,7 +69,6 @@ export class ConnectorDefinitionsRepository extends Repository<
       .returning();
   }
 
-  /** Find all active connector definitions. */
   async findActive(
     client: DbClient = db
   ): Promise<ConnectorDefinitionSelect[]> {
@@ -87,5 +79,4 @@ export class ConnectorDefinitionsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const connectorDefinitionsRepo = new ConnectorDefinitionsRepository();

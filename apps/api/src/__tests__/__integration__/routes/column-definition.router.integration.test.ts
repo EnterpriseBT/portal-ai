@@ -22,7 +22,6 @@ import {
 
 const AUTH0_ID = "auth0|ci-test-user";
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: AUTH0_ID } } as never;
@@ -230,8 +229,6 @@ async function seedFullChain(db: ReturnType<typeof drizzle>) {
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Column Definition Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -249,8 +246,6 @@ describe("Column Definition Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── GET /api/column-definitions ──────────────────────────────────
 
   describe("GET /api/column-definitions", () => {
     it("should return an empty list when no column definitions exist", async () => {
@@ -478,8 +473,6 @@ describe("Column Definition Router", () => {
     });
   });
 
-  // ── GET /api/column-definitions/:id ──────────────────────────────
-
   describe("GET /api/column-definitions/:id", () => {
     it("should return 404 when column definition does not exist", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
@@ -537,8 +530,6 @@ describe("Column Definition Router", () => {
       expect(res.status).toBe(404);
     });
   });
-
-  // ── POST /api/column-definitions ─────────────────────────────────
 
   describe("POST /api/column-definitions", () => {
     it("should return 400 for invalid payload", async () => {
@@ -653,8 +644,6 @@ describe("Column Definition Router", () => {
       expect(rows).toHaveLength(0);
     });
   });
-
-  // ── PATCH /api/column-definitions/:id ────────────────────────────
 
   describe("PATCH /api/column-definitions/:id", () => {
     it("#745: a malformed body names the field", async () => {
@@ -891,8 +880,6 @@ describe("Column Definition Router", () => {
       expect(res.body.code).toBe(ApiCode.COLUMN_DEFINITION_SYSTEM_READONLY);
     });
   });
-
-  // ── DELETE /api/column-definitions/:id ───────────────────────────
 
   describe("number scale and unit (#1349)", () => {
     const post = (body: Record<string, unknown>) =>
@@ -1149,8 +1136,6 @@ describe("Column Definition Router", () => {
       expect(res.body.code).toBe(ApiCode.COLUMN_DEFINITION_SYSTEM_READONLY);
     });
   });
-
-  // ── GET /api/column-definitions/:id/impact ──────────────────────
 
   describe("GET /api/column-definitions/:id/impact", () => {
     // 1.T13: GET /impact returns 404 for non-existent column

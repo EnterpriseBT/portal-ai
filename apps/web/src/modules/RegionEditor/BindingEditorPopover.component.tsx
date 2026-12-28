@@ -283,10 +283,8 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
             />
           )}
 
-          {/* Server-error banner (outside the per-field errors) */}
           {serverError && <FormAlert serverError={serverError} />}
 
-          {/* Excluded notice */}
           {isExcluded && (
             <Alert severity="info">
               Excluded — no field mapping will be created for this column.
@@ -330,7 +328,6 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
             </Stack>
           )}
 
-          {/* Omit toggle */}
           <Checkbox
             label="Omit this column from the entity"
             checked={isExcluded}
@@ -362,7 +359,6 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
             fullWidth
           />
 
-          {/* Reference editor */}
           {!isExcluded && isReference && (
             <>
               <Select
@@ -391,7 +387,6 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
             </>
           )}
 
-          {/* Enum values */}
           {!isExcluded && columnDefinitionType === "enum" && (
             <TextInput
               label="Enum values"

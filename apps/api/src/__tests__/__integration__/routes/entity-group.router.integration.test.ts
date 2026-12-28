@@ -24,7 +24,6 @@ import {
 
 const AUTH0_ID = "auth0|ci-test-user";
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: AUTH0_ID } } as never;
@@ -223,8 +222,6 @@ function createEntityRecord(
   };
 }
 
-// ── Tests ──────────────────────────────────────────────────────────
-
 describe("Entity Group Router", () => {
   let connection!: ReturnType<typeof postgres>;
   let db!: DbClient;
@@ -242,8 +239,6 @@ describe("Entity Group Router", () => {
   afterEach(async () => {
     await connection.end();
   });
-
-  // ── GET /api/entity-groups ──────────────────────────────────────────
 
   describe("GET /api/entity-groups", () => {
     it("should return paginated list scoped to org", async () => {
@@ -300,8 +295,6 @@ describe("Entity Group Router", () => {
     });
   });
 
-  // ── GET /api/entity-groups/:id ──────────────────────────────────────
-
   describe("GET /api/entity-groups/:id", () => {
     it("should return 200 with members for valid ID", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -342,7 +335,6 @@ describe("Entity Group Router", () => {
         .insert(fieldMappings)
         .values(mapping as never);
 
-      // Add member
       await (db as ReturnType<typeof drizzle>)
         .insert(entityGroupMembers)
         .values({
@@ -387,8 +379,6 @@ describe("Entity Group Router", () => {
       expect(res.body.code).toBe(ApiCode.ENTITY_GROUP_NOT_FOUND);
     });
   });
-
-  // ── POST /api/entity-groups ─────────────────────────────────────────
 
   describe("POST /api/entity-groups", () => {
     it("should create group, return 201", async () => {
@@ -444,8 +434,6 @@ describe("Entity Group Router", () => {
       expect(res.body.details.issues[0].path).toEqual(["name"]);
     });
   });
-
-  // ── PATCH /api/entity-groups/:id ────────────────────────────────────
 
   describe("PATCH /api/entity-groups/:id", () => {
     it("should update fields, return 200", async () => {
@@ -519,8 +507,6 @@ describe("Entity Group Router", () => {
       expect(res.body.details.issues[0].path).toEqual(["name"]);
     });
   });
-
-  // ── DELETE /api/entity-groups/:id ───────────────────────────────────
 
   describe("DELETE /api/entity-groups/:id", () => {
     it("should soft-delete group and its members, return 200", async () => {
@@ -613,8 +599,6 @@ describe("Entity Group Router", () => {
       expect(res.body.code).toBe(ApiCode.ENTITY_GROUP_NOT_FOUND);
     });
   });
-
-  // ── GET /api/entity-groups/:id/impact ───────────────────────────────
 
   describe("GET /api/entity-groups/:id/impact", () => {
     it("should return correct entityGroupMembers count", async () => {
@@ -720,8 +704,6 @@ describe("Entity Group Router", () => {
     });
   });
 
-  // ── GET /api/entity-groups/:id/resolve ──────────────────────────────
-
   describe("GET /api/entity-groups/:id/resolve", () => {
     /**
      * Seed the "People" group: Employees (primary, link `email`) + Contacts
@@ -792,7 +774,6 @@ describe("Entity Group Router", () => {
         .insert(fieldMappings)
         .values(mapping2 as never);
 
-      // Add members
       await (db as ReturnType<typeof drizzle>)
         .insert(entityGroupMembers)
         .values([

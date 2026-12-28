@@ -21,8 +21,7 @@ const mockFetchSourceBatch = jest
     (opts: Record<string, unknown>) => Promise<Array<Record<string, unknown>>>
   >()
   .mockResolvedValue([]);
-// Slice 4 (#99) replaced the legacy upsert-result-as-number shape with
-// `{ droppedKeys }`. Default mock returns a clean batch.
+// Resolves to the keys the upsert dropped (#99); the default is a clean batch.
 interface UpsertSuccessesArgs {
   targetConnectorEntityId: string;
   organizationId: string;
@@ -686,8 +685,6 @@ describe("bulkTransformProcessor — tool path multi-write (Phase 4 / #99 slice 
     });
   });
 
-  // Case 4.1 — two writes against the SAME target → one upsertSuccesses
-  // call with both columns in the per-record value object.
   it("#671: the tool-kind count uses the same sourceFilter its batch reads use", async () => {
     const job = makeToolJob([
       {

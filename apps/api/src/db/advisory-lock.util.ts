@@ -2,11 +2,12 @@
  * Postgres advisory-lock helper for serialising operations on a single
  * connector entity.
  *
- * The reconciler holds the lock around its DDL transaction; the sync
- * write path (phase 2) will hold the same lock around its bulk-upsert
- * transaction. Two callers acting on the same entity therefore queue
- * at the lock — one set of DDL or one set of writes runs at a time
- * per entity, while different entities run freely in parallel.
+ * The reconciler holds the lock around its DDL transaction;
+ * `LayoutPlanCommitService.writeRecords` (spreadsheet commits and syncs)
+ * holds the same lock around its record and wide-table writes. Two
+ * callers acting on the same entity therefore queue at the lock — one set
+ * of DDL or one set of writes runs at a time per entity, while different
+ * entities run freely in parallel.
  *
  * The lock is `pg_advisory_xact_lock`: bound to the transaction, auto-
  * released on COMMIT or ROLLBACK. No explicit unlock path is required.

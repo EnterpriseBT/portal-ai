@@ -1,6 +1,6 @@
 /**
  * Repository for the `station_views` join table (#599) — a station's data
- * attachment (curated views), replacing `station_instances`.
+ * attachment (curated views), beside its connectors (`station_instances`).
  */
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -169,5 +169,4 @@ export class StationViewsRepository extends Repository<
   }
 }
 
-/** Singleton instance. */
 export const stationViewsRepo = new StationViewsRepository();

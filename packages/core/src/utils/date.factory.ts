@@ -92,7 +92,7 @@ export class DateFactory {
   /**
    * Formats a date in the configured time zone.
    *
-   * @see {@link dateFns.format}
+   * @see {@link format}
    */
   format(date: Date | number | string, formatStr: string): string {
     return format(this.toTZDate(date), formatStr);
@@ -102,7 +102,7 @@ export class DateFactory {
    * Adds a Duration to a date, returning a `TZDate` in the configured
    * time zone.
    *
-   * @see {@link dateFns.add}
+   * @see {@link add}
    */
   add(date: Date | number | string, duration: Duration): TZDate {
     return add(this.toTZDate(date), duration, {
@@ -114,7 +114,7 @@ export class DateFactory {
    * Subtracts a Duration from a date, returning a `TZDate` in the configured
    * time zone.
    *
-   * @see {@link dateFns.sub}
+   * @see {@link sub}
    */
   sub(date: Date | number | string, duration: Duration): TZDate {
     return sub(this.toTZDate(date), duration, {
@@ -125,7 +125,7 @@ export class DateFactory {
   /**
    * Returns the start of day in the configured time zone.
    *
-   * @see {@link dateFns.startOfDay}
+   * @see {@link startOfDay}
    */
   startOfDay(date: Date | number | string): TZDate {
     return startOfDay(this.toTZDate(date), {
@@ -136,7 +136,7 @@ export class DateFactory {
   /**
    * Returns the end of day in the configured time zone.
    *
-   * @see {@link dateFns.endOfDay}
+   * @see {@link endOfDay}
    */
   endOfDay(date: Date | number | string): TZDate {
     return endOfDay(this.toTZDate(date), {
@@ -152,7 +152,7 @@ export class DateFactory {
   /**
    * Checks whether two dates fall on the same day in the configured time zone.
    *
-   * @see {@link dateFns.isSameDay}
+   * @see {@link isSameDay}
    */
   isSameDay(
     dateLeft: Date | number | string,
@@ -165,7 +165,7 @@ export class DateFactory {
    * Returns the signed difference in calendar days between two dates
    * in the configured time zone.
    *
-   * @see {@link dateFns.differenceInCalendarDays}
+   * @see {@link differenceInCalendarDays}
    */
   differenceInCalendarDays(
     dateLeft: Date | number | string,

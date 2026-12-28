@@ -121,5 +121,4 @@ export class InvitationEmailsRepository extends Repository<
   }
 }
 
-/** Singleton instance — import this in services. */
 export const invitationEmailsRepo = new InvitationEmailsRepository();

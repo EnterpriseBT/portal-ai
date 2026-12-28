@@ -10,8 +10,7 @@ import { JobTypeEnum, LockTargetKindSchema } from "./job.model.js";
 /**
  * Tool capability metadata — the single declared source from which the
  * three projections (pack/UI, station enablement, enforcement) and the
- * runtime cardinality selection are derived. See
- * `docs/TOOLPACK_TAXONOMY.spec.md`.
+ * runtime cardinality selection are derived.
  *
  * Declared in code for built-in tools (the `ToolpackTool` registry,
  * `builtin-toolpacks.ts`) and in the served `/schema` for custom-webhook
@@ -166,8 +165,7 @@ export const ToolCapabilitySchema = z
     /** Output cardinality (#161) — the mirror of `consumption`. Drives the
      *  result-sink resolver's inline-vs-handle decision. */
     production: ProductionSchema,
-    /** Always attached regardless of station config (replaces
-     *  `SYSTEM_TOOL_PACKS`). */
+    /** Always attached regardless of station config. */
     alwaysAvailable: z.boolean(),
     /** #1370: system tools this tool needs alongside it, built whenever it
      *  is. A tool that names another tool to the agent (in its description,
@@ -302,8 +300,8 @@ export type ToolCapability = z.infer<typeof ToolCapabilitySchema>;
  * below is what keeps it off custom tools. This adds the *custom-only* rules:
  * `pure` is mandatory, no `alwaysAvailable`, compute shape limited to
  * map/reduce/pure, no write-result render kinds, and the consumption mode
- * gated to what the runtime can actually feed today (`allowedConsumptionModes`
- * — `["none"]` until #124 ships the records-in-body / pull-on-read transport).
+ * gated to what the runtime can actually feed (`allowedConsumptionModes`,
+ * passed by the registration service).
  */
 export function customToolCapabilityError(
   cap: ToolCapability,

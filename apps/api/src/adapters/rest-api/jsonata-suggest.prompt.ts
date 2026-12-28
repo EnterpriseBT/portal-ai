@@ -54,7 +54,6 @@ export function truncateForPrompt(value: unknown): unknown {
   return value;
 }
 
-/** Input to `buildJsonataSuggestPrompt`. */
 export interface BuildJsonataSuggestPromptInput {
   /** The sample response, already passed through `truncateForPrompt`. */
   sampleResponse: unknown;

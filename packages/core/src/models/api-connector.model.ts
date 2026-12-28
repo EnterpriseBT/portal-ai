@@ -77,7 +77,7 @@ export type RestApiInstanceConfig = z.infer<typeof RestApiInstanceConfigSchema>;
 // ── Pagination strategies (config side) ──────────────────────────────
 //
 // Discriminated union over `strategy`. The DB stores the discriminator
-// in the `pagination` text column (CHECK-constrained to the same four
+// in the `pagination` text column (CHECK-constrained to the same
 // values) and the rest of the union arm in the `pagination_config`
 // jsonb column; the route flattens / unflattens between the structured
 // model shape and the table shape.

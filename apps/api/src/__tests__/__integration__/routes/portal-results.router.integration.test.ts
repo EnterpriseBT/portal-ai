@@ -138,8 +138,6 @@ describe("Portal Results Router", () => {
     await connection.end();
   });
 
-  // ── POST /api/portal-results ──────────────────────────────────────
-
   describe("POST /api/portal-results (pin result)", () => {
     // #745: an unknown key is a 400 naming it, not silently dropped.
     it("#745: returns 400 for an unknown key", async () => {
@@ -656,8 +654,6 @@ describe("Portal Results Router", () => {
     });
   });
 
-  // ── GET /api/portal-results ───────────────────────────────────────
-
   describe("GET /api/portal-results", () => {
     it("returns saved results for org", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -855,8 +851,6 @@ describe("Portal Results Router", () => {
     });
   });
 
-  // ── GET /api/portal-results/:id ─────────────────────────────────
-
   describe("GET /api/portal-results/:id", () => {
     it("returns a portal result by ID", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -1002,8 +996,6 @@ describe("Portal Results Router", () => {
     });
   });
 
-  // ── PATCH /api/portal-results/:id ────────────────────────────────
-
   describe("PATCH /api/portal-results/:id", () => {
     it("renames a portal result", async () => {
       const { organizationId } = await seedUserAndOrg(
@@ -1104,8 +1096,6 @@ describe("Portal Results Router", () => {
       expect(res.body.payload.portalResult.name).toBe("Trimmed");
     });
   });
-
-  // ── DELETE /api/portal-results/:id ───────────────────────────────
 
   describe("DELETE /api/portal-results/:id", () => {
     it("soft-deletes a portal result", async () => {

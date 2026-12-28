@@ -39,7 +39,7 @@ import type { ApiKeyPlacement } from "../ApiKeyCredentialsForm.component";
 export type AuthMode = "none" | "apiKey" | "bearer" | "basic";
 
 /**
- * Flat pagination draft held by the endpoint form. Mirrors the four
+ * Flat pagination draft held by the endpoint form. Mirrors the
  * `PaginationConfig` arms with every field always present (defaults
  * applied) so the user can flip between strategies without losing
  * pending field values. `paginationDraftToConfig` projects the active

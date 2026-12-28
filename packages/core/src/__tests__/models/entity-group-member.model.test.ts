@@ -23,8 +23,6 @@ const validMemberFields = {
   deletedBy: null,
 };
 
-// ── Tests ────────────────────────────────────────────────────────────
-
 describe("EntityGroupMemberSchema", () => {
   it("should accept valid data with all fields", () => {
     const data = {

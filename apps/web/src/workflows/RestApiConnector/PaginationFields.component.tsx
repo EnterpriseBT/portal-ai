@@ -1,8 +1,6 @@
 /**
  * Pure UI sub-form rendered inside `ApiEndpointForm` that shows the
  * pagination strategy dropdown + a per-strategy sub-form below it.
- * Phase 3 surfaces all four strategies in the UI for the first time.
- *
  * Each strategy's sub-form maps to the matching `PaginationConfig`
  * arm; the workflow container converts the flat `PaginationDraft`
  * back into the structured shape on save.

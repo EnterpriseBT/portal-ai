@@ -193,7 +193,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
     }
   }
 
-  /** Entry refs across both surfaces, keyed `<surface>-entry-<slug>`. */
+  /** Entry refs across every surface, keyed `<surface>-entry-<slug>`. */
   const entryRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   const handleToggleEntry = useCallback((slug: string) => {

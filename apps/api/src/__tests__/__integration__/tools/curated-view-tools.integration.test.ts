@@ -846,9 +846,6 @@ describe("view_management tools — integration (#645)", () => {
       );
     }
   });
-  // -------------------------------------------------------------------------
-  // #1036: attaching views from the session
-  // -------------------------------------------------------------------------
 
   describe("curated_view_attach / curated_view_detach (#1036)", () => {
     /** The station also queries: data_query on the tier and the station. */
@@ -1188,9 +1185,6 @@ describe("view_management tools — integration (#645)", () => {
       expect(await attachedTo(stationId)).toHaveLength(0);
     });
   });
-  // -------------------------------------------------------------------------
-  // #1036: station_list
-  // -------------------------------------------------------------------------
 
   describe("station_list (#1036)", () => {
     type Listed = {

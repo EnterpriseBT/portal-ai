@@ -64,7 +64,6 @@ export default [
       },
     },
   },
-  // Test files configuration
   {
     files: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}", "**/__tests__/**/*.{ts,tsx}"],
     languageOptions: {

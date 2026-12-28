@@ -22,7 +22,6 @@ swaggerRouter.use(
   })
 );
 
-// Serve Swagger UI
 swaggerRouter.use("/", swaggerUi.serve);
 swaggerRouter.get(
   "/",
@@ -32,7 +31,6 @@ swaggerRouter.get(
   })
 );
 
-// Serve raw OpenAPI spec as JSON
 swaggerRouter.get("/spec", (_req, res) => {
   logger.debug("OpenAPI spec requested");
   res.setHeader("Content-Type", "application/json");

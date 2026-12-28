@@ -25,8 +25,6 @@ const validConnectorEntity = {
   deletedBy: null,
 };
 
-// ── List request query ───────────────────────────────────────────────
-
 describe("ConnectorEntityListRequestQuerySchema", () => {
   it("#829: accepts capability=write and nothing else", () => {
     expect(
@@ -81,8 +79,6 @@ describe("ConnectorEntityListRequestQuerySchema", () => {
   });
 });
 
-// ── List response ────────────────────────────────────────────────────
-
 describe("ConnectorEntityListResponsePayloadSchema", () => {
   it("should accept a valid response payload", () => {
     const result = ConnectorEntityListResponsePayloadSchema.safeParse({
@@ -112,8 +108,6 @@ describe("ConnectorEntityListResponsePayloadSchema", () => {
   });
 });
 
-// ── Get response ─────────────────────────────────────────────────────
-
 describe("ConnectorEntityGetResponsePayloadSchema", () => {
   it("should accept a valid get response", () => {
     const result = ConnectorEntityGetResponsePayloadSchema.safeParse({
@@ -127,8 +121,6 @@ describe("ConnectorEntityGetResponsePayloadSchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create request body ──────────────────────────────────────────────
 
 describe("ConnectorEntityCreateRequestBodySchema", () => {
   it("should accept a valid create body", () => {
@@ -174,8 +166,6 @@ describe("ConnectorEntityCreateRequestBodySchema", () => {
     expect(result.success).toBe(false);
   });
 });
-
-// ── Create response ──────────────────────────────────────────────────
 
 describe("ConnectorEntityCreateResponsePayloadSchema", () => {
   it("should accept a valid create response", () => {

@@ -12,8 +12,7 @@ import { columnDefinitions } from "./column-definitions.table.js";
  * column linkage. The reconciler is the only writer.
  *
  * `retired_at` is set when the source field_mapping is soft-deleted.
- * The Postgres column itself is *not* dropped at retire time — Phase 5
- * has a maintenance job for that. Until then, retired columns stay on
+ * The Postgres column itself is *not* dropped: retired columns stay on
  * disk and are skipped by the statement cache.
  */
 export const wideTableColumns = pgTable(

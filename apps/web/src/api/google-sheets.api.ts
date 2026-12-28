@@ -6,7 +6,7 @@
  *   - `selectSheet` — POST to fetch + cache the chosen workbook server-side.
  *   - `sheetSlice` — imperative GET for cell rectangles on big sheets;
  *     plugged into RegionEditor's `loadSlice` callback at the workflow
- *     level (per `feedback_sdk_helpers_for_api`, never via `fetch`).
+ *     level (never via `fetch`).
  *
  * The OAuth callback HTML returns directly to the user's browser via
  * Google's redirect; that path doesn't go through the SDK — the popup

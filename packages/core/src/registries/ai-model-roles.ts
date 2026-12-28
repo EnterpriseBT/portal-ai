@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * AI model roles (#1172): one per AI feature, so each feature's model can be
- * chosen on its own (by the install operator today; per org in #1179).
+ * chosen on its own (by the install operator, and per org since #1179).
  *
  * The ids, names and descriptions live here because the web renders them
  * (Settings → AI models and the output labels, #1180). Each role's default

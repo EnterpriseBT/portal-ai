@@ -722,12 +722,6 @@ const usageLedgerSchemas: Record<string, unknown> = {
   ),
 };
 
-/**
- * Station bodies and the GET payload (#674). Sourced from
- * `@portalai/core/contracts`, so the route JSDoc describes exactly what the
- * routes validate and return: `curatedViewIds` beside `connectorInstanceIds`,
- * and every attachment with `canRead`.
- */
 /** #688: the caller's capabilities on a per-object payload row. Hand-written
  *  row components (below) reference these, so the shape has one source. */
 const capabilitiesSchemas: Record<string, unknown> = {
@@ -791,6 +785,12 @@ const withCapabilitiesRef = (shareable: boolean) => ({
   },
 });
 
+/**
+ * Station bodies and the GET payload (#674). Sourced from
+ * `@portalai/core/contracts`, so the route JSDoc describes exactly what the
+ * routes validate and return: `curatedViewIds` beside `connectorInstanceIds`,
+ * and every attachment with `canRead`.
+ */
 const stationSchemas: Record<string, unknown> = {
   AttachedToolpack: z.toJSONSchema(AttachedToolpackSchema, JSON_SCHEMA_OPTS),
   CreateStationBody: z.toJSONSchema(CreateStationBodySchema, JSON_SCHEMA_OPTS),
@@ -2779,7 +2779,7 @@ const options: swaggerJsdoc.Options = {
       },
     ],
   },
-  apis: ["./src/routes/*.ts", "./src/routes/*.js"], // Path to the API routes
+  apis: ["./src/routes/*.ts", "./src/routes/*.js"],
 };
 
 export const swaggerSpec = swaggerJsdoc(options);

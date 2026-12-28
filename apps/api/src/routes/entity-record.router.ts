@@ -3,7 +3,7 @@ import type { Request } from "../types/request.js";
  * Entity Records router.
  *
  * Mounted under `/api/connector-entities/:connectorEntityId/records`.
- * Provides paginated record listing, count, bulk import, sync, and clear.
+ * Provides paginated record listing, count, bulk import, revalidation, and clear.
  */
 
 import { Router, Response, NextFunction } from "express";
@@ -73,7 +73,6 @@ const logger = createLogger({ module: "entity-record" });
 // mergeParams: true allows access to :connectorEntityId from the parent router
 export const entityRecordRouter = Router({ mergeParams: true });
 
-/** Map of sortable field names to their Drizzle columns. */
 const SORTABLE_COLUMNS: Record<string, Column> = {
   created: entityRecords.created,
   syncedAt: entityRecords.syncedAt,

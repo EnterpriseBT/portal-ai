@@ -7,11 +7,9 @@ import { visibleActionItems } from "./ActionsMenu.js";
 import type { ActionGate } from "./ActionGate.js";
 
 export interface ActionSuiteItem {
-  /** Display label for the button. */
   label: string;
   /** Optional icon rendered before the label (startIcon). */
   icon?: React.ReactNode;
-  /** Called when the button is clicked. */
   onClick: () => void;
   /** How the button renders for this caller (#688); omitted = allow. A
    *  disabled button must say why, so there is no `disabled` flag. */
@@ -23,7 +21,6 @@ export interface ActionSuiteItem {
 }
 
 export interface ActionsSuiteProps {
-  /** Action buttons to render. */
   items: ActionSuiteItem[];
   /** MUI button size applied to all buttons. Defaults to "small". */
   size?: MuiButtonProps["size"];

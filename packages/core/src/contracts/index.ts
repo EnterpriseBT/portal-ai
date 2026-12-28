@@ -1,20 +1,15 @@
 /** Length limits on user-authored text (#801) */
 export * from "./text-limits.contract.js";
 
-/** Pagination contracts — schemas & types */
 export * from "./pagination.contract.js";
 export * from "./capabilities.contract.js";
 
-/** Auth contracts — schemas & types */
 export * from "./auth.contract.js";
 
-/** API contracts — schemas & types */
 export * from "./api.contract.js";
 
-/** Health contracts — schemas & types */
 export * from "./health.contract.js";
 
-/** Organization contracts — schemas & types */
 export * from "./organization.contract.js";
 export * from "./organization-ai-models.contract.js";
 export * from "./ai-credentials.contract.js";
@@ -31,54 +26,37 @@ export * from "./rbac-authoring.contract.js";
 /** User-Membership contracts (org switcher, #201) — schemas & types */
 export * from "./user-membership.contract.js";
 
-/** Webhook contracts — schemas & types */
-
-/** Connector Definition contracts — schemas & types */
 export * from "./connector-definition.contract.js";
 
-/** Connector Instance contracts — schemas & types */
 export * from "./connector-instance.contract.js";
 
-/** REST API connector contracts — schemas & types */
 export * from "./api-connector.contract.js";
 
-/** Job contracts — schemas & types */
 export * from "./job.contract.js";
 
-/** Column Definition contracts — schemas & types */
 export * from "./column-definition.contract.js";
 
-/** Connector Entity contracts — schemas & types */
 export * from "./connector-entity.contract.js";
 
-/** Field Mapping contracts — schemas & types */
 export * from "./field-mapping.contract.js";
 
-/** Entity Record contracts — schemas & types */
 export * from "./entity-record.contract.js";
 
-/** Filter contracts — schemas & types */
 export * from "./filter.contract.js";
 
-/** Entity Tag contracts — schemas & types */
 export * from "./entity-tag.contract.js";
 
-/** Entity Tag Assignment contracts — schemas & types */
 export * from "./entity-tag-assignment.contract.js";
 export * from "./tag-list.contract.js";
 export * from "./favorite.contract.js";
 
-/** Entity Group contracts — schemas & types */
 export * from "./entity-group.contract.js";
 export * from "./curated-view.contract.js";
 
-/** Entity Group Member contracts — schemas & types */
 export * from "./entity-group-member.contract.js";
 
-/** Station contracts — schemas & types */
 export * from "./station.contract.js";
 
-/** Portal contracts — schemas & types */
 export * from "./portal.contract.js";
 
 /** Portal-SQL query-handle contracts — schemas & types (#85; barreled in #268) */
@@ -96,7 +74,6 @@ export * from "./stored-result.contract.js";
 /** Pinned-result stored-content contracts — schemas & types (#312) */
 export * from "./pinned-result.contract.js";
 
-/** Toolpack contracts — schemas & types */
 export * from "./toolpack.contract.js";
 
 /** Subscription tier contracts — schemas & types (#172) */
@@ -114,16 +91,12 @@ export * from "./audit-log.contract.js";
 /** Spreadsheet parsing contracts — re-exported from @portalai/spreadsheet-parsing */
 export * from "./spreadsheet-parsing.contract.js";
 
-/** Connector instance layout-plan endpoint contracts */
 export * from "./connector-instance-layout-plans.contract.js";
 
-/** File upload endpoint contracts */
 export * from "./file-uploads.contract.js";
 
-/** Google Sheets connector endpoint contracts */
 export * from "./google-sheets.contract.js";
 
-/** Microsoft 365 Excel connector endpoint contracts */
 export * from "./microsoft-excel.contract.js";
 
 /** Public marketing-site config contracts (#311) — schemas & types */

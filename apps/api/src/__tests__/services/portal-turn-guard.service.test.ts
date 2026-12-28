@@ -75,8 +75,6 @@ beforeEach(() => {
   mockPublish.mockReset();
 });
 
-// ── turnLockKey ──────────────────────────────────────────────────────
-
 describe("turnLockKey", () => {
   it("namespaces the key by portal and pending user-message id", () => {
     expect(PortalTurnGuardService.turnLockKey("portal-1", "msg-user-1")).toBe(
@@ -84,8 +82,6 @@ describe("turnLockKey", () => {
     );
   });
 });
-
-// ── acquireTurnLock ──────────────────────────────────────────────────
 
 describe("acquireTurnLock", () => {
   it("claims the turn (SET NX PX) with a fresh owner token and returns it", async () => {
@@ -120,8 +116,6 @@ describe("acquireTurnLock", () => {
     );
   });
 });
-
-// ── renewTurnLock (#1244) ────────────────────────────────────────────
 
 describe("renewTurnLock", () => {
   it("extends the lock while it is still this token's (compare-and-PEXPIRE)", async () => {
@@ -170,8 +164,6 @@ describe("renewTurnLock", () => {
   });
 });
 
-// ── isTurnClaimed (#1244 code review) ────────────────────────────────
-
 describe("isTurnClaimed", () => {
   it("checks the send claim and the newest user row's turn lock", async () => {
     mockFindNewest.mockResolvedValue(userRow);
@@ -207,8 +199,6 @@ describe("isTurnClaimed", () => {
   });
 });
 
-// ── clearCancel (#1244 code review) ──────────────────────────────────
-
 describe("clearCancel", () => {
   it("deletes the turn's cancel flag", async () => {
     mockDel.mockResolvedValue(1);
@@ -228,8 +218,6 @@ describe("clearCancel", () => {
     ).resolves.toBeUndefined();
   });
 });
-
-// ── releaseTurnLock ──────────────────────────────────────────────────
 
 describe("releaseTurnLock", () => {
   it("deletes the key only if this token still owns it (compare-and-DEL)", async () => {
@@ -324,8 +312,6 @@ describe("cancelRequestedBy", () => {
     ).toBeNull();
   });
 });
-
-// ── waitForAnswer ────────────────────────────────────────────────────
 
 describe("waitForAnswer", () => {
   it("returns the assistant message once the newest row is an answer", async () => {
@@ -480,8 +466,6 @@ describe("isTurnInProgress", () => {
     );
   });
 });
-
-// ── send claim (#1139) ───────────────────────────────────────────────
 
 describe("claimSend / releaseSendClaim", () => {
   it("claims the portal for one send at a time (SET NX PX)", async () => {

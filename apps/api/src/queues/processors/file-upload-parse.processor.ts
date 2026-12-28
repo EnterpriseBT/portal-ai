@@ -11,8 +11,7 @@ const logger = createLogger({ module: "file-upload-parse-processor" });
  * `uploadSessionId` and enqueues this job after pre-flight validation
  * (org ownership, upload status). Here we drive the streaming parse
  * pipeline straight into the chunked Redis cache and hand back the
- * inline-preview payload — same shape the synchronous endpoint used
- * to return inline pre-Phase-3 (`docs/LARGE_FILE_PARSE_STREAMING.plan.md`).
+ * inline-preview payload.
  *
  * The worker's job lifecycle (active/completed/failed transitions and
  * progress events) is owned by `jobs.worker.ts`; on success the

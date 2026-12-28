@@ -54,8 +54,6 @@ beforeEach(() => {
   mutateAsync.mockReset();
 });
 
-// ── Paging (spec case 16) ────────────────────────────────────────────
-
 describe("useProgressiveHandleRows — paging", () => {
   it("pages from offset 0 by D3_SNAPSHOT_PAGE_SIZE, emitting ordered batches", async () => {
     serveTotal(2_250);
@@ -125,8 +123,6 @@ describe("useProgressiveHandleRows — paging", () => {
     expect(result.current.complete).toBe(false);
   });
 });
-
-// ── Errors + teardown (spec case 17) ─────────────────────────────────
 
 describe("useProgressiveHandleRows — errors and teardown", () => {
   it("maps READ_HANDLE_EXPIRED to the expired-cache copy and stops paging", async () => {

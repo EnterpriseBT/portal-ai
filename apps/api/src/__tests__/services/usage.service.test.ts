@@ -48,8 +48,6 @@ beforeEach(() => {
   mockIncrement.mockReset();
 });
 
-// ── getBalance (case 24) ─────────────────────────────────────────────
-
 describe("UsageService.getBalance", () => {
   it("computes available = allocation − used; used 0 when absent; null when unlimited; clamps at 0", async () => {
     mockFindForPeriod.mockResolvedValue([
@@ -70,8 +68,6 @@ describe("UsageService.getBalance", () => {
     expect(mockFindForPeriod).toHaveBeenCalledWith("o1", "2026-07");
   });
 });
-
-// ── increment (case 25) ──────────────────────────────────────────────
 
 describe("UsageService.increment", () => {
   it("no-ops for units <= 0", async () => {

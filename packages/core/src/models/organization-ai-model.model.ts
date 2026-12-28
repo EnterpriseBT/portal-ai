@@ -10,7 +10,7 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
  * An org's saved AI model for one role (#1179). Only choices that differ
  * from the role's default are stored: no live row means the default, so an
  * org that never chose follows an operator's change of default. Each row
- * names its account explicitly (`platform` until #1181).
+ * names its account explicitly (`platform` or `org`, #1181).
  *
  * Sync with the Drizzle `organization_ai_models` table is enforced at compile
  * time via `apps/api/src/db/schema/type-checks.ts`.

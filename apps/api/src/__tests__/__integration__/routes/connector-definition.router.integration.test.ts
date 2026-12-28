@@ -22,7 +22,6 @@ import {
 
 const AUTH0_ID = "auth0|cd-test-user";
 
-// Mock the auth middleware to populate req.auth with our test sub
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
     req.auth = { payload: { sub: AUTH0_ID } } as never;
@@ -95,8 +94,6 @@ describe("Connector Definition Router", () => {
     await teardownOrg(db as ReturnType<typeof drizzle>);
     await connection.end();
   });
-
-  // ── GET / ───────────────────────────────────────────────────────────
 
   describe("GET /api/connector-definitions", () => {
     it("should return an empty list when no definitions exist", async () => {
@@ -401,8 +398,6 @@ describe("Connector Definition Router", () => {
       expect(res.body.payload.total).toBe(1);
     });
   });
-
-  // ── GET /:id ────────────────────────────────────────────────────────
 
   describe("GET /api/connector-definitions/:id", () => {
     it("should return a connector definition by ID", async () => {

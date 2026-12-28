@@ -51,11 +51,6 @@ const { WorkbookCacheService } =
 
 import type { ChunkRow } from "../../services/workbook-cache.service.js";
 
-// The legacy single-blob `set` / `get` / `delete(cacheKey, WorkbookData)` API
-// was removed in Phase 4 of the streaming refactor (see
-// docs/LARGE_FILE_PARSE_STREAMING.plan.md); tests below cover the chunked
-// streaming layout that all three pipelines now use.
-
 // ── Chunked streaming API ──────────────────────────────────────────────────
 
 async function collect<T>(it: AsyncIterable<T>): Promise<T[]> {

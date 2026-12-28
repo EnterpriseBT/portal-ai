@@ -96,17 +96,9 @@ function record(id: string, data: Record<string, unknown> = { name: "Alice" }) {
   return { id, data, normalizedData: data };
 }
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
 beforeEach(() => {
   jest.clearAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 describe("revalidationProcessor", () => {
   it("returns empty result when entity has no records", async () => {

@@ -1,7 +1,7 @@
 /**
  * `portalai org …` — organization management (#190). Reads are guard-free;
  * mutations run guard → session → store → audit. `org create` and
- * `org reset` are spawn-backed and live in provision.ts (slice 3).
+ * `org reset` are spawn-backed and live in provision.ts.
  */
 
 import {

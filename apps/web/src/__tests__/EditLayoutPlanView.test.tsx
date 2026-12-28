@@ -120,7 +120,6 @@ const baseProps = {
 };
 
 describe("EditLayoutPlanViewUI", () => {
-  // ── Case 10 ────────────────────────────────────────────────────────────
   it("case 10 — mounts RegionEditorUI when editable, with the provided regions + workbook preview", () => {
     const editContext = makeEditableContext();
     const regions = makeEditableDraftsFromContext(editContext);
@@ -140,14 +139,6 @@ describe("EditLayoutPlanViewUI", () => {
     expect(screen.getAllByText(/Review/i).length).toBeGreaterThan(0);
   });
 
-  // ── Case 11 — removed by #293 ──────────────────────────────────────────
-  // The UI no longer owns a toast. `saveDraftToast` / `onDismissSaveDraftToast`
-  // were props on this component and rendered a local Snackbar; PATCH-phase
-  // errors now raise through `useToast()` in the container, and the rendering
-  // itself is covered by ToastHost.test.tsx + Toast.provider.test.tsx. There is
-  // nothing left to assert at this level.
-
-  // ── Case 12 ────────────────────────────────────────────────────────────
   it("case 12 — clicking Commit on the review step invokes the onCommit prop", () => {
     const onCommit = jest.fn();
     const editContext = makeEditableContext();
@@ -190,7 +181,6 @@ describe("EditLayoutPlanViewUI", () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
 
-  // ── Case 13 ────────────────────────────────────────────────────────────
   it("case 13 — editable:false renders the notice + re-upload link, no RegionEditorUI", () => {
     const editContext = makeEditableContext({
       editable: false,
@@ -260,7 +250,6 @@ describe("EditLayoutPlanViewUI", () => {
     expect(screen.getByText(reason)).toBeInTheDocument();
   });
 
-  // ── Case 14 ────────────────────────────────────────────────────────────
   it("case 14 — commitError renders the inline alert while the editor stays mounted", () => {
     const editContext = makeEditableContext();
     const regions = makeEditableDraftsFromContext(editContext);
@@ -280,7 +269,6 @@ describe("EditLayoutPlanViewUI", () => {
 
     // Editor still mounted (stepper labels present).
     expect(screen.getAllByText(/Draw regions/i).length).toBeGreaterThan(0);
-    // Inline alert text visible.
     expect(
       screen.getByText(/Blocker warnings — fix them first/i)
     ).toBeInTheDocument();

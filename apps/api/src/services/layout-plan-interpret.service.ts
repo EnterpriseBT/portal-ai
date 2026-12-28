@@ -28,7 +28,7 @@ import { loadColumnOrgUnits } from "../utils/resolve-columns.util.js";
  * Plan-driven workbook interpretation service.
  *
  * Thin adapter around the parser module's `interpret()` — loads the org's
- * `ColumnDefinition` catalog, wires an Anthropic-backed classifier + axis-name
+ * `ColumnDefinition` catalog, wires a model-backed classifier + axis-name
  * recommender behind the parser's DI slots via `createInterpretDeps`, then
  * runs `interpret`. The parser itself never talks to a model.
  */

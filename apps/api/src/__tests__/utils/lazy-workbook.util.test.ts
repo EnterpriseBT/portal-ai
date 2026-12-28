@@ -1,6 +1,5 @@
 /**
- * Unit tests for `makeLazyWorkbookFromCache` — case 4 from
- * `docs/SPREADSHEET_PARSER_ROW_ASYNC.spec.md` §Tests.
+ * Unit tests for `makeLazyWorkbookFromCache`.
  *
  * The factory builds a parser-compatible `Workbook` whose sheets resolve
  * row windows on demand from `WorkbookCacheService.readRows`. These

@@ -180,8 +180,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
     } as FieldMappingInsert;
   }
 
-  // ── CRUD lifecycle ──────────────────────────────────────────────
-
   describe("CRUD lifecycle", () => {
     it("should create, read, update, and soft-delete a field mapping", async () => {
       const data = makeMapping();
@@ -204,8 +202,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
       expect(afterDelete).toBeUndefined();
     });
   });
-
-  // ── findByConnectorEntityId ────────────────────────────────────
 
   describe("findByConnectorEntityId", () => {
     it("should return all mappings for the given entity", async () => {
@@ -249,8 +245,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
     });
   });
 
-  // ── findByColumnDefinitionId ───────────────────────────────────
-
   describe("findByColumnDefinitionId", () => {
     it("should return all mappings across entities for a given column", async () => {
       await repo.create(makeMapping({ sourceField: "contact_name" }), db);
@@ -274,8 +268,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
       expect(results).toHaveLength(0);
     });
   });
-
-  // ── upsertByEntityAndNormalizedKey ──────────────────────────────
 
   describe("upsertByEntityAndNormalizedKey", () => {
     it("should insert on first call", async () => {
@@ -327,8 +319,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
       expect(count).toBe(2);
     });
   });
-
-  // ── findBidirectionalPair ──────────────────────────────────────────
 
   describe("findBidirectionalPair", () => {
     it("returns { mapping, counterpart: null } when ref fields are null", async () => {
@@ -388,8 +378,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
       expect(result.counterpart?.id).toBe(dataB.id);
     });
   });
-
-  // ── findCounterpart ───────────────────────────────────────────────
 
   describe("findCounterpart", () => {
     let entity2Id: string;
@@ -494,8 +482,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
     });
   });
 
-  // ── Unique constraint ──────────────────────────────────────────
-
   describe("unique constraint", () => {
     it("should reject duplicate entity + normalizedKey via create", async () => {
       const nk = `nk_${generateId().replace(/-/g, "").slice(0, 8)}`;
@@ -509,8 +495,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
     });
   });
 
-  // ── FK constraints ─────────────────────────────────────────────
-
   describe("FK constraints", () => {
     it("should reject invalid connector_entity_id", async () => {
       const data = makeMapping({ connectorEntityId: "invalid-id" });
@@ -522,8 +506,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
       await expect(repo.create(data, db)).rejects.toThrow();
     });
   });
-
-  // ── findMany with include ──────────────────────────────────────
 
   describe("findMany with include", () => {
     it("should attach connectorEntity when include contains connectorEntity", async () => {
@@ -554,8 +536,6 @@ describe("FieldMappingsRepository Integration Tests", () => {
       ).toBeUndefined();
     });
   });
-
-  // ── Reference metadata ─────────────────────────────────────────
 
   describe("reference metadata", () => {
     it("should store and retrieve refNormalizedKey and refEntityKey", async () => {

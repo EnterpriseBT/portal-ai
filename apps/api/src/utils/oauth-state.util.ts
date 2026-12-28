@@ -1,5 +1,5 @@
 /**
- * Short-lived signed `state` token for the Google OAuth2 callback.
+ * Short-lived signed `state` token for the OAuth2 connector callbacks.
  *
  * Binds the consent redirect to its requester so a redirect can't be
  * replayed by another user or org. Format: `<base64url(payload)>.<base64url(hmac)>`.

@@ -108,7 +108,7 @@ export interface RecordsAxisNameSuggestion {
   confidence: number;
 }
 
-/** Mutable state threaded through every stage. */
+/** State threaded through every stage; each returns an updated copy. */
 export interface InterpretState {
   input: InterpretInputView;
   workbook: Workbook;

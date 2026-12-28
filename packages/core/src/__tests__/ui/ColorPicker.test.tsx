@@ -5,7 +5,6 @@ import { jest } from "@jest/globals";
 import { ColorPicker } from "../../ui/ColorPicker.js";
 import { expectNoAxeViolations } from "../axe.util";
 
-// Mock canvas context
 function mockCanvasContext() {
   const imageData = { data: new Uint8ClampedArray(4 * 200 * 200) };
   const ctx = {

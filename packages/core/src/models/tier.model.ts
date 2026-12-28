@@ -16,8 +16,6 @@ import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
  * - {@link TierPolicySchema} is the **assembled, nested** shape that consumers
  *   read — the cost gate (#169) for allocations, the Settings display for
  *   what-you-get. `resolveTier` maps a row into a policy.
- *
- * See `docs/SUBSCRIPTION_TIER_POLICY.spec.md`.
  */
 
 /** One cost class's allocation. `null` = unlimited (no cap) for that dimension. */

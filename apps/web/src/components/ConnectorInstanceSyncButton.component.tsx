@@ -27,7 +27,6 @@ export interface ConnectorInstanceSyncButtonUIProps {
   isStarting: boolean;
   /** Live job status from the SSE stream, or `null` when no job is active. */
   jobStatus: JobStatus | null;
-  /** Click handler — fires the mutation. */
   onSync: () => void;
   /**
    * Visual variant. `"contained"` is the high-emphasis style used when
