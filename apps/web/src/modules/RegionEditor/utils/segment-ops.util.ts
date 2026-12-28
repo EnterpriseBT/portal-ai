@@ -9,7 +9,6 @@
 import type {
   AxisMember,
   CellValueField,
-  HeaderStrategy,
   Region,
   Segment,
   Terminator,
@@ -66,32 +65,6 @@ function uniquePivotId(region: Region, prefix = "pivot"): string {
   let i = 1;
   while (existing.has(`${prefix}-${i}`)) i++;
   return `${prefix}-${i}`;
-}
-
-function defaultHeaderStrategy(
-  region: Region,
-  axis: AxisMember
-): HeaderStrategy {
-  if (axis === "row") {
-    return {
-      kind: "row",
-      locator: {
-        kind: "row",
-        sheet: region.sheet,
-        row: region.bounds.startRow,
-      },
-      confidence: 1,
-    };
-  }
-  return {
-    kind: "column",
-    locator: {
-      kind: "column",
-      sheet: region.sheet,
-      col: region.bounds.startCol,
-    },
-    confidence: 1,
-  };
 }
 
 /**
@@ -259,57 +232,6 @@ function setSegments(
   return { ...region, segmentsByAxis: byAxis };
 }
 
-// ── splitSegment ─────────────────────────────────────────────────────────
-
-export function splitSegment(
-  region: Region,
-  axis: AxisMember,
-  segmentIndex: number,
-  offset: number
-): Region {
-  const segments = axisSegments(region, axis);
-  const seg = segments[segmentIndex];
-  if (!seg) {
-    throw new Error(
-      `splitSegment: no segment at index ${segmentIndex} on axis "${axis}"`
-    );
-  }
-  if (offset < 1 || offset >= seg.positionCount) {
-    throw new Error(
-      `splitSegment: offset ${offset} is outside segment (valid range 1..${seg.positionCount - 1})`
-    );
-  }
-  if (seg.kind === "pivot" && seg.dynamic) {
-    throw new Error(
-      `splitSegment: cannot split a dynamic pivot segment (would create a mid-axis dynamic segment on "${axis}")`
-    );
-  }
-  if (seg.kind !== "field") {
-    throw new Error(
-      `splitSegment: splitting "${seg.kind}" segments is not supported`
-    );
-  }
-  const head: Extract<Segment, { kind: "field" }> = {
-    kind: "field",
-    positionCount: offset,
-  };
-  const tail: Extract<Segment, { kind: "field" }> = {
-    kind: "field",
-    positionCount: seg.positionCount - offset,
-  };
-  if (seg.headers) {
-    head.headers = seg.headers.slice(0, offset);
-    tail.headers = seg.headers.slice(offset);
-  }
-  if (seg.skipped) {
-    head.skipped = seg.skipped.slice(0, offset);
-    tail.skipped = seg.skipped.slice(offset);
-  }
-  const next = [...segments];
-  next.splice(segmentIndex, 1, head, tail);
-  return setSegments(region, axis, next);
-}
-
 // ── convertSegmentKind ───────────────────────────────────────────────────
 
 export function convertSegmentKind(
@@ -354,67 +276,6 @@ export function convertSegmentKind(
   nextSegments.splice(segmentIndex, 1, replacement);
   const merged = coalesceSegments(nextSegments);
   return syncCellValueField(setSegments(region, axis, merged));
-}
-
-// ── addHeaderAxis / removeHeaderAxis ─────────────────────────────────────
-
-export function addHeaderAxis(region: Region, axis: AxisMember): Region {
-  if (region.headerAxes.includes(axis)) return region;
-  const span = axisSpan(region, axis);
-  const headerAxes = [...region.headerAxes, axis];
-  const segmentsByAxis = {
-    ...(region.segmentsByAxis ?? {}),
-    [axis]: [{ kind: "skip" as const, positionCount: span }],
-  };
-  const headerStrategyByAxis = {
-    ...(region.headerStrategyByAxis ?? {}),
-    [axis]: defaultHeaderStrategy(region, axis),
-  };
-  const next: Region = {
-    ...region,
-    headerAxes,
-    segmentsByAxis,
-    headerStrategyByAxis,
-  };
-  // If we were headerless (unlikely entry point — promotion from 1D is the
-  // primary use case), clear recordsAxis since refinement 5 forbids it
-  // alongside a declared header axis.
-  if (region.recordsAxis !== undefined && headerAxes.length > 0) {
-    const { recordsAxis: _drop, ...rest } = next;
-    return rest as Region;
-  }
-  return next;
-}
-
-export function removeHeaderAxis(region: Region, axis: AxisMember): Region {
-  if (!region.headerAxes.includes(axis)) return region;
-  if (region.headerAxes.length < 2) {
-    throw new Error(
-      `removeHeaderAxis: cannot remove the only header axis on a 1D region; use a headerless conversion instead`
-    );
-  }
-  const headerAxes = region.headerAxes.filter((a) => a !== axis);
-  const { [axis]: _droppedSeg, ...restSegs } = region.segmentsByAxis ?? {};
-  const { [axis]: _droppedStrat, ...restStrats } =
-    region.headerStrategyByAxis ?? {};
-  const columnBindings = region.columnBindings.filter(
-    (b) => b.sourceLocator.axis !== axis
-  );
-  const next: Region = {
-    ...region,
-    headerAxes,
-    segmentsByAxis: restSegs,
-    headerStrategyByAxis: restStrats,
-    columnBindings,
-  };
-  // A crosstab's axisAnchorCell is paired to both pivot axes; once we drop
-  // to 1D it no longer has a clear meaning. Clear it — the user can reset
-  // it if needed.
-  if (region.axisAnchorCell) {
-    const { axisAnchorCell: _drop, ...rest } = next;
-    return syncCellValueField(rest as Region);
-  }
-  return syncCellValueField(next);
 }
 
 // ── addFieldSegment / removeSegment ──────────────────────────────────────
@@ -462,7 +323,7 @@ export function removeSegment(
   }
   if (segments.length === 1) {
     throw new Error(
-      `removeSegment: cannot remove the only segment on axis "${axis}" — use removeHeaderAxis to collapse instead`
+      `removeSegment: cannot remove the only segment on axis "${axis}"`
     );
   }
   const shrink = seg.positionCount;
