@@ -29,7 +29,7 @@ Static Checks runs `npm run lint:unused` after the build (packages' `exports` po
 | 1 | an entry in `.knip-suppressions.json` has no `reason` |
 | 2 | that file holds a finding `main` doesn't: it only shrinks |
 | 3 | a `@keep` tag has no reason, or its export is used now |
-| 4 | `@public`, `@beta`, `@internal` or `@alias` is used; Knip would exempt the export with no reason given |
+| 4 | `@public`, `@beta`, `@internal` or `@alias` appears anywhere in a comment, even in backticks; Knip would exempt the export with no reason given |
 | 5 | a value under an `ignore…` key in `knip.jsonc` has no comment on its line |
 | 6 | an exported name appears nowhere else in the code. Knip counts a module's every export as used once something imports it whole |
 
@@ -41,7 +41,7 @@ Static Checks runs `npm run lint:unused` after the build (packages' `exports` po
 A suppression that no longer applies also fails, so removing the code behind one means removing its entry. A finding that arrives from `main` is fixed, not suppressed.
 
 - **Not checked:** what `admin-cli` and `devops-cli` export from their index, and code that only tests use. `npm run unused:test-only` lists the second; it's advisory and over-reports.
-- **Comment-only commits:** `npm run check:comments-only [-- <base>]` proves that the commits since `<base>` (default `HEAD~1`) changed nothing but comments, and dropped none that a tool reads.
+- **Comment-only commits:** `npm run check:comments-only [-- <base>]` proves that the commits since `<base>` (default `HEAD~1`) changed nothing but comments, and left every one that a tool reads (`eslint-disable`, `@ts-…`, `@openapi`) as it was.
 - `/maid` covers what a tool can't prove: `docs/ISSUE_PR_WORKFLOW.md` → "Cleaning up with `/maid`".
 
 ### Sharded test suites (#857, #1091)

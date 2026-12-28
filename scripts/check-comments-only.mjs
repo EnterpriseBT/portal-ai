@@ -9,8 +9,9 @@
  *
  * Rules, for each changed source file:
  *   1. Its code tokens are unchanged, types included.
- *   2. It has as many of each working comment (`eslint-disable`, `@ts-…`,
- *      `@keep` and the rest of WORKING) as before.
+ *   2. Its working comments (`eslint-disable`, `@ts-…`, `@keep` and the rest of
+ *      WORKING) say the same and sit at the same code. Only whitespace may
+ *      differ.
  *   3. The text of its `@openapi` blocks is unchanged: the API docs are built
  *      from them.
  *   4. It was edited, not added, deleted or renamed, and is JS or TS. Anything
@@ -33,7 +34,7 @@ const SOURCE = /\.(ts|tsx|mjs|cjs|js)$/;
 
 /** Comments a tool reads. Losing one changes a check, a build or a test. */
 const WORKING =
-  /eslint-(?:disable|enable)(?:-next-line|-line)?|@ts-[a-z-]+|@jest-environment|istanbul ignore|\/\/\/ <reference|@keep\b|prettier-ignore|@vite-ignore|#__PURE__/g;
+  /eslint-(?:disable|enable)(?:-next-line|-line)?|@ts-[a-z-]+|@jest-environment|istanbul ignore|\/\/\/ <reference|@keep\b|prettier-ignore|@vite-ignore|[#@]__PURE__/;
 
 // ── Rules ───────────────────────────────────────────────────────────────────
 
@@ -49,24 +50,30 @@ function checkCode(file, before, after) {
   return [{ rule: 1, file: `${file}:${line}`, message: "the code changed here, not only comments" }];
 }
 
-function countWorking(comments) {
-  const counts = new Map();
-  for (const { text } of comments) {
-    for (const [match] of text.matchAll(WORKING)) counts.set(match, (counts.get(match) ?? 0) + 1);
-  }
-  return counts;
+/** Each working comment, with how many code tokens come before it. */
+function workingComments(text, file) {
+  const tokens = codeTokensOf(text, file);
+  return commentsOf(text, file)
+    .filter((c) => WORKING.test(c.text))
+    .map((c) => ({
+      at: tokens.filter((t) => t.pos < c.pos).length,
+      text: c.text.replace(/\s+/g, " "),
+      line: lineOf(text, c.pos),
+    }));
 }
 
 function checkWorking(file, before, after) {
-  const was = countWorking(before);
-  const now = countWorking(after);
-  return [...new Set([...was.keys(), ...now.keys()])]
-    .filter((key) => was.get(key) !== now.get(key))
-    .map((key) => ({
-      rule: 2,
-      file,
-      message: `\`${key}\` comments went from ${was.get(key) ?? 0} to ${now.get(key) ?? 0}`,
-    }));
+  const was = workingComments(before, file);
+  const now = workingComments(after, file);
+  const i = [...was, ...now].findIndex(
+    (_, n) => was[n]?.at !== now[n]?.at || was[n]?.text !== now[n]?.text
+  );
+  if (i === -1) return [];
+  const { text, line } = was[i] ?? now[i];
+  const where = was[i] ? `was on line ${line}` : `is new on line ${line}`;
+  return [
+    { rule: 2, file, message: `a comment that a tool reads changed: \`${text}\` ${where}` },
+  ];
 }
 
 function checkOpenApi(file, before, after) {
@@ -90,7 +97,7 @@ export function findViolations(changes) {
     const now = commentsOf(after, file);
     return [
       ...checkCode(file, before, after),
-      ...checkWorking(file, was, now),
+      ...checkWorking(file, before, after),
       ...checkOpenApi(file, was, now),
     ];
   });
@@ -129,6 +136,34 @@ const FIXTURES = [
     "a removed @keep fails",
     edit("/** @keep the handler */\nexport const a = 1;", "export const a = 1;"),
     [2],
+  ],
+  [
+    "an eslint-disable with a rule dropped fails",
+    edit("// eslint-disable-next-line a, b\na();", "// eslint-disable-next-line a\na();"),
+    [2],
+  ],
+  [
+    "a changed @jest-environment fails",
+    edit("/** @jest-environment jsdom */\na();", "/** @jest-environment node */\na();"),
+    [2],
+  ],
+  [
+    "a removed @__PURE__ fails",
+    edit("const a = /* @__PURE__ */ b();", "const a = b();"),
+    [2],
+  ],
+  [
+    "a directive moved to other code fails",
+    edit("// eslint-disable-next-line a\nb();\nc();", "b();\n// eslint-disable-next-line a\nc();"),
+    [2],
+  ],
+  [
+    "a directive Prettier re-indents passes",
+    edit(
+      "f(\n  // why\n  () => {\n    // eslint-disable-next-line a\n    b();\n  },\n);",
+      "f(() => {\n  // eslint-disable-next-line a\n  b();\n});"
+    ),
+    [],
   ],
   [
     "an edited @openapi block fails",

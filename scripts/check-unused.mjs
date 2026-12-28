@@ -13,7 +13,7 @@
  *      finding type and symbol (a file by its basename), counting repeats, so
  *      a rename only needs its entry moved.
  *   3. A `@keep` tag says why, and is still needed.
- *   4. `@public`, `@beta`, `@internal` and `@alias` aren't used: Knip reads them
+ *   4. The tags public, beta, internal and alias aren't used: Knip reads them
  *      as exemptions too, and they carry no reason.
  *   5. Every value under an `ignore…` key in `knip.jsonc` has a comment on its
  *      line.
@@ -98,7 +98,8 @@ function checkGrowth(baseline, baseBaseline) {
     }));
 }
 
-const TAG = /^[\s/*]*@(keep|public|beta|internal|alias)\b(.*)$/;
+/** Anywhere in any comment, since that is where Knip honours one. */
+const TAG = /@(keep|public|beta|internal|alias)\b([^@]*)/g;
 
 function checkTags(sources) {
   const found = [];
@@ -111,16 +112,17 @@ function checkTags(sources) {
     for (const comment of commentsOf(text, file)) {
       const firstLine = text.slice(0, comment.pos).split("\n").length;
       comment.text.split("\n").forEach((line, i) => {
-        const [, tag, rest] = TAG.exec(line) ?? [];
         const at = `${file}:${firstLine + i}`;
-        if (tag === "keep" && !/\w/.test(rest)) {
-          found.push({ rule: 3, file: at, message: "@keep has no reason" });
-        } else if (tag && tag !== "keep") {
-          found.push({
-            rule: 4,
-            file: at,
-            message: `@${tag} hides an export without a reason. Use \`@keep <reason>\``,
-          });
+        for (const [, tag, rest] of line.matchAll(TAG)) {
+          if (tag !== "keep") {
+            found.push({
+              rule: 4,
+              file: at,
+              message: `@${tag} hides an export without a reason. Use \`@keep <reason>\``,
+            });
+          } else if (!/\w/.test(rest)) {
+            found.push({ rule: 3, file: at, message: "@keep has no reason" });
+          }
         }
       });
     }
@@ -319,6 +321,26 @@ const FIXTURES = [
     "@public fails",
     source("/**\n * Text.\n * @public\n */\nexport const a = 1;"),
     [4],
+  ],
+  [
+    "a bare @keep after other text fails",
+    source("/** Text. @keep */\nexport const a = 1;"),
+    [3],
+  ],
+  [
+    "@public after other text fails",
+    source("/** Adds. @public */\nexport const a = 1;"),
+    [4],
+  ],
+  [
+    "@internal in a line comment fails",
+    source("// see `@internal`\nexport const a = 1;"),
+    [4],
+  ],
+  [
+    "a @keep with a reason after other text passes",
+    source("/** Text. @keep the Lambda handler */\nexport const a = 1;"),
+    [],
   ],
   [
     "a tag inside a string passes",
