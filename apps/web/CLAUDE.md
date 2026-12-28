@@ -196,11 +196,11 @@ workflows/
 - Each step that collects user input must define a Zod schema in `utils/<feature>.util.ts`
 - The container must call the step's validation function before advancing to the next step (`onNext`)
 - If validation fails, the step must display per-field errors and block navigation
-- Reference implementation: `workflows/CSVConnector/utils/csv-validation.util.ts`
+- Reference implementation: `workflows/RestApiConnector/utils/rest-api-validation.util.ts`
 
 ### Reference Implementation
 
-`workflows/CSVConnector/` — CSV file upload workflow with 4-step stepper
+`workflows/RestApiConnector/` — the REST API connector's multi-step wizard
 
 ## Module Pattern (apps/web)
 

@@ -154,7 +154,7 @@ Reference implementation: `packages/core/src/models/user.model.ts`
 
 ## Authentication
 
-- **Frontend**: Auth0 React SDK — `useAuth0()` for login. All authenticated API calls go through the SDK (`sdk.<domain>.<action>()`) built on `useAuthMutation`/`useAuthQuery`; see *API Calls & SDK Helpers (apps/web)* in `apps/web/CLAUDE.md`.
+- **Frontend**: `useAuth()` (`apps/web/src/providers/Auth.provider.tsx`) over whichever provider the runtime config selects, Auth0 or a residency install's OIDC issuer (#607). No component imports a vendor auth SDK. All authenticated API calls go through the SDK (`sdk.<domain>.<action>()`) built on `useAuthMutation`/`useAuthQuery`; see *API Calls & SDK Helpers (apps/web)* in `apps/web/CLAUDE.md`.
 - **Backend**: Auth0 JWT middleware — `Authorization: Bearer <token>` header on all `/api/*` routes
 - **Protected routes**: Frontend routes wrapped in `AuthorizedLayout` require authentication
 

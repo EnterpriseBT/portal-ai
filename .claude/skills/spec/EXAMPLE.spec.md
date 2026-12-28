@@ -429,7 +429,7 @@ Numbers are a starting point, changeable with a one-line `UPDATE` (the reason fo
 
 ## TDD test plan
 
-Run via project npm scripts (`feedback_use_npm_test_scripts`): `cd packages/core && npm run test:unit`; `cd apps/api && npm run test:unit && npm run test:integration`; `cd apps/web && npm run test:unit`.
+Run via project npm scripts: `cd packages/core && npm run test:unit`; `cd apps/api && npm run test:unit && npm run test:integration`; `cd apps/web && npm run test:unit`.
 
 ### Layer 1 — `@portalai/core` models & contracts
 

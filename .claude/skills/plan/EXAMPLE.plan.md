@@ -6,7 +6,7 @@ Spec: `docs/TOOL_COST_GATE.spec.md`. Discovery: `docs/TOOL_COST_GATE.discovery.m
 
 Five slices, each behind a green test suite and each leaving the repo compilable. They land as **commits on `feat/tool-cost-gate` / PR #171** — one feature, one PR (per `docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
 
-Run tests from each package (never invoke jest directly — `feedback_use_npm_test_scripts`):
+Run tests from each package (never invoke jest directly: the scripts set the `NODE_OPTIONS` ESM needs):
 
 ```bash
 cd apps/api && npm run test:unit

@@ -2,8 +2,6 @@
 
 Durable operator reference for the identity seam shipped in #577. Covers the **Auth0 vendor teardown** the code change requires on deploy, and the **per-env SSO configuration** for enterprise (SaaS) and self-hosted installs. Each environment (`local` · `app-dev` · `prod`) is a **separate Auth0 tenant** and a **separate secret store**, so every step below is per-env.
 
-Companion phase docs (swept over time): `ENTERPRISE_SSO.discovery.md` / `.spec.md` / `.plan.md`. This runbook is durable and outlives them.
-
 ## What changed in the app (context)
 
 - The OIDC validator is config-driven and **mode-gated** (`DEPLOY_MODE` = `saas` | `residency`, owned by `config/deploy-mode.ts` since the epic merge #616). **saas:** `SSO_ISSUERS` (a JSON issuer list for enterprise federation *into* the SaaS) with `AUTH0_DOMAIN`/`AUTH0_AUDIENCE` as the default. **residency:** the single customer issuer `OIDC_ISSUER`/`OIDC_AUDIENCE` (the boot guard requires both). The multi-issuer validator is built lazily; a malformed `SSO_ISSUERS` fails the boot check in `index.ts start()`.
