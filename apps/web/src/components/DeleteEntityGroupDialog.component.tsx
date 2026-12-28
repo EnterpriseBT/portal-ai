@@ -1,12 +1,8 @@
 import React from "react";
 
 import Alert from "@mui/material/Alert";
-import List from "@mui/material/List";
-import ListItem from "@mui/material/ListItem";
-import ListItemText from "@mui/material/ListItemText";
 import type { EntityGroupImpactResponsePayload } from "@portalai/core/contracts";
 import {
-  CircularProgress,
   GatedButton,
   Modal,
   pendingGate,
@@ -15,6 +11,7 @@ import {
 } from "@portalai/core/ui";
 
 import { FormAlert } from "./FormAlert.component";
+import { ImpactSummaryUI } from "./ImpactSummary.component";
 import type { ServerError } from "../utils/api.util";
 
 export interface DeleteEntityGroupDialogProps {
@@ -27,43 +24,6 @@ export interface DeleteEntityGroupDialogProps {
   isLoadingImpact?: boolean;
   serverError?: ServerError | null;
 }
-
-const ImpactSummary: React.FC<{
-  impact?: EntityGroupImpactResponsePayload | null;
-  isLoading?: boolean;
-}> = ({ impact, isLoading }) => {
-  if (isLoading) {
-    return (
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <CircularProgress size={16} />
-        <Typography variant="body2" color="text.secondary">
-          Checking associated data...
-        </Typography>
-      </Stack>
-    );
-  }
-
-  if (!impact) return null;
-
-  if (impact.entityGroupMembers === 0) {
-    return (
-      <Typography variant="body2" color="text.secondary">
-        No associated data found.
-      </Typography>
-    );
-  }
-
-  return (
-    <List dense disablePadding>
-      <ListItem disableGutters sx={{ py: 0 }}>
-        <ListItemText
-          primary={`${impact.entityGroupMembers} group members`}
-          slotProps={{ primary: { variant: "body2" } }}
-        />
-      </ListItem>
-    </List>
-  );
-};
 
 export const DeleteEntityGroupDialog: React.FC<
   DeleteEntityGroupDialogProps
@@ -121,7 +81,14 @@ export const DeleteEntityGroupDialog: React.FC<
           Are you sure you want to delete <strong>{entityGroupName}</strong>?
         </Typography>
 
-        <ImpactSummary impact={impact} isLoading={isLoadingImpact} />
+        <ImpactSummaryUI
+          items={
+            impact
+              ? [{ count: impact.entityGroupMembers, label: "group members" }]
+              : null
+          }
+          isLoading={isLoadingImpact}
+        />
 
         <Alert severity="warning">
           This action will permanently delete this entity group and all its
