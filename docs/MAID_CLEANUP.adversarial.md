@@ -65,7 +65,7 @@ On a portal and on a pinned result.
 These need a plan with charts and maps. Use a throwaway database, not the e2e org's plan.
 
 - [ ] Scroll a chart and a map in and out of view ten times quickly — expected SAFE: at most one live copy of each, no console error, and the page height ends where it started
-- [ ] Delete the records behind a chart, scroll it away and back — expected SAFE: it draws from the live data or says why it can't; the page doesn't crash
+- [ ] Delete the records behind a chart, scroll it away and back — expected SAFE: the page doesn't crash. It may redraw the old rows for up to 3 minutes (`VIZ_REFRESH_FRESHNESS_MS`); after a reload, both the chart and a map say "No rows"
 - [ ] Set `FILE_UPLOAD_PARSE_MAX_BYTES=1`, restart the API, and upload a small CSV — expected SAFE: it works, since nothing read that setting. Then request an upload larger than `UPLOAD_MAX_FILE_SIZE_BYTES` — expected SAFE: still refused, by the limit that is enforced — backend
 - [ ] Connect a Google and a Microsoft account, disconnect, and connect the same account again as a second user — expected SAFE: the second user gets their own connector and never sees the first one's. Unused lookups by email were removed here — manual
 
