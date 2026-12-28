@@ -37,8 +37,7 @@
     "@portalai/core": "*",
     "commander": "^14.0.0",
     "drizzle-orm": "^0.45.2",
-    "postgres": "^3.4.8",
-    "zod": "^4.3.6"
+    "postgres": "^3.4.8"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.2.17",

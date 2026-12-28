@@ -13,6 +13,9 @@
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs", ".claude/hooks/*.mjs"],
+      "ignoreDependencies": [
+        "zod", // hoists v4 to the root, so the AI SDK validates with the app's copy (#846)
+      ],
     },
     "apps/api": {
       // Scripts are spawned by tests, named by string from the CLIs, ECS and
@@ -24,6 +27,12 @@
     },
     "apps/site": {
       "entry": ["scripts/*.mjs"],
+      "ignoreDependencies": [
+        "@mui/icons-material", // site-icons.ts resolves each icon from a built string
+        "cookie", // Astro's prerender bundle imports it from the site's dist (#896)
+        "eslint-plugin-jsx-a11y", // eslint-plugin-astro's jsx-a11y preset loads it
+        "prettier-plugin-astro", // named in the root .prettierrc.json
+      ],
     },
     // Nothing publishes the packages below, so an export nobody in the repo
     // imports is unused (`includeEntryExports`).
