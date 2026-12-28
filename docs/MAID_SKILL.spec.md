@@ -86,7 +86,7 @@ export function findViolations({
 | 4 | `@public`, `@beta`, `@internal` or `@alias` appears anywhere in a comment, as Knip reads them. Knip treats these as exemptions, and they carry no reason |
 | 5 | A value under any `ignore…` key has no comment on its line |
 | 6 | An exported name appears nowhere else in the code, `@keep` aside. Knip counts every export of a module as used once a test imports it whole (`import * as contracts`), which hid most of core. A name in `export { … }` counts too, unless it is a re-export. Stories are exempt, and Astro pages count as users |
-| 7 | Knip's settings are loosened: a config outside `knip.jsonc`, a changed `include` or `tags`, `includeEntryExports` turned off, a setting this check doesn't know, or an `entry` with `**` |
+| 7 | Knip's settings are loosened: a config outside `knip.jsonc`, a changed `include` or `tags`, a package without `includeEntryExports` (the two CLIs aside), a setting this check doesn't know, or an `entry` with a wildcard folder or a whole source root |
 
 It then runs Knip once and passes its output through, less the tag hints rule 3 decides from:
 
@@ -184,17 +184,17 @@ None. No schema change.
 
 The two scripts test themselves with embedded fixtures, as the other check scripts do. `npm run lint:unused` always runs its fixtures first; `check:comments-only -- --self-test` runs only its own.
 
-### `scripts/check-unused.mjs` — 30 cases
+### `scripts/check-unused.mjs` — 34 cases
 
 - Clean tree passes; missing merge-base baseline skips rule 2.
 - Rule 1: missing reason; blank reason.
 - Rule 2: new symbol fails; removed symbol passes; renamed file passes; same symbol added in a second file fails; same symbol under another finding type fails.
-- Rule 3: bare `@keep` fails; with a reason passes; of two tags Knip calls unused, only the one mentioned elsewhere fails.
+- Rule 3: bare `@keep` fails; with a reason passes; of two tags Knip calls unused, only the one mentioned elsewhere fails; one on an export list that rule 6 needs passes.
 - Rule 4: `@public` fails; the word in a string passes.
 - Rules 3 and 4 also fire on a tag after other text or in a line comment.
 - Rule 5: uncommented ignore fails.
 - Rule 6: an unmentioned export fails, behind a whole-module import too; a story, and an export only an Astro page uses, pass; one with a `@keep` passes. A name only declared and listed in `export { … }` fails, renamed too; one used elsewhere, a re-export and a default pass.
-- Rule 7: a second config file, settings in `package.json`, a finding type left out, a changed tag, an unknown setting and a `**` entry each fail; an entry naming a folder passes.
+- Rule 7: a second config file, settings in `package.json`, a finding type left out, a changed tag, an unknown setting, a package whose index isn't checked and a broad entry each fail; an entry naming a folder passes.
 
 ### `scripts/check-comments-only.mjs` — 22 cases
 
@@ -205,7 +205,7 @@ The two scripts test themselves with embedded fixtures, as the other check scrip
 
 `lint:review-chain`, `lint:ci-cache` and `lint:doc-pointers` pass unchanged. After each cleanup commit: type-check, lint and the affected package's unit tests, through the npm scripts. The full suites run in CI.
 
-**Totals: 52 cases.** No migration test is needed.
+**Totals: 56 cases.** No migration test is needed.
 
 ## Acceptance criteria
 

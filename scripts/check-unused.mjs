@@ -23,7 +23,8 @@
  *      of the name passes, so this misses some and never guesses.
  *   7. Knip's settings aren't loosened: `knip.jsonc` is its only config, sets
  *      nothing this file doesn't know, keeps the finding types and the tag, and
- *      has no `**` entry, which would make dead files count as used.
+ *      checks what every package's index exports. An `entry` names its folder,
+ *      since a broad one makes dead files count as used.
  *
  * Fails closed: a crash, a bad config or a missing merge base is a failure.
  *
@@ -172,6 +173,8 @@ const FIXED_SETTINGS = {
 };
 const TOP_SETTINGS = ["$schema", "include", "tags", "workspaces"];
 const WORKSPACE_SETTINGS = ["entry", "includeEntryExports"];
+/** Their index is an API for a planned customer CLI, so it isn't checked. */
+const LIBRARIES = ["packages/admin-cli", "packages/devops-cli"];
 
 function checkSettings(config, rootFiles, manifest) {
   const found = [];
@@ -199,14 +202,22 @@ function checkSettings(config, rootFiles, manifest) {
   }
   for (const [name, workspace] of Object.entries(settings.workspaces ?? {})) {
     onlyKnown(name, workspace, WORKSPACE_SETTINGS);
-    if (workspace.includeEntryExports === false) {
-      fail(CONFIG, `"includeEntryExports" is off in ${name}`);
+    if (
+      name.startsWith("packages/") &&
+      !LIBRARIES.includes(name) &&
+      workspace.includeEntryExports !== true
+    ) {
+      fail(CONFIG, `${name} needs "includeEntryExports": true`);
     }
     for (const entry of [workspace.entry ?? []].flat()) {
-      if (entry.includes("**")) {
+      const folder = path.posix.dirname(path.posix.normalize(entry));
+      if (/[*?{[(]/.test(folder) || folder === "src" || folder === ".") {
         fail(CONFIG, `entry "${entry}" in ${name} is too broad. Name a folder`);
       }
     }
+  }
+  if (!settings.workspaces?.["packages/*"]) {
+    fail(CONFIG, `"packages/*" has no settings, so its indexes aren't checked`);
   }
   return found;
 }
@@ -240,6 +251,29 @@ function countMentions(sources) {
   return mentions;
 }
 
+/**
+ * Each name `text` exports, with how many of its mentions are only the export
+ * itself: naming something to export it isn't a use, and nor is declaring it.
+ */
+function exportsOf(text) {
+  return [
+    ...[...text.matchAll(DECLARATION)].map((m) => ({
+      index: m.index,
+      name: m[1],
+      own: 1,
+    })),
+    ...[...text.matchAll(EXPORT_LIST)].flatMap((m) =>
+      listed(m[1])
+        .filter(({ as }) => as !== "default")
+        .map(({ name, as }) => ({
+          index: m.index,
+          name: as,
+          own: as === name ? 2 : 1,
+        }))
+    ),
+  ];
+}
+
 const TAG_HINT = /^Unused tag in (\S+): (\S+) → @keep$/;
 
 /**
@@ -252,7 +286,9 @@ export function readKnipOutput(output, sources) {
   const stale = [];
   const lines = output.split("\n").filter((line) => {
     const [, file, name] = TAG_HINT.exec(line.trim()) ?? [];
-    if (name && mentions.get(name) > 1) {
+    const own =
+      name && exportsOf(sources[file] ?? "").find((e) => e.name === name)?.own;
+    if (name && mentions.get(name) > (own ?? 1)) {
       stale.push({
         rule: 3,
         file,
@@ -269,24 +305,7 @@ function checkMentions(sources) {
   const found = [];
   for (const [file, text] of Object.entries(sources)) {
     if (!DECLARES.test(file)) continue;
-    // Naming an export to export it isn't a use, and nor is declaring it.
-    const exported = [
-      ...[...text.matchAll(DECLARATION)].map((m) => ({
-        index: m.index,
-        name: m[1],
-        own: 1,
-      })),
-      ...[...text.matchAll(EXPORT_LIST)].flatMap((m) =>
-        listed(m[1])
-          .filter(({ as }) => as !== "default")
-          .map(({ name, as }) => ({
-            index: m.index,
-            name: as,
-            own: as === name ? 2 : 1,
-          }))
-      ),
-    ];
-    for (const { index, name, own } of exported) {
+    for (const { index, name, own } of exportsOf(text)) {
       if (mentions.get(name) > own) continue;
       const comment = commentsOf(text, file).findLast((c) => c.pos < index);
       const attached =
@@ -336,10 +355,12 @@ export function findViolations({
 const suppressions = (byFile) => ({ version: 1, suppressions: byFile });
 const why = { reason: "used by a later slice" };
 const one = suppressions({ "a.ts": { exports: { dead: why } } });
+const PACKAGES = { "packages/*": { includeEntryExports: true } };
 const settings = (overrides = {}) =>
   JSON.stringify({
     ignoreExportsUsedInFile: true,
     ...FIXED_SETTINGS,
+    workspaces: PACKAGES,
     ...overrides,
   });
 const CLEAN = {
@@ -449,6 +470,7 @@ const FIXTURES = [
       config: `{
         "include": ["files", "dependencies", "exports", "types"],
         "tags": ["-keep"],
+        "workspaces": { "packages/*": { "includeEntryExports": true } },
         "ignoreDependencies": [
           "x",
           "y", // needed by the image
@@ -522,16 +544,52 @@ const FIXTURES = [
     {
       config: settings({
         rules: { exports: "off" },
-        workspaces: { "apps/web": { project: ["x"] } },
+        workspaces: { ...PACKAGES, "apps/web": { project: ["x"] } },
       }),
     },
     [7, 7],
   ],
   [
+    "a package whose index stops being checked fails",
+    {
+      config: settings({
+        workspaces: {
+          "packages/*": {},
+          "packages/core": {},
+          "packages/admin-cli": {},
+          "apps/site": {},
+        },
+      }),
+    },
+    [7, 7],
+  ],
+  [
+    "no settings for the packages fails",
+    { config: settings({ workspaces: {} }) },
+    [7],
+  ],
+  [
+    "an entry with a wildcard folder, or a whole source root, fails",
+    {
+      config: settings({
+        workspaces: {
+          ...PACKAGES,
+          "apps/web": {
+            entry: ["src/*/*.ts", "src/{a,b}/c.ts", "./src/*.ts!"],
+          },
+        },
+      }),
+    },
+    [7, 7, 7],
+  ],
+  [
     "a catch-all entry fails, and one naming a folder passes",
     {
       config: settings({
-        workspaces: { "apps/web": { entry: ["src/**/*", "scripts/*.mjs"] } },
+        workspaces: {
+          ...PACKAGES,
+          "apps/web": { entry: ["src/**/*", "scripts/*.mjs"] },
+        },
       }),
     },
     [7],
@@ -565,7 +623,16 @@ function runSelfTest() {
     );
     ok = false;
   }
-  if (ok) console.log(`self-test: ${FIXTURES.length + 1} fixture(s) passed`);
+  const listedKeep = readKnipOutput("Unused tag in a.ts: x → @keep\n", {
+    "a.ts": "const x = 1;\n/** @keep read by a script */\nexport { x };",
+  });
+  if (listedKeep.stale.length) {
+    console.error(
+      "  ✗ self-test: a @keep that rule 6 needs on a list is stale"
+    );
+    ok = false;
+  }
+  if (ok) console.log(`self-test: ${FIXTURES.length + 2} fixture(s) passed`);
   return ok;
 }
 

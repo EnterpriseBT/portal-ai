@@ -44,7 +44,7 @@ The check compares with `origin/main`, which has no baseline until this PR merge
 
 `T=apps/web/src/utils/api.util.ts`. Each step ends with `npm run lint:unused; echo $?`.
 
-- [ ] Clean tree: `30 fixture(s) passed`, `unused code: nothing new`, exit 0. That also shows the indirect uses (ECS scripts, migrations, stories, routes, hooks) aren't reported — backend
+- [ ] Clean tree: `34 fixture(s) passed`, `unused code: nothing new`, exit 0. That also shows the indirect uses (ECS scripts, migrations, stories, routes, hooks) aren't reported — backend
 - [ ] `echo 'export const smokeUnused = 1;' >> $T`: exit 1, naming `smokeUnused` with its file and line, followed by how to fix it — backend
 - [ ] `printf '/** @keep smoke test */\nexport const smokeUnused = 1;\n' >> $T`: exit 0 — backend
 - [ ] `printf '/** @keep */\nexport const smokeUnused = 1;\n' >> $T`: exit 1, `[rule 3] … @keep has no reason` — backend

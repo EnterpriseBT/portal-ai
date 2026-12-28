@@ -32,7 +32,7 @@ Static Checks runs `npm run lint:unused` after the build (packages' `exports` po
 | 4 | `@public`, `@beta`, `@internal` or `@alias` appears anywhere in a comment, even in backticks; Knip would exempt the export with no reason given |
 | 5 | a value under an `ignore…` key in `knip.jsonc` has no comment on its line |
 | 6 | an exported name appears nowhere else in the code. Knip counts a module's every export as used once something imports it whole. Any other mention passes, in a comment or a second barrel too |
-| 7 | Knip's settings are loosened: a config outside `knip.jsonc`, a changed `include` or `tags`, a setting `check-unused.mjs` doesn't know, or an `entry` with `**` |
+| 7 | Knip's settings are loosened: a config outside `knip.jsonc`, a changed `include` or `tags`, a setting `check-unused.mjs` doesn't know, a package without `includeEntryExports`, or an `entry` that doesn't name its folder |
 
 **When it fails, remove the code.** If it has to stay:
 - **An export:** `/** @keep <reason> */` on it.
