@@ -1,0 +1,291 @@
+# Spatial joins and indexes under view barriers — Plan
+
+**This plan implements the spec in TDD order: wide tables hold live rows only, session views carry a barrier only where a filter hides rows, and one checked spatial join form is lifted in every caller-SQL session behind a boot check.**
+
+Spec: `docs/SPATIAL_JOIN_BARRIER_INDEX.spec.md`. Discovery: `docs/SPATIAL_JOIN_BARRIER_INDEX.discovery.md`. Issue: #1470. It builds on #1469 (this branch's base, unmerged), which merges first; both ship in one release.
+
+The work is nine slices. Each sits behind a green test suite, leaves the repo compilable, and lands as **one commit on `fix/1470-spatial-join-barrier-index`**. Everything goes in one PR (`docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
+
+Run only the touched files; CI shards the rest:
+
+```bash
+cd apps/api && npm run test:unit -- --testPathPattern <file>
+cd apps/api && npm run test:integration -- --testPathPattern <file>
+```
+
+Each slice runs the same loop:
+1. Write the failing tests.
+2. Make the smallest change that greens them.
+3. Run the focused tests.
+4. `npm run lint && npm run type-check` at the boundary.
+5. Move on to the next slice.
+
+**Sequencing rationale**
+- **1–4 make the data structural.** Deleted rows leave wide tables, then the `deleted` column goes, then the org check is added, then the migration brings existing tables along. Views still carry their guards and barriers throughout, so each step is safe alone.
+- **5** removes the guards and barriers that now hide nothing. It needs 1–4, because a view with no guard is only correct once the table holds nothing to hide.
+- **6–8** build the join lift: the grammar (pure), the boot check, then the wiring.
+- **9** is docs, the prompt and the measurement.
+
+---
+
+## Slice 1 — Soft delete deletes the wide row
+
+**What it delivers:** every tombstone write becomes a `DELETE`. The column and every predicate stay for now; they just never match.
+
+**Files**
+- Edit `apps/api/src/db/repositories/wide-table.repository.ts`: the five renames in the spec's repository table, with the statements as specified.
+- Edit the callers: `tools/entity-record-delete.tool.ts:126`, `services/record-batch-write.service.ts:135`, `queues/processors/entity-record-clear.processor.ts:53`, `adapters/google-sheets/google-sheets.adapter.ts:166`, `adapters/microsoft-excel/microsoft-excel.adapter.ts:169`, `adapters/rest-api/rest-api.adapter.ts:737`, `:774`, `services/layout-plan-draft.service.ts:628`, and `services/layout-plan-commit.service.ts` (comment). The `{ deleted }` field replaces `{ marked }`.
+- Edit `wide-table-reconciler.service.ts:321`: the reap becomes a `DELETE`.
+- New `release-notes/unreleased/1470-spatial-join-barrier-index.md` (`kind: fix`, the spec's sentence).
+
+**Steps**
+1. **Tests (spec Unit, renames ≈ 8; Integration repository ≈ 6).** Update these to the new names:
+   - `__tests__/record-delete-wide-row.guard.test.ts` (now requires `deleteByEntityRecordIds(`);
+   - `db/repositories/wide-table-reap-cascade.test.ts`, `wide-table-id-chunking.test.ts`;
+   - `queues/processors/entity-record-clear.processor.test.ts`, `tools/entity-record-delete.tool.test.ts`;
+   - the adapter tests.
+
+   In `__integration__/db/repositories/wide-table.repository.integration.test.ts`, add:
+   - delete removes the wide row and keeps `entity_records`;
+   - resurrection re-inserts;
+   - a new record under a deleted record's key writes;
+   - the best-effort reap returns `deleted`.
+
+   Run; they fail.
+2. **Implement** the renames and `DELETE`s. Green.
+3. Lint and type-check.
+
+**Done when:** no source calls a `markDeleted*` method, and the repository and caller suites pass.
+
+**Risk:** a missed caller is a type error, not a silent gap.
+
+---
+
+## Slice 2 — Wide tables lose `deleted`
+
+**What it delivers:** `ensureTable` builds the new shape and heals a legacy table. Every `deleted` predicate over a wide table goes.
+
+**Files**
+- Edit `services/wide-table-reconciler.service.ts`:
+  - `ensureTable` creates no `deleted` column and builds the full `__source_id_unique`;
+  - `healLegacyTombstones` replaces `rebuildFullSourceIdIndex`.
+- Edit `db/repositories/wide-table.repository.ts`: the upsert's `, "deleted" = NULL` and the page read's `AND w."deleted" IS NULL` (`:378`).
+- Edit `services/portal-sql.service.ts`: `orgGuardSql` drops its `deleted IS NULL` term. The org term and every barrier stay until slice 5.
+- Edit `services/bulk-transform.service.ts:69-100`: `sourceWhere`, its doc comment, and the `assertConjunction` shape.
+- Edit or delete `__integration__/db/wide-table-source-id-partial.integration.test.ts`. Its ensureTable cases move into the reconciler suite, and the migration cases go in slice 4.
+
+**Steps**
+1. **Tests (spec Integration reconciler ≈ 3 of 5; Unit bulk transform ≈ 3).** In `__integration__/services/wide-table-reconciler.service.integration.test.ts`:
+   - a new table has no `deleted` and a full unique index;
+   - a legacy table (with `deleted`, the partial index and tombstones) is healed: tombstones and rows of deleted records gone, column gone, full index.
+
+   Update the bulk transform source-scope tests to the org, fragment, cursor `WHERE`. Run; they fail.
+2. **Implement.** Green.
+3. Run `portal-sql-view-session.integration.test.ts` unchanged; it must stay green with the old guards. Then lint and type-check.
+
+**Done when:** a grep of `apps/api/src` (tests aside) finds no `"deleted"` over an `er__` table, outside `healLegacyTombstones` and migrations.
+
+**Risk:** a table created mid-rollout by an old task is healed by the next `ensureTable` (spec, Rolling deploy).
+
+---
+
+## Slice 3 — The org guard becomes a table check
+
+**What it delivers:** `ensureTable` adds `er__<id>__org_check`, reading the entity's `organization_id` from `connector_entities`. Session views still carry the org term.
+
+**Files**
+- Edit `services/wide-table-reconciler.service.ts` (`ensureTable`).
+
+**Steps**
+1. **Tests (spec Integration reconciler, the remaining ≈ 2).** In the reconciler integration suite:
+   - the `CHECK` exists after `ensureTable`, and a second `ensureTable` is a no-op;
+   - inserting a row with another org fails `23514`.
+
+   Run; they fail.
+2. **Implement**, adding the constraint when `pg_constraint` lacks it. Green.
+3. Lint and type-check.
+
+**Done when:** every table `ensureTable` touches carries the check.
+
+**Risk:** a fixture that writes a foreign org into a wide table now fails. Fix the fixture, not the check.
+
+---
+
+## Slice 4 — Migration for existing wide tables
+
+**What it delivers:** the spec's migration, steps 1–4, for every legacy table.
+
+**Before writing it, check main's latest migration number** (`git fetch origin main && git ls-tree origin/main apps/api/drizzle/ | tail`). #1459's branch also adds a `0174`. Whichever branch merges second renumbers its file and regenerates `meta/_journal.json` and the snapshot.
+
+**Files**
+- New `apps/api/drizzle/<NNNN>_wide-table-live-rows-only.sql`, created with `npm run db:generate -- --custom --name wide-table-live-rows-only`, plus `meta/_journal.json` and `meta/<NNNN>_snapshot.json`. Commit all three together.
+- New `__integration__/db/wide-table-live-rows-only.integration.test.ts`.
+
+**Steps**
+1. **Tests (spec Integration migration ≈ 5).** On legacy-shaped fixtures (`deleted`, 0173's partial index, tombstones, a row of a deleted record), check that:
+   - after the run: no tombstones, no column, a full unique index, the `CHECK`;
+   - a second run is a no-op;
+   - two live rows under one key roll every table back;
+   - a table with no entity row is skipped with a notice.
+
+   Run; they fail.
+2. **Write** the migration, with a header comment on locking (the 0173 style, behaviour-only). Green.
+3. Run `npm run lint:migrations` (repo root) and type-check.
+
+**Done when:** a fresh-DB run of all migrations passes, and the suite is green.
+
+**Risk:** the lock window (spec, Migration). Record it in the PR body so the release journal carries it, along with the read-only pre-release org check.
+
+---
+
+## Slice 5 — Views that hide nothing drop guard and barrier
+
+**What it delivers:** the session views reach their final shape.
+- Unfiltered views and every `__src_<n>` have no `WHERE` and no barrier.
+- Filtered views, composed bases and `_meta_*` keep their barriers.
+- `barrierViewColumns` holds filtered views only.
+
+**Files**
+- Edit `services/portal-sql.service.ts`:
+  - remove `orgGuardSql`, `columnTypesByKey`, `sourceBarrier` and its computation in `buildGuardedView` / `buildComposedGuardedView`;
+  - `buildTableViewStatements` takes a `where` that is a filter, `TRUE` or `FALSE`;
+  - the unfiltered branch sets `barrier: !!(filterWhere || baseWhere)`.
+- Edit `services/portal-sql-parse.util.ts`: remove `isRowSafeFilterSql`.
+
+**Steps**
+1. **Tests (spec Integration view-session, cases 1 and 3; Unit scope hash).**
+   - `portal-sql-view-session.integration.test.ts`: an unfiltered view's DDL has no `WHERE` and no barrier, and a deleted record is absent; #1419's failing-condition test still holds on a filtered view; #1469's tests updated to the new DDL, with names kept behaviour-only.
+   - `portal-sql-scope-hash.test.ts`: the hash follows the new DDL.
+   - Remove the `isRowSafeFilterSql` unit cases.
+
+   Run; they fail.
+2. **Implement.** Green.
+3. Run the tile and dissolve suites unchanged. Then lint and type-check.
+
+**Done when:** no session view carries a guard qual, and only filter-bearing views are barriers.
+
+**Risk:** this is the security-relevant slice, so the review chain reads it first. It is correct only because slices 1–4 removed every row it no longer hides.
+
+---
+
+## Slice 6 — `rowSafeStatement` and the join form
+
+**What it delivers:** the pure grammar.
+- `rowSafeSelect` and `RowSafeSelect` are renamed to `rowSafeStatement` and `RowSafeStatement`, with the join form, spatial predicates, constants, `count(*)`, `GROUP BY` and `ORDER BY` from the spec table.
+- `viewSafeWithoutBarrier` calls it and still lifts single-view statements only.
+
+**Files**
+- Edit `services/portal-sql-parse.util.ts`.
+- Edit `services/portal-sql.service.ts` (the call site only).
+
+**Steps**
+1. **Tests (spec Unit parse ≈ 40).** In `__tests__/services/portal-sql-parse.util.test.ts`, one case per accepted grammar row and one per refusal the spec lists. Today's single-view cases still pass. Run; they fail.
+2. **Implement.** Green.
+3. Lint and type-check.
+
+**Done when:** the full accept/refuse table passes, and no session lifts a join yet.
+
+**Risk:** none at runtime; nothing lifts a join until slice 8.
+
+---
+
+## Slice 7 — Boot check for spatial predicates
+
+**What it delivers:** `SpatialPredicateCheckService`, the shared `SPATIAL_SHAPE_CORPUS`, and `void SpatialPredicateCheckService.checkAtBoot()` in `index.ts` beside the reader-role check.
+
+**Files**
+- New `services/spatial-predicate-check.service.ts`.
+- New `constants/spatial-shape-corpus.constants.ts`.
+- Edit `src/index.ts`.
+- New test files `__tests__/services/spatial-predicate-check.service.test.ts` and `__integration__/services/spatial-predicate-corpus.integration.test.ts`.
+
+**Steps**
+1. **Tests (spec Unit boot check ≈ 6; Integration corpus ≈ 6).**
+   - Unit: the version compare; a query error gives `ok: false` and never throws; `joinsAllowed()` is false before the probe.
+   - Integration: each predicate × every corpus pair returns without error on CI's GEOS, and the probe passes there.
+
+   Run; they fail.
+2. **Implement.** Green.
+3. Lint and type-check.
+
+**Done when:** the boot log shows `portal-sql.spatial-join-lift-ok` locally.
+
+**Risk:** `joinsAllowed` has no caller until slice 8. `lint:unused` is a PR-level gate, so the boundary is fine.
+
+---
+
+## Slice 8 — Lift in every caller-SQL session
+
+**What it delivers:**
+- `barriersSafeToLift` replaces `viewSafeWithoutBarrier`.
+- `OpenSqlSessionOptions.liftBarriersOf` replaces `liftBarrierOf`, and `openSqlSession` resets each view's barrier.
+- The callers: `runSqlQuery` (lifts nothing when `params.view` is set), `explainSqlQuery` (same lift as the run), tiles (`{ geometryColumn: "geom" }`) and both dissolve sessions.
+
+**Files**
+- Edit `services/portal-sql.service.ts`, `services/portal-map-tile.service.ts:1281`, and `queues/processors/dissolve-precompute.processor.ts:284`, `:308`.
+
+**Steps**
+1. **Tests (spec Integration view-session, cases 2, 4 and 5; Unit map tile ≈ 4; dissolve ≈ 1).**
+   - View-session integration:
+     - a filtered-view `ST_Intersects` join returns only rows visible on both sides;
+     - with `SpatialPredicateCheckService.resetForTests()`, the join lifts nothing;
+     - `explainSqlQuery` and `runSqlQuery` lift the same views;
+     - a `params.view` re-read lifts nothing.
+   - `portal-map-tile.service.test.ts`: `liftBarriersOf` is passed.
+   - The dissolve integration suite: a filtered-view dissolve still builds.
+
+   Run; they fail.
+2. **Implement.** Green.
+3. Lint and type-check.
+
+**Done when:** every `openSqlSession` caller that runs caller SQL passes `liftBarriersOf`, and `liftBarrierOf` is gone.
+
+**Risk:** a server wrapper that adds a condition on a row would make a lift unsafe. Only the four wrappers the spec names run in a lifted session; a test pins `params.view`.
+
+---
+
+## Slice 9 — Docs, prompt and measurement
+
+**Files**
+- Edit `docs/DEPLOYMENT_SECURITY_REVIEW.md` `:97`, `:158`, behaviour-only:
+  - session views read live rows only;
+  - a view with a filter is a barrier;
+  - the join-form exception, enabled after the boot check;
+  - confirm `portal-sql.spatial-join-lift-ok` after deploy.
+- Edit `apps/api/README.md:641`: the cascade note now that soft delete deletes the wide row.
+- Edit `src/prompts/system.prompt.ts:1390`: the uncast geometry predicates are the index-served shapes, and a `::geography` distance doesn't use the index.
+
+**Steps**
+1. **Tests.** Update any `system.prompt` pinning test for the line. The permission-copy and doc-pointer guards must stay green (`npm run lint:doc-pointers` from the repo root). Run.
+2. **Edit** the docs and the prompt. Green.
+3. **Measure** at 1M × 1K, as in the spec's Acceptance, on a scratch schema: before (#1469's tip) and after. Put the table in the PR body; don't commit it, and assert nothing in the suites.
+
+**Done when:** every Acceptance criterion except the app-dev and prod log lines is checked. Those lines are smoke steps.
+
+---
+
+## Sequence summary
+
+| # | Lands | Gate |
+|---|---|---|
+| 1 | Delete instead of tombstone; release note | repository + caller suites |
+| 2 | No `deleted` column or predicates; legacy heal | reconciler + bulk transform suites |
+| 3 | Org `CHECK` in `ensureTable` | reconciler suite |
+| 4 | Migration (number from main) | migration suite, `lint:migrations` |
+| 5 | Guard-free, barrier-free unfiltered and `__src` views | view-session suite |
+| 6 | `rowSafeStatement` join grammar | parse unit suite |
+| 7 | Boot check + corpus | check unit + corpus integration |
+| 8 | `barriersSafeToLift` in four callers | view-session, tile, dissolve suites |
+| 9 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
+
+## Cross-slice notes
+
+- **Migration numbering:** see slice 4. Re-check before the PR leaves draft if #1459 merges first.
+- **#1469 base:** this branch carries #1469's unmerged commits. After #1469 merges to main, rebase onto main before the PR opens; #1469 squashes, so expect to drop its commits.
+- **Confidentiality** until #1469 ships: comments, test names, commit messages and the PR describe barriers in behaviour terms only.
+- **Dissolves rebuild once:** the DDL change re-hashes every scope (`resolveScopeHash`). Expected; nothing to migrate.
+- **Smoke** (`/smoke` after review) carries the app-dev and prod GEOS log steps and a filtered-view spatial join walk on app-dev.
+
+## Next step
+
+Implementation starts on this branch with slice 1, tests first, one commit per slice, now that discovery, spec and plan are confirmed. After slice 9, `/maid` cleans up the branch, then `/code-review`.
