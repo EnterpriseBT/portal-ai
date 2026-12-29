@@ -2056,7 +2056,6 @@ export class PortalSqlServiceImpl {
         `w."organization_id" = ${quoteLiteral(organizationId)}`,
         `w."deleted" IS NULL`,
       ];
-      const guardPartCount = whereParts.length;
       // #599: a stored `FilterGroup` is rendered to a safe, escaped inline
       // WHERE (`renderFilterGroupToSql`) and ANDed inside parens so it cannot
       // break out of the org/soft-delete guard. A render failure fails closed —
@@ -2092,14 +2091,12 @@ export class PortalSqlServiceImpl {
         `  SELECT ${projections.join(", ")}\n` +
           `  FROM ${quoteIdent(tableName)} w\n` +
           `  WHERE ${whereParts.join("\n    AND ")}`,
-        // Without a filter the WHERE hides only soft-deleted rows. A text or
-        // spatial index can still run a caller's condition on one of those
-        // first, and a barrier would cost these views both indexes (#1469).
-        { barrier: whereParts.length > guardPartCount }
+        // A barrier even without a filter (#1469): the guard hides
+        // soft-deleted rows, and a barrier keeps a caller's condition off
+        // them. A row-safe map tile lifts it again.
+        { barrier: true }
       );
-      if (whereParts.length > guardPartCount) {
-        barrierViewColumns.set(view.key, columnTypes(columns));
-      }
+      barrierViewColumns.set(view.key, columnTypes(columns));
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
     }
