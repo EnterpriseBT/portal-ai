@@ -195,21 +195,20 @@ Each slice runs the same loop:
 ## Slice 7 — Finite geometries
 
 **What it delivers:** spec Surface → Finite geometries, and migration 0175's step 5. After it, no wide table holds a shape with an infinite or NaN coordinate, and every write path refuses one as a geometry that can't be stored.
-- `finiteGeometrySql` in the reconciler, called by the audit, the `CHECK` and the preflight.
-- `GeometryAuditService` rejects a parsed shape that isn't finite.
+- `finiteGeometrySql` in the reconciler, called by the `CHECK` and the preflight. The geometry audit is unchanged: the JSON write paths can't carry a non-finite number (spec Surface → Finite geometries).
 - The `_finite` `CHECK`: added in `applyAdds` and `ensureTable` (blanking first), and on both sides of `convertGeometryColumnType`.
 - The preflight lists non-finite rows.
 - The refusal message, the web field check, the troubleshooting entry, and the release note's added sentence.
 
 **Files**
-- Edit `services/wide-table-reconciler.service.ts`, `services/geometry-audit.service.ts`, `utils/wide-table-rejection.util.ts`.
+- Edit `services/wide-table-reconciler.service.ts`, `utils/wide-table-rejection.util.ts`.
 - Edit `apps/api/drizzle/0175_wide-table-live-rows-only.sql` (unreleased; the journal and snapshot don't change).
 - Edit `apps/web/src/utils/record-field-serialization.util.ts`, `packages/core/src/content/troubleshooting.util.ts`, `release-notes/unreleased/1470-spatial-join-barrier-index.md`.
 - Tests: the suites in spec TDD → Finite geometries, plus the web and core unit tests.
 
 **Steps**
 1. **Tests (spec Unit ≈ 6; Integration finite geometries ≈ 12).** Run; they fail.
-2. **Implement**: the helper and the audit, then the `CHECK` paths, then migration step 5, then the copy. Green.
+2. **Implement**: the helper, then the `CHECK` paths and the preflight, then migration step 5, then the copy. Green.
 3. Lint and type-check in `apps/api`, `apps/web` and `packages/core`. Run `npm run lint:migrations` and `npm run lint:unused` from the root.
 
 **Done when:**
@@ -296,13 +295,14 @@ Each slice runs the same loop:
 | 4 | Migration (number from main) | migration suite, `lint:migrations` |
 | 5 | Guard-free, barrier-free unfiltered and `__src` views | view-session suite |
 | 6 | `rowSafeStatement` join grammar | parse unit suite |
-| 7 | Finite geometries: audit, `_finite` `CHECK`, preflight, copy, migration step 5 | audit, repository, reconciler, transform, migration, web and core suites, `lint:migrations`, `lint:unused` |
+| 7 | Finite geometries: `_finite` `CHECK`, preflight, copy, migration step 5 | geometry, reconciler, transform, migration, web and core suites, `lint:migrations`, `lint:unused` |
 | 8 | Boot check + corpus + `barriersSafeToLift` in four callers | check unit, corpus, view-session, tile, dissolve suites, `lint:unused` |
 | 9 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
 
 ## Cross-slice notes
 
 - **Migration numbering:** see slice 4. Re-check before the PR leaves draft if #1459 merges first.
+- **Migration renumber at rebase (decided 2026-12-29):** #1458 takes `0174` and #1459 `0175`, and both merge first. At rebase this branch's `0175_wide-table-live-rows-only` takes the next free number (`0176` today), and its journal `when` moves past theirs.
 - **#1469 base:** this branch carries #1469's unmerged commits. After #1469 merges to main, rebase onto main before the PR opens; #1469 squashes, so expect to drop its commits.
 - **Confidentiality** until #1469 ships: comments, test names, commit messages and the PR describe barriers in behaviour terms only.
 - **Dissolves rebuild once:** the DDL change re-hashes every scope (`resolveScopeHash`). Expected; nothing to migrate.
