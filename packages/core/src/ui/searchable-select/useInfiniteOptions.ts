@@ -1,4 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+} from "react";
 
 import type {
   SelectOption,
@@ -16,6 +22,13 @@ export interface UseInfiniteOptionsConfig {
  * The paged options behind the infinite-scroll selects: the first page loads
  * on open, the next when the list's sentinel scrolls into view, and a search
  * change starts again from page 0 after `debounceMs`.
+ *
+ * A search replaces a page load that is still running: every request is
+ * numbered, and only the latest one's answer (or failure) is applied (#1464).
+ * A failed `fetchPage` leaves the list as it was and clears `loading`, and
+ * nothing retries by itself. After a failed first page the user's next
+ * action tries again: reopening (unsearched), typing (even the same text),
+ * or a scroll, which asks for page 0.
  */
 export function useInfiniteOptions({
   fetchPage,
@@ -31,29 +44,61 @@ export function useInfiniteOptions({
   const pageRef = useRef(0);
   const hasMoreRef = useRef(true);
   const loadingRef = useRef(false);
+  const requestRef = useRef(0);
   const observerRef = useRef<IntersectionObserver | null>(null);
+  const searchFailedRef = useRef(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollTopRef = useRef(0);
   const initialFetchDone = useRef(false);
 
+  // Callers pass inline functions; reading the latest through a ref keeps
+  // doFetch and setSentinelRef stable, so a re-render never re-runs a load.
+  const fetchPageRef = useRef(fetchPage);
+  useLayoutEffect(() => {
+    fetchPageRef.current = fetchPage;
+  }, [fetchPage]);
+
   const doFetch = useCallback(
     async (search: string, pg: number, reset: boolean) => {
-      if (loadingRef.current) return;
+      // A next-page load waits for the running request; a reset replaces it.
+      if (!reset && loadingRef.current) return;
+      const request = ++requestRef.current;
+      const isLatest = () => request === requestRef.current;
       loadingRef.current = true;
       setLoading(true);
       try {
-        const result = await fetchPage({ search, page: pg, pageSize });
+        const result = await fetchPageRef.current({
+          search,
+          page: pg,
+          pageSize,
+        });
+        if (!isLatest()) return;
         hasMoreRef.current = result.hasMore;
         setOptions((prev) =>
           reset ? result.options : [...prev, ...result.options]
         );
         pageRef.current = pg;
+        searchFailedRef.current = false;
+        if (pg === 0 && search === "") initialFetchDone.current = true;
+      } catch {
+        // The list keeps what it had. Nothing retries by itself: the user's
+        // next action does.
+        if (isLatest() && pg === 0) {
+          // No page is loaded: a scroll asks for page 0, typing the same
+          // search text runs it again, and a failed first open lets the
+          // next open try again.
+          pageRef.current = -1;
+          searchFailedRef.current = true;
+          if (search === "") initialFetchDone.current = false;
+        }
       } finally {
-        loadingRef.current = false;
-        setLoading(false);
+        if (isLatest()) {
+          loadingRef.current = false;
+          setLoading(false);
+        }
       }
     },
-    [fetchPage, pageSize]
+    [pageSize]
   );
 
   useEffect(() => {
@@ -63,24 +108,27 @@ export function useInfiniteOptions({
     }
   }, [open, doFetch]);
 
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-
-    debounceRef.current = setTimeout(() => {
-      if (searchRef.current === inputValue) return;
-      searchRef.current = inputValue;
-      setOptions([]);
-      pageRef.current = 0;
-      hasMoreRef.current = true;
-      scrollTopRef.current = 0;
-      initialFetchDone.current = true;
-      doFetch(inputValue, 0, true);
-    }, debounceMs);
-
-    return () => {
+  // The search runs from the input's change event, not an effect, so only
+  // the user's typing (even the same text again, after a failed search)
+  // starts one; a re-render never does.
+  const changeInput = useCallback(
+    (value: string) => {
+      setInputValue(value);
       if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [inputValue, debounceMs, doFetch]);
+      debounceRef.current = setTimeout(() => {
+        if (searchRef.current === value && !searchFailedRef.current) return;
+        searchRef.current = value;
+        searchFailedRef.current = false;
+        setOptions([]);
+        pageRef.current = 0;
+        hasMoreRef.current = true;
+        scrollTopRef.current = 0;
+        initialFetchDone.current = true;
+        doFetch(value, 0, true);
+      }, debounceMs);
+    },
+    [debounceMs, doFetch]
+  );
 
   const setSentinelRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -122,7 +170,7 @@ export function useInfiniteOptions({
     open,
     setOpen,
     inputValue,
-    setInputValue,
+    setInputValue: changeInput,
     scrollTopRef,
     setSentinelRef,
   };
