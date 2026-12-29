@@ -82,6 +82,8 @@ Portals AI is an enterprise, multi-tenant, billing-facing product — a discover
 
 The gate's agent walk runs on a shared harness (`@portalai/e2e`, #304): Playwright browsers baked into the devcontainer image, a reusable Auth0 session (`npm run --workspace @portalai/e2e e2e:auth` → git-ignored `storageState`, via a twice-guarded dev-only login affordance since the app is Google-only), a deterministic seeded org (`e2e:seed` → `db:seed:org`), and the **Playwright MCP** server (repo-root `.mcp.json`) that gives an in-container Claude session `mcp__playwright__*` tools — navigate, click, screenshot, read console/network. The same session serves day-to-day troubleshooting (reproduce a reported bug, inspect a broken render, confirm a fix in the real app), not only smoke and adversarial walks. Setup + usage: `packages/e2e/README.md`.
 
+**In a worktree** (#1237), run `npm run worktree:up -- --e2e` before starting the Claude session there: the Playwright server loads its sign-in when the session starts, from the folder it starts in. The walk then drives that worktree's own stack, and `/smoke-walk` refuses another checkout's. Details: `docs/LOCAL_DEVELOPMENT.md` → "Worktree stacks".
+
 Three automated and deployed tiers build on it (#489):
 - **`E2E Tests`** (`e2e-test.yml`) runs on every branch push. It is **not a required check** until it has a flake record. It boots an ephemeral stack (`packages/e2e/scripts/e2e-stack.sh`: fresh DB, s3mock, an Anthropic stub so no live LLM runs) and walks a freshly provisioned org: login, the core loop (CSV import → records → station → portal) and the owner / admin / member split. Each hidden affordance is checked against its server 403.
 - **`verify-login`** is the last job of `deploy-dev.yml` / `deploy-prod.yml`. It signs in to the env just deployed as its QA owner, and goes red (never rolls back) if login breaks — #873's prod login loop is what it would have caught.
@@ -103,6 +105,7 @@ Both report what was removed, with evidence, and what was left alone and why. Re
 
 ## After merge
 
+- For a worktree: stop its stack, run `npm run worktree:down` in it, then `git worktree remove <path>` from the main checkout. In the other order, `npm run worktree:down -- <slot>` still clears it.
 - `git checkout main && git pull --ff-only origin main`
 - `git remote prune origin` to drop tracking refs for deleted remote branches
 - Local branches that were squash-merged need `git branch -D` (squash rewrites the SHA, so `-d` refuses)

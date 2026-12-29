@@ -23,7 +23,7 @@ Put these in `packages/e2e/.env` (git-ignored — copy `.env.example`) so they l
 | `E2E_AUTH0_PASSWORD` | its password | — (required) |
 | `E2E_AUTH0_USERNAME_ADMIN` / `_PASSWORD_ADMIN` | the admin identity (#620) | — (multi-role only) |
 | `E2E_AUTH0_USERNAME_MEMBER` / `_PASSWORD_MEMBER` | the member identity (#620) | — (multi-role only) |
-| `E2E_BASE_URL` | the running web app (local target only) | `http://localhost:3000` |
+| `E2E_BASE_URL` | the running web app (local target only) for sign-in; `worktree:up` sets a worktree's. The specs read it only from the shell | `http://localhost:3000` |
 | `E2E_TARGET` | `local` · `app-dev` · `prod` | `local` |
 | `E2E_SIGN_IN_VIA` | `dev` (`/?e2e=1`) · `qa` (`/login?qa=1`); deployed targets are always `qa` | `dev` locally |
 | `E2E_IDENTITY` | the identity `e2e:auth` and the `login` spec sign in as | the owner |
@@ -56,12 +56,16 @@ npm run --workspace @portalai/e2e e2e:auth:all  # owner + admin + member
 npm run --workspace @portalai/e2e e2e:seed
 #   db:seed:org --name e2e-fixture --owner-email $E2E_AUTH0_USERNAME \
 #     --admin-email $E2E_AUTH0_USERNAME_ADMIN --member-email $E2E_AUTH0_USERNAME_MEMBER \
-#     --all-toolpacks
+#     --all-toolpacks --tier enterprise
 ```
+
+**In a worktree,** `npm run worktree:up -- --e2e` does both steps against the worktree's own stack, starting it if needed (`docs/LOCAL_DEVELOPMENT.md` → "Worktree stacks"). A saved sign-in belongs to one port, so each worktree has its own.
 
 `e2e:auth*` is idempotent — re-run any identity when its session expires; it overwrites that identity's `storageState`. `e2e:seed` is idempotent-by-name and **convergent**: re-running against an existing `e2e-fixture` org re-applies the admin/member role memberships (owner is fixed at creation). The seeded admin/member memberships use `lastLogin: 0` so they never hijack each user's current-org selector; switch into `e2e-fixture` in-app or via `portalai member switch` when a walk needs it.
 
 `--all-toolpacks` (#629) enables **every** built-in toolpack on each of the fixture org's stations, not the scoped packs provisioning gives them (#848, #1044: Administrate gets the access, Members and Help packs, Playground the data-query, entity, view and Help packs) — so an agent-guided smoke walk can exercise any pack's features (rbac_management, entity_management, gis, …). It is a fixture concern; production org provisioning keeps its scoped packs. Since #1050 that includes the Help pack, so fixture stations answer product questions through `platform_help` while a station without it doesn't. Re-run `e2e:seed` after a new built-in pack lands to enable it on an existing fixture (the enablement reconciles, so it's a safe no-op otherwise).
+
+`--tier enterprise` (#1237) entitles the org to every built-in pack and to SQL view filters, so a walk needs no database edits. Tiers come from `portalops tier apply`: on a database that has only `standard`, run `npx portalops local provision --env local --yes` first, or the seed stops with `Tier "enterprise" not found`.
 
 ### Switching the MCP identity
 
@@ -95,6 +99,7 @@ npm run --workspace @portalai/e2e e2e:stack:down
 | `roles` | the owner invites an admin and a member; each joins through its invite link with exactly one membership; the member has no Members tab and gets a 403 inviting; the admin has Members but no Delete organization and gets a 403 deleting | 0 |
 
 Notes:
+- **Address.** The specs open `http://localhost:3000`, whatever `packages/e2e/.env` says, since in a worktree that file names its dev stack. To use another, export `E2E_BASE_URL`.
 - **One run per stack.** `roles` can't run twice on one stack, because an accepted invite can't be replayed. Run `e2e:stack:down` and `up` between runs.
 - **Sign-in path.** `E2E_SIGN_IN_VIA=qa` is needed because the preview build has no dev affordance. The stack bakes `VITE_AUTH0_QA_CONNECTION` from `E2E_QA_CONNECTION`.
 - **Failures.** Run locally, a failed spec leaves a trace, screenshots, video and the HTML report under `test-results/local/` and `playwright-report/`. In CI (where `CI` is set) there's no trace, no report, no page snapshot and no video, because each can hold a typed password and this repo's artifacts are public. CI uploads only the stack logs and failure screenshots, and a sign-in failure leaves the page on `about:blank` before its screenshot (#963).

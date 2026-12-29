@@ -942,7 +942,7 @@ const options: swaggerJsdoc.Options = {
     },
     servers: [
       {
-        url: "http://localhost:3001",
+        url: `http://localhost:${environment.PORT ?? 3001}`,
         description: "Development server",
       },
     ],
@@ -1163,6 +1163,19 @@ const options: swaggerJsdoc.Options = {
               format: "date-time",
               example: "2024-01-01T00:00:00.000Z",
               description: "Current server timestamp",
+            },
+            checkout: {
+              type: "object",
+              description:
+                "The git checkout a local dev server runs from. A deployed API never sends it.",
+              required: ["path", "branch"],
+              properties: {
+                path: { type: "string", example: "/workspace" },
+                branch: {
+                  type: ["string", "null"],
+                  description: "Null on a detached HEAD",
+                },
+              },
             },
           },
         },

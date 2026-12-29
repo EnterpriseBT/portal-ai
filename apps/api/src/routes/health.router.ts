@@ -11,6 +11,7 @@ import { environment } from "../environment.js";
 import { db } from "../db/index.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { withTimeout } from "../utils/timeout.util.js";
+import { readCheckout } from "../utils/checkout.util.js";
 
 import type { Request } from "../types/request.js";
 
@@ -73,25 +74,30 @@ export async function checkReadiness(deps: {
  *             schema:
  *               $ref: '#/components/schemas/HealthResponse'
  */
-healthRouter.get("/", (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    logger.info("GET /api/health called");
+healthRouter.get(
+  "/",
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      logger.info("GET /api/health called");
 
-    const payload: HealthGetResponse = {
-      timestamp: new Date().toISOString(),
-      version: environment.BUILD_VERSION,
-      sha: environment.BUILD_SHA,
-    };
+      const checkout = await readCheckout();
+      const payload: HealthGetResponse = {
+        timestamp: new Date().toISOString(),
+        version: environment.BUILD_VERSION,
+        sha: environment.BUILD_SHA,
+        ...(checkout && { checkout }),
+      };
 
-    logger.info("Health check OK");
-    return HttpService.success(res, payload);
-  } catch (error) {
-    logger.error({ error }, "Health check failed");
-    return next(
-      new ApiError(500, ApiCode.HEALTH_CHECK_FAILED, "Health check failed")
-    );
+      logger.info("Health check OK");
+      return HttpService.success(res, payload);
+    } catch (error) {
+      logger.error({ error }, "Health check failed");
+      return next(
+        new ApiError(500, ApiCode.HEALTH_CHECK_FAILED, "Health check failed")
+      );
+    }
   }
-});
+);
 
 /**
  * @openapi

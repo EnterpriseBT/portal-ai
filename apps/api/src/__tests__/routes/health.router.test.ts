@@ -20,6 +20,14 @@ jest.unstable_mockModule("../../utils/redis.util.js", () => ({
   getRedisClient: () => ({ ping: redisPing }),
 }));
 
+// #1237: which checkout a dev server runs from.
+const readCheckout =
+  jest.fn<() => Promise<{ path: string; branch: string | null } | undefined>>();
+
+jest.unstable_mockModule("../../utils/checkout.util.js", () => ({
+  readCheckout,
+}));
+
 const { healthRouter, checkReadiness } =
   await import("../../routes/health.router.js");
 
@@ -37,6 +45,27 @@ const buildApp = () => {
 beforeEach(() => {
   dbExecute.mockReset();
   redisPing.mockReset();
+  readCheckout.mockReset();
+});
+
+describe("GET /api/health checkout (#1237)", () => {
+  it("has no checkout field unless the dev server reports one", async () => {
+    readCheckout.mockResolvedValue(undefined);
+    const res = await request(buildApp()).get("/api/health");
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.payload).sort()).toEqual([
+      "sha",
+      "timestamp",
+      "version",
+    ]);
+  });
+
+  it("names the checkout and branch of a dev server", async () => {
+    const checkout = { path: "/workspace", branch: "feat/1-x" };
+    readCheckout.mockResolvedValue(checkout);
+    const res = await request(buildApp()).get("/api/health");
+    expect(res.body.payload.checkout).toEqual(checkout);
+  });
 });
 
 describe("checkReadiness", () => {

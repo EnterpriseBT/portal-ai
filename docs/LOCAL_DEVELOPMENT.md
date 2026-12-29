@@ -10,6 +10,56 @@ npm run dev:agent    # the same, with all output also written to /tmp/portalai-d
 ```
 `apps/api`'s `dev` runs the server (nodemon) **and** an ngrok tunnel concurrently (`concurrently --names server,tunnel`). To run just the API without the tunnel: `npm run dev:server` (from `apps/api`).
 
+## Worktree stacks (#1237)
+
+Each git worktree can run its own stack beside the main checkout's: its own ports, databases, Redis number and env files.
+
+```bash
+git worktree add .claude/worktrees/<n>-<slug> -b <branch>
+cd .claude/worktrees/<n>-<slug>
+npm run worktree:up        # a few minutes the first time, seconds after that
+npm run dev                # or dev:agent, which logs to /tmp/portalai-dev-w<slot>.log
+```
+
+For a browser walk, use `npm run worktree:up -- --e2e`: it also signs in the test users and creates the `e2e-fixture` org, starting the stack for that if it isn't running. It needs the slot's address in the local Auth0 tenant ([one-time step](./AUTH0_CLI_OPS.md)) and the test users in the main checkout's `packages/e2e/.env`.
+
+`worktree:up` takes the lowest free slot, copies the main checkout's env files with that slot's values, installs and builds, creates the databases, then migrates, seeds and applies tiers. Run it again after pulling new migrations; it keeps your data.
+
+| | Main checkout | Slot 1 | Slot *n* (1–8) |
+|---|---|---|---|
+| Web / API / site | 3000 / 3001 / 3002 | 3010 / 3011 / 3012 | add 10*n* |
+| Storybook, core / web | 7006 / 7007 | 7016 / 7017 | add 10*n* |
+| Database | `portal_ai` | `portal_ai_w1` | `portal_ai_w<n>` |
+| Integration tests | `portal_ai_test` | `portal_ai_test_w1` | `portal_ai_test_w<n>` |
+| Redis | 0 | 8 | 7 + *n* |
+
+- **Shared by every stack:** the `s3mock-dev` upload store, and the `mailpit-dev` inbox, where all their mail arrives.
+- **Main checkout only:** the ngrok tunnel, `stripe listen`, and the Google and Microsoft sign-ins, since each needs a fixed registered address.
+- **How many at once:** an idle stack uses about 1.6 GB. Three ran together in a 23 GB container beside an editor; check `free -m` before adding more.
+- **Editing an env file:** change any line `worktree:up` doesn't set. A change to the main checkout's file isn't copied again; to pick it up, make the same edit in the worktree.
+
+**Checking which stack you're looking at.** `npm run worktree:check` prints this checkout's web URL if both its servers run from this checkout. Otherwise it names what is down, or the checkout and branch it found. `/smoke-walk` runs it first. By hand, open `/__checkout` on any web port.
+
+**Removing one.** Stop the stack, then:
+
+```bash
+npm run worktree:down      # in the worktree: drops its data, frees the slot, deletes its env files
+cd /workspace && git worktree remove .claude/worktrees/<n>-<slug>
+```
+
+If the folder went first, `npm run worktree:status` shows the slot as `folder missing`, and `npm run worktree:down -- <slot>` clears it.
+
+**When it refuses.** The common errors:
+
+| Message | Do this |
+|---|---|
+| `can't reach Postgres` / `Redis` | Start the services it names |
+| `slot n needs port …, which is in use` | Stop whatever holds the port |
+| `… isn't a local server` | Point the main checkout's `DATABASE_URL` or `REDIS_URL` at the local service |
+| `slot n still holds database …` | Left by a removed worktree: `npm run worktree:down -- <n>`. A second clone of the repo uses the same names, so check it isn't that clone's |
+| `slot n's stack is running` | Stop its `npm run dev` first |
+| `database … is being accessed by other users` | Close the `psql` or `db:studio` connected to it |
+
 ## File uploads (local object storage)
 
 Uploads go to **`s3mock-dev`**, a local S3 stand-in that starts with the devcontainer (#974). No AWS credentials are involved. It shares the `dev` container's network, so `http://localhost:9092` is the same store for the API, for the agent's Playwright browser inside the container, and for your browser on the host (`dev` publishes 9092). That matters because a presigned upload URL names one host. Its bucket, `portalai-uploads-local`, lives on the `s3mock-data` volume, so uploads survive restarts and rebuilds.
@@ -115,7 +165,7 @@ npm run webhook:toolpack     # from apps/api — starts the mock toolpack server
 For flows that need a **public** URL hitting your local API — OAuth provider callbacks (Google Sheets / Microsoft Excel connectors) or real webhook delivery from a provider:
 
 ```bash
-npm run tunnel               # from apps/api — dotenv -e .env -- ngrok http 3001
+npm run tunnel               # from apps/api — ngrok to the API's PORT (DEV_TUNNEL=off skips it)
 ```
 Set `NGROK_AUTHTOKEN` in `apps/api/.env`. Point the provider's redirect/webhook URL at the ngrok host (matching `*_OAUTH_REDIRECT_URI`). `npm run dev` already starts a tunnel; `tunnel` is the standalone form.
 

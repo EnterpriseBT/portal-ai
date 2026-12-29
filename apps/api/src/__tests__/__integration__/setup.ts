@@ -4,6 +4,9 @@
  * Connects to the postgres-test container from docker-compose and runs migrations.
  */
 
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -14,7 +17,23 @@ import { dirname, join } from "path";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+/**
+ * A worktree's own test database and Redis (#1237), from `apps/api/.env.test`.
+ * The suite truncates its database, so two checkouts must not share one. A
+ * variable already set wins, and a missing file changes nothing.
+ */
+export function loadTestEnv(file: string): void {
+  if (!existsSync(file)) return;
+  for (const [key, value] of Object.entries(
+    parseEnv(readFileSync(file, "utf8"))
+  )) {
+    process.env[key] ??= value;
+  }
+}
+
 export default async function globalSetup() {
+  loadTestEnv(join(__dirname, "../../../.env.test"));
+
   // Use the postgres-test container from docker-compose
   // From inside the dev container, hostname is 'postgres-test'
   // From host machine, it's localhost:5433

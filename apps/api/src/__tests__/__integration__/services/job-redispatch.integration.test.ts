@@ -11,6 +11,7 @@ import {
   describe,
   it,
   expect,
+  beforeAll,
   beforeEach,
   afterEach,
   afterAll,
@@ -21,29 +22,47 @@ import { eq } from "drizzle-orm";
 import postgres from "postgres";
 
 import * as schema from "../../../db/schema/index.js";
-import {
-  generateId,
-  seedUserAndOrg,
-  teardownOrg,
-} from "../utils/application.util.js";
 
 // This suite obliterates the jobs queue, so it runs on its own Redis logical
 // DB: locally the integration Redis is the dev stack's, whose queue must
-// survive. Set before the app modules load, since `environment` reads
-// REDIS_URL at import.
+// survive. No worktree's stack uses 6 (scripts/worktree-stack.lib.mjs). Set
+// before anything that loads the app, the test utils included, since
+// `environment` reads REDIS_URL at import.
 const redisUrl = new URL(process.env.REDIS_URL ?? "redis://redis:6379");
-redisUrl.pathname = "/15";
+redisUrl.pathname = "/6";
 process.env.REDIS_URL = redisUrl.toString();
 
+const { generateId, seedUserAndOrg, teardownOrg } =
+  await import("../utils/application.util.js");
 const { JobRedispatchService } =
   await import("../../../services/job-redispatch.service.js");
 const { DbService } = await import("../../../services/db.service.js");
 const { closeJobsQueue, getJobsQueue } =
   await import("../../../queues/jobs.queue.js");
 const { createJobsWorker } = await import("../../../queues/jobs.worker.js");
-const { closeRedis } = await import("../../../utils/redis.util.js");
+const { closeRedis, getRedisClient } =
+  await import("../../../utils/redis.util.js");
 
 const AUTH0_ID = "auth0|ci-test-user";
+// Every checkout shares this DB, so their runs take turns (#1237). Each case
+// renews the turn; the expiry covers a run that died holding it.
+const TURN_KEY = "job-redispatch-suite:turn";
+const TURN_MS = 120_000;
+const TURN_TOKEN = generateId();
+
+/** Runs `command` on the turn only while this run still holds it. */
+const onOwnTurn = async (command: string, ...args: number[]) =>
+  (await getRedisClient().eval(
+    `if redis.call("get", KEYS[1]) == ARGV[1] then return ${command} end return 0`,
+    1,
+    TURN_KEY,
+    TURN_TOKEN,
+    ...args
+  )) === 1;
+const renewTurn = () =>
+  onOwnTurn('redis.call("pexpire", KEYS[1], ARGV[2])', TURN_MS);
+const releaseTurn = () => onOwnTurn('redis.call("del", KEYS[1])');
+
 const STALE = () => Date.now() - 30 * 60 * 1000;
 
 describe("JobRedispatchService — integration (#852)", () => {
@@ -52,7 +71,19 @@ describe("JobRedispatchService — integration (#852)", () => {
   let organizationId!: string;
   let worker: Worker | null = null;
 
+  beforeAll(async () => {
+    const redis = getRedisClient();
+    // An import that loads the app too early would empty the dev stack's queue.
+    if (redis.options.db !== 6) {
+      throw new Error(`on Redis ${redis.options.db}, not 6`);
+    }
+    while (!(await redis.set(TURN_KEY, TURN_TOKEN, "PX", TURN_MS, "NX"))) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }, TURN_MS + 10_000);
+
   beforeEach(async () => {
+    if (!(await renewTurn())) throw new Error("lost the turn on Redis 6");
     if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL not set");
     connection = postgres(process.env.DATABASE_URL, { max: 1 });
     db = drizzle(connection, { schema });
@@ -69,6 +100,7 @@ describe("JobRedispatchService — integration (#852)", () => {
   });
 
   afterAll(async () => {
+    await releaseTurn();
     await closeJobsQueue();
     await closeRedis();
   });

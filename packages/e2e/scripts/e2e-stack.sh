@@ -82,6 +82,9 @@ up)
   # Redis db 5 keeps this stack's queues apart from a dev stack's.
   export REDIS_URL="redis://$REDIS_HOSTPORT/5"
   export PORT=3001
+  # A worktree's env files name its own dev stack's addresses (#1237).
+  export API_PORT=3001 WEB_APP_URL=http://localhost:3000
+  export PUBLIC_API_BASE_URL=http://localhost:3001 CORS_ORIGIN=http://localhost:3000
   export UPLOAD_S3_ENDPOINT="$S3_URL" UPLOAD_S3_FORCE_PATH_STYLE=true
   export UPLOAD_S3_BUCKET=portalai-uploads-e2e UPLOAD_S3_REGION=us-east-1
   export AWS_ACCESS_KEY_ID=e2e AWS_SECRET_ACCESS_KEY=e2e-secret
