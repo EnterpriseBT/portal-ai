@@ -247,8 +247,8 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     };
 
     // Parcels: three live in this org (near the point, far from it, and a
-    // loss-maker), and one in another org sharing the table. A soft-deleted
-    // record has no wide row (#1470).
+    // loss-maker). A soft-deleted record has no wide row, and the table
+    // refuses another org's row (#1470).
     const parcel = async (
       org: string,
       sourceId: string,
@@ -274,15 +274,6 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           await parcel(orgId, "p-near", "near", 100, 40, "active", 0.001),
           await parcel(orgId, "p-far", "far", 100, 40, "active", 5),
           await parcel(orgId, "p-loss", "loss", 10, 40, "closed", 0.001),
-          await parcel(
-            otherOrgId,
-            "p-other",
-            "other-org",
-            100,
-            40,
-            "active",
-            0.001
-          ),
         ],
         sql`, `
       )}`
@@ -408,6 +399,28 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
   });
 
   it("never returns another org's or a soft-deleted row", async () => {
+    // Another org's row can't enter the table at all (#1470).
+    const now = Date.now();
+    const otherId = generateId();
+    await (db as Db).insert(schema.entityRecords).values({
+      ...base(now),
+      id: otherId,
+      organizationId: otherOrgId,
+      connectorEntityId: parcelsEntityId,
+      sourceId: "p-other",
+      isValid: true,
+      validationErrors: null,
+      normalizedData: {},
+      syncedAt: now,
+      data: {},
+      checksum: "checksum-p-other",
+      origin: "sync",
+    } as never);
+    await expect(
+      db.execute(
+        sql`INSERT INTO ${sql.raw(`"er__${parcelsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_name", "c_amount") VALUES (${otherId}, ${otherOrgId}, ${now}, true, ${"p-other"}, ${"other-org"}, 100)`
+      )
+    ).rejects.toMatchObject({ cause: { code: "23514" } });
     await setFilterSql("amount > 0", ["amount"]);
     const rows = await query(`SELECT "c_name" FROM parcels_view`);
     const names = rows.map((r) => r.c_name);

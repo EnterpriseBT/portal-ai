@@ -275,7 +275,43 @@ export class WideTableReconcilerService {
             `ON ${tableName} ("source_id")`
         )
       );
+      await this.ensureOrgCheck(connectorEntityId, tableName, tx);
     });
+  }
+
+  /**
+   * #1470: the table holds its entity's organization's rows only, as a
+   * `CHECK` on `organization_id`, so a read of the table needs no org
+   * condition. The org comes from the entity row, deleted or not; an entity
+   * that doesn't exist has no table to guard, so that refuses.
+   */
+  private async ensureOrgCheck(
+    connectorEntityId: string,
+    quotedTable: string,
+    tx: DbClient
+  ): Promise<void> {
+    const name = `er__${connectorEntityId}__org_check`;
+    const existing = (await (tx as typeof db).execute(sql`
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = to_regclass(${quotedTable}) AND conname = ${name}
+    `)) as unknown as unknown[];
+    if (existing.length > 0) return;
+    const entity = (await (tx as typeof db).execute(sql`
+      SELECT "organization_id" FROM "connector_entities"
+      WHERE "id" = ${connectorEntityId}
+    `)) as unknown as Array<{ organization_id: string }>;
+    const organizationId = entity[0]?.organization_id;
+    if (!organizationId) {
+      throw new Error(
+        `WideTableReconcilerService.ensureTable: no connector entity ${connectorEntityId}`
+      );
+    }
+    await (tx as typeof db).execute(
+      sql.raw(
+        `ALTER TABLE ${quotedTable} ADD CONSTRAINT ${quoteIdent(name)} ` +
+          `CHECK ("organization_id" = '${organizationId.replace(/'/g, "''")}')`
+      )
+    );
   }
 
   /**

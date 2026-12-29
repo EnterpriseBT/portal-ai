@@ -269,6 +269,79 @@ describe("WideTableReconcilerService integration tests", () => {
     expect(cols).toHaveLength(5);
   });
 
+  // ── Case 9b — the table holds its entity's organization only (#1470) ──
+
+  async function orgChecks(table: string) {
+    return (await db.execute(
+      sql`SELECT conname, pg_get_constraintdef(oid) AS def
+          FROM pg_constraint
+          WHERE conrelid = to_regclass(${`"${table}"`}) AND contype = 'c'`
+    )) as unknown as Array<{ conname: string; def: string }>;
+  }
+
+  async function insertWideRow(table: string, rowOrg: string) {
+    const now = Date.now();
+    const recordId = generateId();
+    await (db as ReturnType<typeof drizzle>)
+      .insert(schema.entityRecords)
+      .values({
+        id: recordId,
+        organizationId: orgId,
+        connectorEntityId: entityId,
+        data: {},
+        sourceId: `k-${recordId}`,
+        checksum: "cs",
+        syncedAt: now,
+        origin: "sync",
+        validationErrors: null,
+        isValid: true,
+        created: now,
+        createdBy: "test",
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+    await db.execute(
+      sql.raw(
+        `INSERT INTO "${table}" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id") ` +
+          `VALUES ('${recordId}', '${rowOrg}', ${now}, true, 'k-${recordId}')`
+      )
+    );
+  }
+
+  it("ensureTable holds every row to the entity's organization", async () => {
+    await reconciler.ensureTable(entityId, db);
+    await reconciler.ensureTable(entityId, db);
+    const table = `er__${entityId}`;
+    const checks = await orgChecks(table);
+    expect(checks.map((c) => c.conname)).toEqual([`${table}__org_check`]);
+    expect(checks[0]!.def).toContain(orgId);
+  });
+
+  it("ensureTable adds the organization check to a table that lacks it", async () => {
+    await reconciler.ensureTable(entityId, db);
+    const table = `er__${entityId}`;
+    await db.execute(
+      sql.raw(`ALTER TABLE "${table}" DROP CONSTRAINT "${table}__org_check"`)
+    );
+
+    await reconciler.ensureTable(entityId, db);
+
+    expect((await orgChecks(table)).map((c) => c.conname)).toEqual([
+      `${table}__org_check`,
+    ]);
+  });
+
+  it("refuses a row with another organization", async () => {
+    await reconciler.ensureTable(entityId, db);
+    const table = `er__${entityId}`;
+    await insertWideRow(table, orgId);
+    await expect(insertWideRow(table, "another-org")).rejects.toMatchObject({
+      cause: expect.objectContaining({ code: "23514" }),
+    });
+  });
+
   // ── Case 10 — reconcileEntity adds one column per mapping ────────
 
   it("reconcileEntity adds one column per new field-mapping", async () => {

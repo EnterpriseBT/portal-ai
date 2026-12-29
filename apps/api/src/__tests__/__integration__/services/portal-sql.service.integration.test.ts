@@ -1759,9 +1759,9 @@ describe("PortalSqlService integration tests", () => {
       ).rejects.toThrow(expected);
     });
 
-    // Case 53 — cross-org isolation. The view's WHERE clause embeds
-    // the caller's orgId; rows written under a different org never
-    // appear, regardless of the LLM-supplied filter.
+    // Case 53 — cross-org isolation. The wide table holds its entity's org
+    // only (#1470): a row under another org is refused at insert, and the
+    // view returns the caller's rows whatever the LLM-supplied filter.
     it("the view's org filter is structural — rows from another org are invisible", async () => {
       const dbTyped = db as ReturnType<typeof drizzle>;
       const now = Date.now();
@@ -1795,9 +1795,11 @@ describe("PortalSqlService integration tests", () => {
         deleted: null,
         deletedBy: null,
       } as never);
-      await dbTyped.execute(
-        sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email") VALUES (${intruderId}, ${otherOrg.id}, ${now}, true, ${"intruder-1"}, ${"intruder@evil.co"})`
-      );
+      await expect(
+        dbTyped.execute(
+          sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email") VALUES (${intruderId}, ${otherOrg.id}, ${now}, true, ${"intruder-1"}, ${"intruder@evil.co"})`
+        )
+      ).rejects.toMatchObject({ cause: { code: "23514" } });
 
       // Also seed a legitimate row under the test org.
       const legit = generateId();
@@ -2195,7 +2197,10 @@ describe("PortalSqlService integration tests", () => {
       await (db as ReturnType<typeof drizzle>)
         .insert(schema.organizations)
         .values(otherOrg as never);
-      await seedContact("same@x.co", 42, { org: otherOrg.id });
+      // Another org's row can't enter the table (#1470).
+      await expect(
+        seedContact("same@x.co", 42, { org: otherOrg.id })
+      ).rejects.toMatchObject({ cause: { code: "23514" } });
 
       const res = await portalSql.queryViewRowsByColumn(
         await grantedView("contacts"),

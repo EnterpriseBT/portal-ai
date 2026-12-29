@@ -166,8 +166,8 @@ describe("bulk transform fill by column (#1441)", () => {
 
   /**
    * Imported records: row-2 (L1, 1.0), row-3 (L2, 2), row-4 (L1, 3), row-5
-   * (L2, deleted), row-6 (blank loan), row-7 (L3, its wide row in another
-   * organization).
+   * (L2, deleted), row-6 (blank loan), row-7 (L3; the table refuses moving
+   * its wide row to another organization).
    */
   async function seed() {
     const { userId, organizationId } = await seedUserAndOrg(
@@ -202,11 +202,14 @@ describe("bulk transform fill by column (#1441)", () => {
     await db.execute(
       sql.raw(`DELETE FROM "${e.table}" WHERE "source_id" = 'row-5'`)
     );
-    await db.execute(
-      sql.raw(
-        `UPDATE "${e.table}" SET "organization_id" = 'another-org' WHERE "source_id" = 'row-7'`
+    // Another organization's row can't enter the table (#1470).
+    await expect(
+      db.execute(
+        sql.raw(
+          `UPDATE "${e.table}" SET "organization_id" = 'another-org' WHERE "source_id" = 'row-7'`
+        )
       )
-    );
+    ).rejects.toMatchObject({ cause: { code: "23514" } });
     return { userId, organizationId, ...e };
   }
 
@@ -302,8 +305,8 @@ describe("bulk transform fill by column (#1441)", () => {
     expect(w["row-2"]!.label).toBe("first");
     expect(w["row-4"]!.label).toBe("first");
     expect(w["row-3"]!.label).toBe("second");
-    // Blank and other-organization rows aren't matched; a deleted record has
-    // no wide row (#1470), and none is added for it.
+    // Blank and unrequested keys aren't matched; a deleted record has no
+    // wide row (#1470), and none is added for it.
     expect(w["row-5"]).toBeUndefined();
     expect(w["row-6"]!.label).toBeNull();
     expect(w["row-7"]!.label).toBeNull();
