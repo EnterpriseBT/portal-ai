@@ -195,26 +195,25 @@ Each slice runs the same loop:
 ## Slice 7 — Finite geometries
 
 **What it delivers:** spec Surface → Finite geometries, and migration 0175's step 5. After it, no wide table holds a shape with an infinite or NaN coordinate, and every write path refuses one as a geometry that can't be stored.
-- `finiteGeometrySql` in the reconciler, called by the `CHECK` and the preflight. The geometry audit is unchanged: the JSON write paths can't carry a non-finite number (spec Surface → Finite geometries).
+- `finiteGeometrySql` in the reconciler, used by the `CHECK`. The geometry audit, the preflight and the API's refusal copy are unchanged: no application write path can store a non-finite shape today (spec Surface → Finite geometries), so the `CHECK` is what holds the table.
 - The `_finite` `CHECK`: added in `applyAdds` and `ensureTable` (blanking first), and on both sides of `convertGeometryColumnType`.
-- The preflight lists non-finite rows.
-- The refusal message, the web field check, the troubleshooting entry, and the release note's added sentence.
+- The web field check, the troubleshooting entry, and the release note's added sentence.
 
 **Files**
-- Edit `services/wide-table-reconciler.service.ts`, `utils/wide-table-rejection.util.ts`.
+- Edit `services/wide-table-reconciler.service.ts`.
 - Edit `apps/api/drizzle/0175_wide-table-live-rows-only.sql` (unreleased; the journal and snapshot don't change).
 - Edit `apps/web/src/utils/record-field-serialization.util.ts`, `packages/core/src/content/troubleshooting.util.ts`, `release-notes/unreleased/1470-spatial-join-barrier-index.md`.
 - Tests: the suites in spec TDD → Finite geometries, plus the web and core unit tests.
 
 **Steps**
-1. **Tests (spec Unit ≈ 6; Integration finite geometries ≈ 12).** Run; they fail.
-2. **Implement**: the helper, then the `CHECK` paths and the preflight, then migration step 5, then the copy. Green.
+1. **Tests (spec Unit ≈ 5; Integration finite geometries ≈ 9).** Run; they fail.
+2. **Implement**: the helper, then the `CHECK` paths, then migration step 5, then the copy. Green.
 3. Lint and type-check in `apps/api`, `apps/web` and `packages/core`. Run `npm run lint:migrations` and `npm run lint:unused` from the root.
 
 **Done when:**
 - every geometry column a reconcile or the migration touches carries its `_finite` `CHECK`;
 - inserting infinity or NaN fails `23514`;
-- the sync, manual-write and transform suites show today's refusal for such a shape.
+- a transform writing such a shape writes nothing.
 
 **Risk:**
 - A fixture that stores a non-finite shape now fails. Fix the fixture.
@@ -295,7 +294,7 @@ Each slice runs the same loop:
 | 4 | Migration (number from main) | migration suite, `lint:migrations` |
 | 5 | Guard-free, barrier-free unfiltered and `__src` views | view-session suite |
 | 6 | `rowSafeStatement` join grammar | parse unit suite |
-| 7 | Finite geometries: `_finite` `CHECK`, preflight, copy, migration step 5 | geometry, reconciler, transform, migration, web and core suites, `lint:migrations`, `lint:unused` |
+| 7 | Finite geometries: `_finite` `CHECK`, web check, copy, migration step 5 | geometry, reconciler, transform, migration, web and core suites, `lint:migrations`, `lint:unused` |
 | 8 | Boot check + corpus + `barriersSafeToLift` in four callers | check unit, corpus, view-session, tile, dissolve suites, `lint:unused` |
 | 9 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
 
