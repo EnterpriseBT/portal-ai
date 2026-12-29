@@ -1038,11 +1038,12 @@ export function jobWaitState(job: JobWaitFields): JobWaitState | null {
   return job.startedAt == null ? "capacity" : "retrying";
 }
 
-/** Whether a job is waiting to start: pending, and held back or not yet
- *  picked up, as opposed to running or retrying after an attempt (#1459). */
+/** Whether a job is waiting to start: held back by its organization's
+ *  limit, so it starts by itself when its turn comes (#1459). A job no worker
+ *  has picked up isn't known to be waiting its turn: it may be stranded, so
+ *  it reads as running, and the lock alert's stuck hint applies to it. */
 export function isJobWaitingToStart(job: JobWaitFields): boolean {
-  const state = jobWaitState(job);
-  return state === "org_limit" || state === "capacity";
+  return jobWaitState(job) === "org_limit";
 }
 
 // --- Lock scopes (#769) ---

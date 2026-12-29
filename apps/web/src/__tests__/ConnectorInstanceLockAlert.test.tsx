@@ -215,6 +215,39 @@ describe("ConnectorInstanceLockAlertUI — waiting to start (#1459)", () => {
     expect(screen.queryByText(/may be stuck/i)).not.toBeInTheDocument();
   });
 
+  // #1459 code review: a job no worker has picked up isn't known to start by
+  // itself. Past the hint's age it gets the stuck hint and the way to cancel.
+  it("gives a job no worker has picked up the stuck hint once it's old", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[
+          waiting({ waitingReason: null, created: Date.now() - 60 * 60_000 }),
+        ]}
+      />
+    );
+    expect(screen.getByText(/Bulk transform is running/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bulk transform, not started/)).toHaveTextContent(
+      /queued 1h ago\) — this job may be stuck/
+    );
+    expect(screen.getByText("View job")).toBeInTheDocument();
+  });
+
+  it("gives a recently queued job no worker has picked up no stuck hint", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[
+          waiting({ waitingReason: null, created: Date.now() - 3 * 60_000 }),
+        ]}
+      />
+    );
+    expect(screen.getByText(/Bulk transform, not started/)).toHaveTextContent(
+      "Bulk transform, not started yet (queued 3m ago)"
+    );
+    expect(screen.queryByText(/may be stuck/i)).not.toBeInTheDocument();
+  });
+
   it("titles a running and a waiting job as running", () => {
     render(
       <ConnectorInstanceLockAlertUI

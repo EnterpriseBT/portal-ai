@@ -106,6 +106,15 @@ describe("jobLockReason (#769)", () => {
     ).toBe(
       "Bulk transform is waiting to start on this entity — try again when it finishes."
     );
+    // A job no worker has picked up isn't known to be waiting its turn.
+    expect(
+      jobLockReason([{ ...waiting, waitingReason: null }], {
+        kind: "connectorEntity",
+        id: "e1",
+      })
+    ).toBe(
+      "Bulk transform is running on this entity — try again when it finishes."
+    );
     // One running job among them, and they read as running.
     expect(
       jobLockReason([waiting, job("revalidation", ["entity:e1"])], {
@@ -149,5 +158,28 @@ describe("jobWaitLine (#1459)", () => {
     expect(
       jobWaitLine({ status: "active", startedAt: 1, waitingReason: null })
     ).toBeNull();
+  });
+
+  // #1459 code review: a job no worker has picked up in a long time isn't
+  // waiting its turn; it may be stranded, and the user can cancel it.
+  it("says a job no worker has picked up for a long time may be stuck", () => {
+    const now = Date.now();
+    expect(jobWaitLine({ ...pending, created: now - 20 * 60_000 }, now)).toBe(
+      "Not picked up after 15 minutes, so it may be stuck. Cancel it to release its data."
+    );
+    expect(jobWaitLine({ ...pending, created: now - 60_000 }, now)).toBe(
+      "Waiting for a free worker."
+    );
+    // A job held back by its organization's limit starts by itself.
+    expect(
+      jobWaitLine(
+        {
+          ...pending,
+          waitingReason: "org_limit",
+          created: now - 60 * 60_000,
+        },
+        now
+      )
+    ).toBe("Waiting to start: your organization's other job finishes first.");
   });
 });

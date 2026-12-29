@@ -90,6 +90,7 @@ export const JobCard = ({
     startedAt: job.startedAt,
     waitingReason:
       waitingReason !== undefined ? waitingReason : job.waitingReason,
+    created: job.created,
   });
   const displayProgress = progress ?? job.progress;
   const displayDetail = progressDetail ?? job.progressDetail;

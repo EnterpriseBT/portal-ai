@@ -617,7 +617,18 @@ describe("JobDetailView", () => {
         { waitingReason: "org_limit" as const },
         "Waiting to start: your organization's other job finishes first.",
       ],
-      ["no worker has started", {}, "Waiting for a free worker."],
+      [
+        "no worker has started",
+        { created: Date.now() - 60_000 },
+        "Waiting for a free worker.",
+      ],
+      // #1459 code review: one no worker has taken in 15 minutes may be
+      // stranded, and the page says so beside its Cancel button.
+      [
+        "no worker has taken in over 15 minutes",
+        { created: Date.now() - 60 * 60_000 },
+        "Not picked up after 15 minutes, so it may be stuck. Cancel it to release its data.",
+      ],
       [
         "retrying after a failed attempt",
         { startedAt: 1710000000000 },

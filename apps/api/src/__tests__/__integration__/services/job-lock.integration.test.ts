@@ -469,7 +469,7 @@ describe("JobLockService (#769)", () => {
     // alert's words, not as running.
     it.each([
       ["held back by its organization's limit", "org_limit", null],
-      ["no worker has started", null, null],
+      ["held back after an earlier attempt", "org_limit", 1],
     ])(
       "a job %s reads as waiting to start",
       async (_label, waitingReason, startedAt) => {
@@ -491,6 +491,22 @@ describe("JobLockService (#769)", () => {
         });
       }
     );
+
+    // #1459 code review: a job no worker has picked up isn't known to be
+    // waiting its turn; it may be stranded, so it reads as running.
+    it("a pending job no worker has started reads as running", async () => {
+      await job("bulk_transform", [`entity:${E1}`], "pending");
+      const err = await JobLockService.withUnlocked(
+        { kind: "record", connectorEntityId: E1 },
+        ctx(),
+        async () => "never"
+      ).catch((e) => e);
+      expect(err).toMatchObject({
+        status: 409,
+        message:
+          "Bulk transform is running on this entity. Try again when it finishes.",
+      });
+    });
 
     it("a pending job retrying after a failed attempt still reads as running", async () => {
       const id = await job("bulk_transform", [`entity:${E1}`], "pending");

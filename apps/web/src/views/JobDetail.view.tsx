@@ -116,6 +116,7 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                   waitingReason: hasStreamData
                     ? stream.waitingReason
                     : job.waitingReason,
+                  created: job.created,
                 });
                 // #689: `capabilities.delete` is the cancel rule (the job's
                 // creator, or unconditional job control).

@@ -327,7 +327,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "My job says Pending and hasn't started",
     cause:
       "The job is waiting its turn. Your organization runs a set number of jobs of each kind at a time: bulk jobs (a bulk transform, bulk geocode or bulk action), imports and syncs, and the assistant's long queries each count separately. A job past that number waits, and its page says “Waiting to start: your organization's other job finishes first.” A job can also wait while every worker is busy (“Waiting for a free worker”), or between attempts after one failed (“Retrying after a failed attempt”).",
-    fix: "Nothing to do: it starts by itself when its turn comes. Meanwhile it keeps the data it will work on read-only, so edits to that data wait too. If you no longer need it, open Jobs, select the job and cancel it; that releases its data.",
+    fix: "Usually nothing to do: it starts by itself when its turn comes. Meanwhile it keeps the data it will work on read-only, so edits to that data wait too. If its page says “Not picked up after 15 minutes, so it may be stuck”, no worker has taken it and it may never start: cancel it. To cancel a job you no longer need, open Jobs, select the job and cancel it; that releases its data.",
     related: [
       { surface: "faq", title: "What do job statuses mean?" },
       { surface: "glossary", title: "Job Status" },

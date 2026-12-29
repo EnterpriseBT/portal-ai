@@ -190,11 +190,13 @@ describe("jobWaitState and isJobWaitingToStart (#1459)", () => {
     }
   });
 
-  it("counts a job as waiting to start unless it has run or is past pending", () => {
+  // #1459 code review: only a job held back by its organization's limit is
+  // known to start by itself; one no worker has picked up may be stranded.
+  it("counts only a job held back by its organization's limit as waiting to start", () => {
     expect(
       isJobWaitingToStart({ ...pending, waitingReason: "org_limit" })
     ).toBe(true);
-    expect(isJobWaitingToStart(pending)).toBe(true);
+    expect(isJobWaitingToStart(pending)).toBe(false);
     expect(isJobWaitingToStart({ ...pending, startedAt: 1 })).toBe(false);
     expect(
       isJobWaitingToStart({

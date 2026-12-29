@@ -91,6 +91,16 @@ export function lockVerb(
     : `${verb} running`;
 }
 
+/**
+ * How long a job runs, or waits for a worker, before the UI says it may be
+ * stuck and offers to cancel it. A job held back by its organization's limit
+ * never gets the hint: it starts by itself (#1459).
+ */
+export const STALE_JOB_HINT_MS = 15 * 60 * 1000;
+
+const STUCK_WAIT_LINE =
+  "Not picked up after 15 minutes, so it may be stuck. Cancel it to release its data.";
+
 const JOB_WAIT_LINES: Record<JobWaitState, string> = {
   org_limit: "Waiting to start: your organization's other job finishes first.",
   capacity: "Waiting for a free worker.",
@@ -99,13 +109,25 @@ const JOB_WAIT_LINES: Record<JobWaitState, string> = {
 
 /**
  * #1459: the line under a pending job's status on the Jobs pages, saying why
- * it hasn't started; null for any other status.
+ * it hasn't started; null for any other status. A job no worker has picked
+ * up within `STALE_JOB_HINT_MS` of `created` may be stuck, and says so.
  */
-export function jobWaitLine(job: {
-  status: string;
-  startedAt: number | null;
-  waitingReason: string | null;
-}): string | null {
+export function jobWaitLine(
+  job: {
+    status: string;
+    startedAt: number | null;
+    waitingReason: string | null;
+    created?: number;
+  },
+  now: number = Date.now()
+): string | null {
   const state = jobWaitState(job);
+  if (
+    state === "capacity" &&
+    job.created !== undefined &&
+    now - job.created > STALE_JOB_HINT_MS
+  ) {
+    return STUCK_WAIT_LINE;
+  }
   return state ? JOB_WAIT_LINES[state] : null;
 }
