@@ -1,0 +1,291 @@
+# Spatial joins and indexes under view barriers — Spec
+
+**Issue:** [EnterpriseBT/portal-ai#1470](https://github.com/EnterpriseBT/portal-ai/issues/1470) · Bug · **Discovery:** `docs/SPATIAL_JOIN_BARRIER_INDEX.discovery.md`
+
+This spec pins three changes, all in `apps/api`:
+- wide tables hold live rows only;
+- session views carry a barrier only when a filter hides rows;
+- the row-safe allow-list gains one checked spatial join form, lifted in every session that runs caller SQL.
+
+It adds migration `0174`. #1469 merges first, and both ship in the same prod release.
+
+## Key decisions (flag for review)
+
+1. **Soft delete removes the wide row** (D1, confirmed 2026-12-29). The `entity_records` row keeps the record for retention; resurrection re-inserts the wide row. Nothing reads a deleted record's wide row.
+2. **`deleted` leaves every `er__<entity>` table**, along with every `deleted IS NULL` predicate over a wide table. `__source_id_unique` becomes a full unique index again.
+3. **The org guard is a table `CHECK`.** Each wide table gets `er__<id>__org_check CHECK ("organization_id" = '<org>')`. A session view reads the table with no guard qual.
+4. **A view that hides nothing has no barrier.** Barriers remain on:
+   - a curated view with a FilterGroup or SQL filter;
+   - a composed pin's base view (#1389);
+   - the `_meta_*` views.
+
+   `__src_<n>` has no `WHERE` and no barrier, so `sourceBarrier` and `isRowSafeFilterSql` go.
+5. **One allow-list function, `rowSafeStatement`, decides every lift.** It replaces `rowSafeSelect` and adds one join form (Surface). Its spatial predicates are `ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_DWithin` and `&&`. Each takes 4326-typed geometry columns or one of four SRID-4326 constant forms, and a distance must be a non-negative numeric literal.
+6. **Every session that runs caller SQL lifts the same way:** `runSqlQuery`, `explainSqlQuery`, tiles and dissolve. `barriersSafeToLift` returns every view to lift, and the cost probe lifts exactly what the run lifts.
+7. **The join form is lifted only after a boot check passes.** It fails closed: if the check fails, the join form keeps its barriers and the API still boots. The check reads GEOS (`postgis_geos_version()` ≥ 3.13.0; app-dev and prod run 3.13.0) and runs every predicate over the shape corpus on the live database. The join lift is a speed feature, and a residency install on another PostGIS shouldn't lose its API over it; the barrier is the safe state.
+8. **Public wording stays behaviour-only until #1469 ships.** Docs, comments, test names and commits say what changes, not how the gap worked.
+
+## Scope
+
+### In scope
+
+- Wide-table write paths: delete instead of tombstone. `ensureTable` gets the new shape and heals legacy tables.
+- Migration `0174_wide-table-live-rows-only`.
+- Session view DDL in `portal-sql.service.ts`, and the `deleted` predicates in `wide-table.repository.ts` and `bulk-transform.service.ts`.
+- `rowSafeStatement` (parse util), `barriersSafeToLift` and `liftBarriersOf` (service), and the four session callers.
+- `SpatialPredicateCheckService` plus `SPATIAL_SHAPE_CORPUS`.
+- Tests, the 1M × 1K measurement, `DEPLOYMENT_SECURITY_REVIEW.md`, the agent prompt line, and the release note.
+
+### Out of scope
+
+- **Non-spatial caller conditions on filtered views** (`ILIKE`, casts, functions). They keep #1419's cost.
+- **A handle re-read with a view wrapper** (`runSqlQuery` with `params.view`). Its server filters and sorts can be pushed into the scan, so that session lifts nothing.
+- **`::geography` casts.** They're outside the form; they never used the geometry index anyway.
+- **A composed pin whose base view keeps its barrier.** Its index stays out of reach.
+- **Editing 0173**, which is on main. 0174 supersedes its index.
+
+## Surface
+
+### Wide-table repository — `apps/api/src/db/repositories/wide-table.repository.ts`
+
+Each tombstone method is renamed and becomes a `DELETE` with the same chunking and transaction posture. No compat aliases.
+
+| Today | Becomes | Statement |
+|---|---|---|
+| `markDeletedByEntityRecordIds(ceId, ids, deletedAt, client)` `:933` | `deleteByEntityRecordIds(ceId, ids, client): Promise<void>` | `DELETE … WHERE "entity_record_id" IN (…)` per chunk; no-op without a table (#1232) |
+| `markDeletedByConnectorEntity(ceId, client)` `:974` | `deleteByConnectorEntity(ceId, client): Promise<void>` | `DELETE FROM w USING entity_records er WHERE er.id = w.entity_record_id AND er.connector_entity_id = $ce AND er.deleted IS NOT NULL` |
+| `markDeletedFromRecords(ceId, client): Promise<number>` `:1006` | `deleteFromRecords(ceId, client): Promise<number>` | chunked `DELETE … WHERE entity_record_id IN (SELECT … LIMIT chunk) RETURNING`, looped until 0 |
+| `markDeletedFromRecordsBestEffort` `:1041` → `{ degraded, marked }` | `deleteFromRecordsBestEffort` → `{ degraded, deleted }` | event `wide-table.reap-delete-failed` |
+| `markRowsOfDeletedRecordsForKeys(ceId, keys, client)` `:425` | `deleteRowsOfDeletedRecordsForKeys(ceId, keys, client)` | `DELETE … USING entity_records er WHERE w.source_id IN (…) AND er.deleted IS NOT NULL` |
+
+Also in this file:
+- The upsert drops `, "deleted" = NULL` (`:529-534`).
+- The page read drops `AND w."deleted" IS NULL` (`:378`).
+
+Every caller is renamed in the same commit: the delete tool `:126`, `record-batch-write.service.ts:135`, `entity-record-clear.processor.ts:53`, the three adapters, `layout-plan-draft.service.ts:628` and `layout-plan-commit.service.ts`.
+
+### Reconciler — `apps/api/src/services/wide-table-reconciler.service.ts`
+
+`ensureTable(connectorEntityId, client)` keeps its signature. Under `withEntityLock` it:
+1. creates the table without `deleted`;
+2. reads the entity's `organization_id` from `connector_entities`;
+3. heals a legacy table (below);
+4. ensures `__org_idx`;
+5. ensures the full unique index `CREATE UNIQUE INDEX IF NOT EXISTS er__<id>__source_id_unique ON … ("source_id")`;
+6. ensures `CHECK` `er__<id>__org_check`, added when `pg_constraint` lacks it.
+
+`rebuildFullSourceIdIndex` is replaced by `healLegacyTombstones(quotedTable, quotedIndex, tx)`. When the table still has a `deleted` column (one an older task created mid-rollout), it:
+1. deletes rows with `deleted IS NOT NULL`;
+2. deletes rows whose record is deleted;
+3. runs `ALTER TABLE … DROP COLUMN "deleted"`, which drops the partial index.
+
+The reap query at `:321` becomes the `DELETE` form. Boot's `reconcileAll` heals every table.
+
+### Session views — `apps/api/src/services/portal-sql.service.ts`
+
+| Symbol | Contract |
+|---|---|
+| `orgGuardSql` `:672`, `columnTypesByKey` `:665` | Removed. |
+| `buildTableViewStatements` `:642` | `where` is the rendered filter, `TRUE` or `FALSE`; never a guard. |
+| Unfiltered / FilterGroup branch `:2091-2117` | `FROM er__<id> w` with `WHERE` only when a filter or base renders. `barrier: !!(filterWhere \|\| baseWhere)`. Enters `barrierViewColumns` only then. |
+| `buildGuardedViewStatements` `:685` | `__src_<n>` is `SELECT <cols> FROM er__<id> w [JOIN entity_records r …]`, with no `WHERE` and no barrier. The `sourceBarrier` arg is removed. The curated view and `base` keep `security_invoker, security_barrier`. |
+| `buildGuardedView` `:2538`, `buildComposedGuardedView` `:2600` | Stop computing `sourceBarrier`. The composed base keeps its #1419 rule. |
+| `createdJoinSql` `:628` | Unchanged; the keyset index needs `r.deleted IS NULL`. |
+| `viewSafeWithoutBarrier` `:545` | Replaced by `barriersSafeToLift`. |
+| `OpenSqlSessionOptions.liftBarrierOf?: string \| null` `:816` | Becomes `liftBarriersOf?: ReadonlyArray<string>`. `openSqlSession` runs `ALTER VIEW pg_temp.<v> RESET (security_barrier)` for each, before `beforeRole`. |
+
+```ts
+/** #1470: the views `cleanedSql` lets run without their barrier: every
+ *  barrier'd view it reads, when `rowSafeStatement` accepts it (the join
+ *  form only while `SpatialPredicateCheckService.joinsAllowed()`). With
+ *  `geometryColumn` (tiles), that output column must be `geometry(…)`.
+ *  [] otherwise. Never throws on a statement it can't parse. */
+export function barriersSafeToLift(
+  build: SessionViewBuild,
+  cleanedSql: string,
+  opts?: { geometryColumn?: string }
+): string[];
+```
+
+Callers:
+- **`runSqlQuery` `:2766`** passes `barriersSafeToLift(build, cleaned)` when `params.view` is absent, and `[]` when it's present. Its server wrappers are the implicit `LIMIT`, `ORDER BY` of output columns, `LIMIT 0` describe and `count(*)`. None adds a condition on a row.
+- **`explainSqlQuery` `:2990`** passes the same value for the same SQL.
+- **Tiles `portal-map-tile.service.ts:1281`** pass `{ geometryColumn: "geom" }`.
+- **Dissolve `dissolve-precompute.processor.ts:284`, `:308`** pass it for the pipeline SQL.
+
+`resolveScopeHash` changes with the DDL, so every stored dissolve rebuilds once.
+
+### Allow-list — `apps/api/src/services/portal-sql-parse.util.ts`
+
+`rowSafeSelect` and `RowSafeSelect` (`:382`, `:455`) are renamed to:
+
+```ts
+export interface RowSafeStatement {
+  /** Every session view it reads, each once. */
+  views: ReadonlyArray<string>;
+  /** Output column → type. */
+  columns: ViewColumnTypes;
+  /** True when it uses the join form or a spatial predicate. */
+  spatial: boolean;
+}
+export function rowSafeStatement(
+  statement: Node,
+  views: ReadonlyMap<string, ViewColumnTypes>
+): RowSafeStatement | null;
+```
+
+Today's single-view form is accepted unchanged. Added:
+
+| Part | Accepted |
+|---|---|
+| `fromClause` | One `JoinExpr`, `JOIN_INNER` or `JOIN_LEFT`. `larg` and `rarg` are each a `RangeVar` of a session view, aliased or not; the same view twice needs two aliases. `quals` is one spatial predicate between the two sides. No `USING`, `NATURAL` or nesting. |
+| Column refs | `alias.col`, or bare `col` when only one side has it. A name both sides have must be qualified. |
+| `whereClause` | Today's row-safe conditions, plus spatial predicates, each column resolved to one side. |
+| Spatial predicate | `FuncCall` named `st_intersects` / `st_contains` / `st_within` with two geometry args; `st_dwithin` with two geometry args and a distance; or `A_Expr` `&&` with two geometry args. Unqualified names only. No `agg_*`, `FILTER`, `OVER` or `VARIADIC`. |
+| Geometry arg | A column whose type matches `^geometry\([A-Za-z]+, ?4326\)$`, or a constant: `'SRID=4326;…'::geometry` (`TypeCast` of an `A_Const` string starting `SRID=4326;`, case-insensitive), `ST_GeomFromText('…', 4326)`, `ST_SetSRID(ST_MakePoint(n, n), 4326)` or `ST_MakeEnvelope(n, n, n, n, 4326)`. `n` is an integer or float `A_Const`. |
+| Distance | An integer or float `A_Const` ≥ 0. Not a string, cast or `NaN`. |
+| `targetList` | Bare columns (renamed or not), `*` / `alias.*`, and `count(*)` (`agg_star`, no `DISTINCT`, `FILTER` or `OVER`). |
+| `groupClause` | Bare columns (the join form only). |
+| `sortClause` | Output column names or `count(*)` (both forms). |
+
+Still refused: `LIMIT`/`OFFSET` in the statement, set operations, CTEs, sub-selects other than today's, `LATERAL`, and anything unnamed above.
+
+### Boot check — `apps/api/src/services/spatial-predicate-check.service.ts` (new)
+
+```ts
+export type SpatialPredicateProbe =
+  | { ok: true; geos: string }
+  | { ok: false; geos: string | null; reason: string };
+
+export class SpatialPredicateCheckService {
+  static readonly MIN_GEOS = "3.13.0";
+  /** Logs and never throws. */
+  static async checkAtBoot(): Promise<SpatialPredicateProbe>;
+  /** False until a passing probe. */
+  static joinsAllowed(): boolean;
+  static resetForTests(): void;
+}
+```
+
+The probe:
+1. Reads `postgis_geos_version()` and compares the numeric prefix with `MIN_GEOS`.
+2. For each predicate, runs one statement over every ordered pair of `SPATIAL_SHAPE_CORPUS`. Corpus: valid and invalid polygons, a bowtie, a ring with a spike, `GEOMETRYCOLLECTION`s, empty shapes of each type, `ST_MakeValid` outputs, ±180/±90 extremes. `ST_DWithin` runs at distances `0` and `1e9`.
+
+Any error or a low version sets `ok: false`.
+
+Logging and wiring:
+- Events: `portal-sql.spatial-join-lift-ok` (info, `geos`) and `portal-sql.spatial-join-lift-disabled` (error, `reason`).
+- The corpus lives in `apps/api/src/constants/spatial-shape-corpus.constants.ts`, shared with the integration test.
+- `index.ts` calls `void SpatialPredicateCheckService.checkAtBoot()` beside the reader-role check (`:354`).
+
+**How 3.13.0 is covered:** CI's `postgres-test` image (`imresamu/postgis:17-3.5-alpine`, a floating tag) ships GEOS 3.14.1 today. So the corpus test proves CI's GEOS, and the boot probe proves each environment's own. App-dev's post-deploy log line (`geos: "3.13.0-…"`) is the 3.13.0 evidence, and the smoke doc carries that step. Prod gets the same step after the release.
+
+## Migration
+
+`0174_wide-table-live-rows-only.sql` is a custom migration (`npm run db:generate -- --custom --name wide-table-live-rows-only`). Commit it with `meta/_journal.json` and its snapshot. For every `er\_\_%` table with `deleted`, `entity_record_id` and `source_id` columns (0173's discovery query):
+1. `DELETE` rows whose record is deleted, then rows with `deleted IS NOT NULL`.
+2. `ALTER TABLE … DROP COLUMN "deleted"`, which drops 0173's partial `__source_id_unique`.
+3. `CREATE UNIQUE INDEX "<t>__source_id_unique" ON <t> ("source_id")`. Two live rows under one key fail the migration and roll every table back, as 0173 does.
+4. `ADD CONSTRAINT "<t>__org_check" CHECK ("organization_id" = <org>)`. The org comes from `connector_entities` by the id in the table name, deleted entities included. A table with no entity row gets `RAISE NOTICE` and is skipped.
+
+A second run finds no table with `deleted` and does nothing.
+
+**Locking.** Each table holds `ACCESS EXCLUSIVE` from its first `DELETE` until the migration commits, and 0173 runs in the same deploy just before it. Every wide table therefore refuses reads and writes from 0173's first `DROP INDEX` until 0174 commits. That takes seconds at current sizes; the `DELETE`s and the `CHECK` scan add one pass per table.
+
+**Pre-release check.** Run it read-only on prod, via `portalops db psql --env prod --confirm-prod`. Expect zero rows of a wide table whose `organization_id` differs from its entity's. A non-zero count fails 0174, and with it the deploy.
+
+**Rolling deploy.** Old tasks still read and write `deleted` until they drain. Their session reads and tombstone writes fail during that window. A table an old task creates is healed by the next `ensureTable`: boot reconcile, or that entity's next sync.
+
+No seed change.
+
+## TDD test plan
+
+Run from `apps/api`: `npm run test:unit -- --testPathPattern <file>` and `npm run test:integration -- --testPathPattern <file>`.
+
+### Unit
+- `__tests__/services/portal-sql-parse.util.test.ts`: `rowSafeStatement` accepts every row in the grammar table, one case each, including all four constant forms and distance 0. It refuses:
+  - SRID 0 or an absent SRID;
+  - a negative, string or `NaN` distance;
+  - a `::geography` cast;
+  - a three-way join, `USING`, `NATURAL`, `RIGHT` or `FULL` joins;
+  - an ambiguous bare column;
+  - a non-4326 geometry column, a text column;
+  - `count(DISTINCT …)`, `sum`, `LIMIT`;
+  - a schema-qualified `public.st_intersects`.
+
+  Today's single-view cases still pass. ≈ 40.
+- `__tests__/services/spatial-predicate-check.service.test.ts` (new): version compare (`3.12.2` refused, `3.13.0` and `3.14.1` accepted); a query error gives `ok: false` and doesn't throw; `joinsAllowed` is false before the probe. ≈ 6.
+- `__tests__/services/portal-map-tile.service.test.ts`, `portal-sql-scope-hash.test.ts`: `liftBarriersOf` passthrough; the hash changes with the DDL. ≈ 4.
+- `__tests__/record-delete-wide-row.guard.test.ts`, `db/repositories/wide-table-reap-cascade.test.ts`, `wide-table-id-chunking.test.ts`, `queues/processors/entity-record-clear.processor.test.ts`, the adapter and tool tests: renamed methods; the guard now requires `deleteByEntityRecordIds(`. ≈ 8 edits.
+- Bulk transform's source-scope tests (`assertConjunction` over `bulk-transform.service.ts:69-100`): the `WHERE` is org filter, fragment, cursor. ≈ 3.
+
+### Integration
+- `__integration__/services/portal-sql-view-session.integration.test.ts`:
+  - an unfiltered view's DDL has no `WHERE` and no barrier, and a deleted record is absent from it;
+  - a filtered-view join on `ST_Intersects` returns only rows visible on both sides;
+  - #1419's failing-condition test still holds for a statement outside the form;
+  - with `joinsAllowed()` false, the join form lifts nothing;
+  - `explainSqlQuery` and `runSqlQuery` lift the same views.
+
+  ≈ 8.
+- `__integration__/services/spatial-predicate-corpus.integration.test.ts` (new): each predicate × every corpus pair returns without error on CI's GEOS, and the boot probe passes there. ≈ 6.
+- `__integration__/db/repositories/wide-table.repository.integration.test.ts`:
+  - delete removes the wide row and leaves `entity_records`;
+  - resurrection re-inserts;
+  - a new record under a deleted record's key writes;
+  - the best-effort reap returns `deleted`.
+
+  ≈ 6.
+- `__integration__/services/wide-table-reconciler.service.integration.test.ts`: the new table shape, `CHECK` and full index; a legacy table (with `deleted`, partial index, tombstones) is healed; a row with another org is refused by the `CHECK`. ≈ 5.
+- `__integration__/db/wide-table-live-rows-only.integration.test.ts` (new, replaces `wide-table-source-id-partial.integration.test.ts`): 0174 on legacy fixtures, a second run as a no-op, and a two-live-rows rollback. ≈ 5.
+- `__integration__/queues/dissolve-precompute.processor.integration.test.ts`: a filtered-view dissolve still builds. ≈ 1.
+
+**Totals ≈ 95 cases** (≈ 64 new, the rest edits). Plans and timings are never asserted in suites.
+
+## Acceptance criteria
+
+Measured as in discovery: synthetic data, 1% deleted, filters hiding about half, median of 5, no parallel workers, recorded in the PR.
+- [ ] Unfiltered `ST_Intersects` join at 1M × 1K is within 1.5× the pre-#1469 shape on the same database (discovery: 1,705 vs 1,491 ms).
+- [ ] The same join with both views filtered is ≤ 1.5 s (discovery: 697 ms).
+- [ ] `ILIKE`, `ST_DWithin` around a point, a non-row-safe tile over an unfiltered view, and a tile over a SQL-filtered view with a non-row-safe filter are each within 2× pre-#1469, at 1M.
+- [ ] No session read returns a deleted record, and no wide table has a `deleted` column after deploy.
+- [ ] A caller condition that fails on a filter-hidden row still never fails (#1419), lifted or not.
+- [ ] With the boot probe failing, the join form keeps its barriers and the API serves.
+- [ ] App-dev logs `portal-sql.spatial-join-lift-ok` with GEOS 3.13.0 after deploy; prod likewise after the release.
+- [ ] `lint:release-notes` passes with `release-notes/unreleased/1470-spatial-join-barrier-index.md` (`kind: fix`): "Questions that match places across two views, and searches and maps over large views, are fast again."
+
+## Risks & rollback
+
+- **Allow-list widening.** Fail-closed by construction: any shape not in the table keeps every barrier. Detected by the refusal cases.
+- **GEOS drift**, from an RDS minor upgrade or a residency install. The boot probe re-checks every boot and disables the join form, never the API.
+- **Migration lock window.** Every wide table is locked between 0173 and 0174, as noted in the release journal. Rollback after 0174 means restoring a snapshot: deleted rows are gone from wide tables but kept in `entity_records`, so a rollback build would need a re-projection. No critical prod data (2026-12-21).
+- **Rolling-deploy errors in old tasks.** Bounded by the drain, and healed by `ensureTable`.
+
+## Files touched
+
+- **New:**
+  - `apps/api/drizzle/0174_wide-table-live-rows-only.sql` (+ journal and snapshot)
+  - `apps/api/src/services/spatial-predicate-check.service.ts`
+  - `apps/api/src/constants/spatial-shape-corpus.constants.ts`
+  - three new test files (above)
+  - `release-notes/unreleased/1470-spatial-join-barrier-index.md`
+- **Edit:**
+  - `portal-sql.service.ts`, `portal-sql-parse.util.ts`, `portal-map-tile.service.ts`
+  - `dissolve-precompute.processor.ts`
+  - `wide-table.repository.ts`, `wide-table-reconciler.service.ts`, `bulk-transform.service.ts`
+  - the delete callers listed above
+  - `index.ts`
+  - `prompts/system.prompt.ts` (`:1390`): name the index-served shapes as geometry predicates without casts
+  - `docs/DEPLOYMENT_SECURITY_REVIEW.md` `:97`, `:158`, behaviour-only: views read live rows; a filtered view is a barrier; the join-form exception; confirm `portal-sql.spatial-join-lift-ok`
+  - `apps/api/README.md` `:641` (the delete cascade note)
+- **Delete:** `wide-table-source-id-partial.integration.test.ts`.
+
+## Next step
+
+`docs/SPATIAL_JOIN_BARRIER_INDEX.plan.md` slices this into about six commits on this branch:
+1. the repository delete paths and their callers;
+2. the reconciler shape and the heal;
+3. migration 0174;
+4. barrier-free unfiltered and `__src` views;
+5. `rowSafeStatement` with the boot check and corpus;
+6. `barriersSafeToLift` across the four callers, plus the docs, prompt and release note, with the 1M × 1K measurement recorded in the PR.
