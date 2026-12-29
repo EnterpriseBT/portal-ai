@@ -155,6 +155,7 @@ Each slice runs the same loop:
 **Steps**
 1. **Tests (spec Integration view-session, cases 1 and 3; Unit scope hash).**
    - `portal-sql-view-session.integration.test.ts`: an unfiltered view's DDL has no `WHERE` and no barrier, and a deleted record is absent; #1419's failing-condition test still holds on a filtered view; #1469's tests updated to the new DDL, with names kept behaviour-only.
+   - #1469's block ("a soft-deleted row never affects a caller's query") is repointed at the rows a filtered view hides: its filter's hidden rows carry the text a failing condition matches. Once deleted records have no wide row, those are the rows #1469's protection still covers, so it stays tested. The block also asserts that a deleted record stays indistinguishable from one that never existed: the same rows, counts and outcome of a failing condition with or without it.
    - `portal-sql-scope-hash.test.ts`: the hash follows the new DDL.
    - Remove the `isRowSafeFilterSql` unit cases.
 
