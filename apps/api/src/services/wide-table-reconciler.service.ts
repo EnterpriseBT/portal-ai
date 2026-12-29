@@ -274,8 +274,8 @@ function shapeCheckName(
 }
 
 /** Adds one of a geometry column's shape `CHECK`s. `NOT VALID` skips a
- *  scan: each caller has already made every row's shape pass it, or the
- *  column is new. New writes are checked either way. */
+ *  scan: the column is new, or the caller then blanks every shape in it
+ *  that fails the check. New writes are checked either way. */
 function addShapeCheckSql(
   quotedTable: string,
   connectorEntityId: string,
@@ -289,8 +289,7 @@ function addShapeCheckSql(
   );
 }
 
-/** Every shape `CHECK` of a new geometry column, or one just made from
- *  GeoJSON, which only holds finite shapes of the supported kinds. */
+/** Every shape `CHECK` of a new geometry column, which holds no shape. */
 function addShapeChecksSql(
   quotedTable: string,
   connectorEntityId: string,
@@ -403,7 +402,6 @@ export class WideTableReconcilerService {
       ORDER BY a.attnum
     `)) as unknown as Array<{ name: string }>;
     for (const { name } of columns) {
-      const column = quoteIdent(name);
       for (const check of SHAPE_CHECKS) {
         const existing = await this.shapeChecksOnColumn(
           quotedTable,
@@ -412,17 +410,42 @@ export class WideTableReconcilerService {
           check.suffix
         );
         if (existing.length) continue;
-        await (tx as typeof db).execute(
-          sql.raw(
-            `UPDATE ${quotedTable} SET ${column} = NULL ` +
-              `WHERE NOT (${check.expr(column)})`
-          )
-        );
-        await (tx as typeof db).execute(
-          sql.raw(addShapeCheckSql(quotedTable, connectorEntityId, name, check))
+        await this.addShapeCheckAndBlank(
+          tx,
+          quotedTable,
+          connectorEntityId,
+          name,
+          check
         );
       }
     }
+  }
+
+  /**
+   * #1470: adds one of a geometry column's shape `CHECK`s, then sets any
+   * shape already in the column that fails it to NULL. The `CHECK` comes
+   * first, so a write landing in between is checked too; the UPDATE writes
+   * only NULLs, which pass it.
+   */
+  private async addShapeCheckAndBlank(
+    tx: DbClient,
+    quotedTable: string,
+    connectorEntityId: string,
+    columnName: string,
+    check: (typeof SHAPE_CHECKS)[number]
+  ): Promise<void> {
+    const column = quoteIdent(columnName);
+    await (tx as typeof db).execute(
+      sql.raw(
+        addShapeCheckSql(quotedTable, connectorEntityId, columnName, check)
+      )
+    );
+    await (tx as typeof db).execute(
+      sql.raw(
+        `UPDATE ${quotedTable} SET ${column} = NULL ` +
+          `WHERE NOT (${check.expr(column)})`
+      )
+    );
   }
 
   /**
@@ -687,14 +710,16 @@ export class WideTableReconcilerService {
             `CREATE INDEX IF NOT EXISTS ${gist} ON ${table} USING GIST (${col})`
           )
         );
-        // #1470: a jsonb number is always finite, and GeoJSON has only the
-        // supported kinds, so every shape the rewrite parses passes both.
-        for (const statement of addShapeChecksSql(
-          table,
-          connectorEntityId,
-          wideColumn.columnName
-        )) {
-          await (tx as typeof db).execute(sql.raw(statement));
+        // #1470: a jsonb number can be past the range of a coordinate, so
+        // the rewrite can parse a shape that fails a check: blank it.
+        for (const check of SHAPE_CHECKS) {
+          await this.addShapeCheckAndBlank(
+            tx,
+            table,
+            connectorEntityId,
+            wideColumn.columnName,
+            check
+          );
         }
         newPgType = "geometry(Geometry, 4326)";
       } else {

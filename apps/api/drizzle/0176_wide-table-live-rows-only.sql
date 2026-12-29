@@ -17,20 +17,19 @@
 --      included). A table with no entity row is left without it, with a
 --      notice.
 --   4. Each geometry column without its er__<entity>__<hash>_finite CHECK
---      has any shape with an infinite or NaN coordinate set to NULL, then
---      gets the CHECK, NOT VALID since the column was just made to satisfy
---      it. The expression and the name are the ones
---      WideTableReconcilerService writes (finiteGeometrySql,
---      finiteCheckName). A blanked value stays in its record's data, and the
+--      gets the CHECK, NOT VALID, then has any shape with an infinite or NaN
+--      coordinate set to NULL, so the column satisfies it. The expression
+--      and the name are the ones WideTableReconcilerService writes
+--      (finiteGeometrySql, shapeCheckName). A blanked value stays in its record's data, and the
 --      next revalidation reports it as a geometry that can't be stored.
---   5. Each geometry column without its er__<entity>__<hash>_kind CHECK has
---      any shape of a kind a wide table doesn't hold set to NULL, then gets
+--   5. Each geometry column without its er__<entity>__<hash>_kind CHECK gets
 --      the CHECK, NOT VALID, calling portalai_supported_shape (created
---      first): a point, line or polygon, a multi form of one, or a
---      collection of those. The list is SUPPORTED_SHAPE_KINDS in
+--      first), then has any shape of another kind set to NULL. The kinds it
+--      holds are a point, line or polygon, a multi form of one, or a
+--      collection of those: SUPPORTED_SHAPE_KINDS in
 --      spatial-shape-corpus.constants.ts, the kinds the API's spatial check
---      covers; the expression and the name are WideTableReconcilerService's
---      (supportedShapeSql, kindCheckName).
+--      covers. The expression and the name are WideTableReconcilerService's
+--      (supportedShapeSql, shapeCheckName).
 --
 -- A second run changes nothing, and a table ensureTable already brought to
 -- shape gets only what it lacks. Two live rows for one key, or a row under
@@ -44,10 +43,9 @@
 -- reached until the last table is done; with 0173 in the same deploy, from
 -- 0173's first DROP INDEX. The DELETEs, the index build and the organization
 -- CHECK's scan each read a table once, and the UPDATEs of steps 4 and 5 read
--- it once more each per geometry column (their CHECKs read nothing); the run takes seconds at
--- current sizes. Old API
--- tasks still name `deleted` until they drain, and those reads and writes fail
--- in that window; a table an old task creates is brought to shape by
+-- it once more each per geometry column (their CHECKs read nothing); the run
+-- takes seconds at current sizes. Old API tasks still name `deleted` until
+-- they drain, and those reads and writes fail in that window; a table an old task creates is brought to shape by
 -- ensureTable at the next boot reconcile or that entity's next sync.
 CREATE OR REPLACE FUNCTION portalai_supported_shape(g geometry)
 RETURNS boolean
@@ -166,13 +164,13 @@ BEGIN
             || 'ST_Points(ST_Scale(%1$I, 1e-160, 1e-160))])) < ''Infinity''::float8',
           col
         );
-        EXECUTE format('UPDATE %I SET %I = NULL WHERE NOT (%s)', t, col, finite);
         EXECUTE format(
           'ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID',
           t,
           chk,
           finite
         );
+        EXECUTE format('UPDATE %I SET %I = NULL WHERE NOT (%s)', t, col, finite);
       END IF;
 
       chk := t || '__' || left(md5(col), 14) || '_kind';
@@ -187,13 +185,13 @@ BEGIN
           AND a.attname = col
       ) THEN
         kind := format('portalai_supported_shape(%I)', col);
-        EXECUTE format('UPDATE %I SET %I = NULL WHERE NOT (%s)', t, col, kind);
         EXECUTE format(
           'ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID',
           t,
           chk,
           kind
         );
+        EXECUTE format('UPDATE %I SET %I = NULL WHERE NOT (%s)', t, col, kind);
       END IF;
     END LOOP;
   END LOOP;

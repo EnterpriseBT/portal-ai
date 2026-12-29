@@ -1172,6 +1172,38 @@ describe("Wide-table geometry storage (#316)", () => {
       expect(await kindChecks()).toEqual([kindCheckName(COLUMN)]);
     });
 
+    it("converting back from json blanks a value whose number is past the range of a coordinate, and keeps the others", async () => {
+      const [col] = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(schema.wideTableColumns)
+        .where(eq(schema.wideTableColumns.connectorEntityId, entityId));
+      const convert = (toGeometry: boolean) =>
+        reconciler.convertGeometryColumnType(
+          entityId,
+          { id: col!.id, columnName: col!.columnName },
+          toGeometry,
+          "test-system",
+          db
+        );
+      await insertRow("a-fine", `'SRID=4326;POINT(1 2)'::geometry`);
+      await insertRow("b-big", `'SRID=4326;POINT(3 4)'::geometry`);
+      await convert(false);
+      await db.execute(
+        sql.raw(
+          `UPDATE "${table()}" SET "${COLUMN}" = jsonb_build_object('type', 'LineString', 'coordinates', jsonb_build_array(jsonb_build_array(0, 0), jsonb_build_array(1e400::numeric + 0.5, 0))) WHERE "source_id" = 'b-big'`
+        )
+      );
+
+      await convert(true);
+
+      expect(await shapes()).toEqual([
+        { source_id: "a-fine", shape: "POINT(1 2)" },
+        { source_id: "b-big", shape: null },
+      ]);
+      expect(await kindChecks()).toEqual([kindCheckName(COLUMN)]);
+      expect(await finiteChecks()).toHaveLength(1);
+    });
+
     it("ensureTable blanks a non-finite shape, then holds the column to finite shapes", async () => {
       const [{ def }] = await finiteChecks();
       await db.execute(
