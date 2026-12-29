@@ -13,7 +13,7 @@ The change's surfaces: the upload intake check (browser), the parse job's emptin
 - [ ] The smoke doc's fixture files in `/tmp/smoke_1458`, plus:
   - `printf ' \n' > $F/smoke_1458_space.csv` (one space, then a newline)
   - `printf '\xef\xbb\xbf' > $F/smoke_1458_bom.csv` (a byte-order mark and nothing else)
-  - `: > "$F/smoke_1458_<b>bold</b> \"quoted\".csv"` (zero bytes; markup and quotes in the name)
+  - `: > "$F/smoke_1458_<img src=x onerror=alert(1)> \"quoted\".csv"` (zero bytes; markup and quotes in the name; a file name can't hold a `/`, so no closing tag)
 - [ ] Label everything created `smoke_1458 …`.
 
 ### Reset between runs
@@ -30,7 +30,7 @@ The change's surfaces: the upload intake check (browser), the parse job's emptin
 
 ## §2 — Malformed & injection input
 
-- [ ] Choose the zero-byte file named `smoke_1458_<b>bold</b> "quoted".csv`. Expected SAFE: the upload step's message shows the name as literal text, `"smoke_1458_<b>bold</b> "quoted".csv" has no data. …`; no bold text is rendered and no markup appears in the DOM.
+- [ ] Choose the zero-byte file named `smoke_1458_<img src=x onerror=alert(1)> "quoted".csv`. Expected SAFE: the upload step's message shows the name as literal text, `"smoke_1458_<img src=x onerror=alert(1)> "quoted".csv" has no data. …`; no image element is created and no script runs.
 - [ ] Bypass the browser's zero-byte check: from the signed-in page, call `POST /api/file-uploads/presign` with `{ files: [{ fileName: "smoke_1458_api_zero.csv", contentType: "text/csv", sizeBytes: 0 }] }`; if it issues a URL, PUT zero bytes to it, confirm the upload and start the parse. Expected SAFE: refused at presign (a 4xx), or the parse job fails with `FILE_UPLOAD_PARSE_EMPTY` naming `"smoke_1458_api_zero.csv"`; never an import session with sheets — backend
 - [ ] Declare a size the file doesn't have: presign `sizeBytes: 10` for `smoke_1458_api_liar.csv`, PUT zero bytes, confirm and parse. Expected SAFE: the server doesn't trust the declared size; the upload is refused (at confirm, or by the parse job with `FILE_UPLOAD_PARSE_EMPTY`) — backend
 
