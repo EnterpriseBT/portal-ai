@@ -1,0 +1,94 @@
+-- #1470: a deleted record's er__<entity> wide row is now deleted with it, so
+-- a wide table holds live rows only and needs no `deleted` column; and each
+-- table holds its entity's organization only, as a CHECK, so a read of the
+-- table needs no organization condition. New tables get this shape from
+-- WideTableReconcilerService.ensureTable; this brings every existing table to
+-- it.
+--
+-- Per wide table (an er__ table with entity_record_id and source_id):
+--   1. If it still has `deleted`: the rows of deleted records and the rows
+--      marked deleted are removed, then the column is dropped, which drops
+--      0173's live-rows key index with it.
+--   2. er__<entity>__source_id_unique is built over every row if missing.
+--   3. er__<entity>__org_check is added if missing, holding
+--      "organization_id" to the entity's organization (deleted entities
+--      included). A table with no entity row is left without it, with a
+--      notice.
+--
+-- A second run changes nothing, and a table ensureTable already brought to
+-- shape gets only what it lacks. Two live rows for one key, or a row under
+-- another organization, fail the migration and its transaction rolls every
+-- table back.
+--
+-- Locking: migrations run in one transaction. Each legacy table takes an
+-- ACCESS EXCLUSIVE lock at its first DELETE and holds it until the migration
+-- commits, and adding the CHECK takes the same lock on every other wide table.
+-- Every wide table therefore refuses reads and writes from the moment it is
+-- reached until the last table is done; with 0173 in the same deploy, from
+-- 0173's first DROP INDEX. The DELETEs, the index build and the CHECK's scan
+-- each read a table once; the run takes seconds at current sizes. Old API
+-- tasks still name `deleted` until they drain, and those reads and writes fail
+-- in that window; a table an old task creates is brought to shape by
+-- ensureTable at the next boot reconcile or that entity's next sync.
+DO $$
+DECLARE
+  t text;
+  org text;
+BEGIN
+  FOR t IN
+    SELECT c.table_name
+    FROM information_schema.columns c
+    WHERE c.table_schema = current_schema()
+      AND c.table_name LIKE 'er\_\_%'
+      AND c.column_name = 'entity_record_id'
+      AND EXISTS (
+        SELECT 1 FROM information_schema.columns c2
+        WHERE c2.table_schema = c.table_schema
+          AND c2.table_name = c.table_name
+          AND c2.column_name = 'source_id'
+      )
+    ORDER BY c.table_name
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns c3
+      WHERE c3.table_schema = current_schema()
+        AND c3.table_name = t
+        AND c3.column_name = 'deleted'
+    ) THEN
+      EXECUTE format(
+        'DELETE FROM %I w USING "entity_records" er
+          WHERE er."id" = w."entity_record_id" AND er."deleted" IS NOT NULL',
+        t
+      );
+      EXECUTE format('DELETE FROM %I WHERE "deleted" IS NOT NULL', t);
+      -- destructive-ok: #1470 deleted records' wide rows are deleted with them; the column marked rows that no longer exist
+      EXECUTE format('ALTER TABLE %I DROP COLUMN "deleted"', t);
+    END IF;
+
+    EXECUTE format(
+      'CREATE UNIQUE INDEX IF NOT EXISTS %I ON %I ("source_id")',
+      t || '__source_id_unique',
+      t
+    );
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = format('%I', t)::regclass
+        AND conname = t || '__org_check'
+    ) THEN
+      SELECT ce."organization_id" INTO org
+      FROM "connector_entities" ce
+      WHERE ce."id" = substring(t FROM 5);
+      IF org IS NULL THEN
+        RAISE NOTICE 'wide table % has no connector entity; no organization check added', t;
+      ELSE
+        EXECUTE format(
+          'ALTER TABLE %I ADD CONSTRAINT %I CHECK ("organization_id" = %L)',
+          t,
+          t || '__org_check',
+          org
+        );
+      END IF;
+    END IF;
+  END LOOP;
+END $$;
