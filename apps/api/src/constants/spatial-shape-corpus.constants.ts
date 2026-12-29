@@ -16,6 +16,22 @@ export interface SpatialShape {
   sql: string;
 }
 
+/**
+ * The kinds of shape a wide table holds (`GeometryType`, with a collection's
+ * members held to the same kinds), and so the kinds the corpus covers: a
+ * geometry column's `_kind` CHECK refuses any other (#1470). Migration 0175's
+ * `portalai_supported_shape` holds the same list, pinned by the corpus test.
+ */
+export const SUPPORTED_SHAPE_KINDS = [
+  "POINT",
+  "LINESTRING",
+  "POLYGON",
+  "MULTIPOINT",
+  "MULTILINESTRING",
+  "MULTIPOLYGON",
+  "GEOMETRYCOLLECTION",
+] as const;
+
 const wkt = (text: string) => `ST_GeomFromText('${text}', 4326)`;
 
 const BOWTIE = "POLYGON((0 0, 2 2, 2 0, 0 2, 0 0))";

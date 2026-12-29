@@ -7,7 +7,9 @@
  * error would say something about the hidden row. Two things decide it, both
  * read once at boot: the spatial library's version (older releases raise on
  * some invalid shapes), and a run of every condition the join form allows
- * over every ordered pair of {@link SPATIAL_SHAPE_CORPUS}. Anything short of a
+ * over every ordered pair of {@link SPATIAL_SHAPE_CORPUS}, once the database
+ * shows that the corpus covers exactly the kinds of shape a geometry column
+ * holds ({@link SUPPORTED_SHAPE_KINDS}). Anything short of a
  * clean pass keeps every barrier: joins stay correct, only slower. The check
  * never blocks boot and never throws.
  */
@@ -15,7 +17,10 @@
 import { sql } from "drizzle-orm";
 
 import { db } from "../db/client.js";
-import { SPATIAL_SHAPE_CORPUS } from "../constants/spatial-shape-corpus.constants.js";
+import {
+  SPATIAL_SHAPE_CORPUS,
+  SUPPORTED_SHAPE_KINDS,
+} from "../constants/spatial-shape-corpus.constants.js";
 import { createLogger } from "../utils/logger.util.js";
 
 const logger = createLogger({ module: "spatial-predicate-check" });
@@ -52,6 +57,24 @@ export class SpatialPredicateCheckService {
     probe("ST_DWithin 1e9", "ST_DWithin(a.g, b.g, 1e9)"),
     probe("&&", "a.g && b.g"),
   ];
+
+  /**
+   * The corpus covers exactly the kinds of shape a geometry column holds:
+   * every listed kind has a shape, every shape is of a listed kind, and the
+   * database's column rule (`portalai_supported_shape`) holds every shape.
+   * `n` counts the mismatches; the conditions run only when it's 0.
+   */
+  static readonly COVERAGE = {
+    label: "shape kinds",
+    sql:
+      `${shapesCte}, kinds(k) AS (VALUES ${SUPPORTED_SHAPE_KINDS.map(
+        (k) => `('${k}')`
+      ).join(", ")}) SELECT (` +
+      `(SELECT count(*) FROM shapes WHERE portalai_supported_shape(g) IS NOT TRUE)` +
+      ` + (SELECT count(*) FROM kinds WHERE k NOT IN (SELECT GeometryType(g) FROM shapes))` +
+      ` + (SELECT count(*) FROM shapes WHERE GeometryType(g) NOT IN (SELECT k FROM kinds))` +
+      `)::int AS n`,
+  };
 
   private static allowed = false;
 
@@ -120,6 +143,22 @@ export class SpatialPredicateCheckService {
         ok: false,
         geos,
         reason: `spatial library ${geos || "(unknown)"} is older than ${this.MIN_GEOS}`,
+      };
+    }
+    try {
+      const rows = (await run(this.COVERAGE.sql)) as Array<{ n: number }>;
+      if (Number(rows[0]?.n ?? 1) !== 0) {
+        return {
+          ok: false,
+          geos,
+          reason: `${this.COVERAGE.label}: the shapes checked and the shapes a column holds differ`,
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        geos,
+        reason: `${this.COVERAGE.label}: ${errorText(err)}`,
       };
     }
     for (const { label, sql: statement } of this.PROBES) {

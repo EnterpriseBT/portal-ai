@@ -39,7 +39,8 @@ describe("SpatialPredicateCheckService (#1470)", () => {
       }
     );
     expect(probe).toEqual({ ok: true, geos: "3.14.1-CAPI-1.20.5" });
-    expect(ran).toHaveLength(1 + SpatialPredicateCheckService.PROBES.length);
+    expect(ran).toHaveLength(2 + SpatialPredicateCheckService.PROBES.length);
+    expect(ran).toContain(SpatialPredicateCheckService.COVERAGE.sql);
     expect(SpatialPredicateCheckService.joinsAllowed()).toBe(true);
 
     SpatialPredicateCheckService.resetForTests();
@@ -73,6 +74,25 @@ describe("SpatialPredicateCheckService (#1470)", () => {
     );
     expect(probe).toMatchObject({ ok: false, geos: "3.14.1-CAPI-1.20.5" });
     expect((probe as { reason: string }).reason).toContain("GEOSIntersects");
+    expect(SpatialPredicateCheckService.joinsAllowed()).toBe(false);
+  });
+
+  it("keeps joins barriered when the shapes a column holds and the shapes checked differ", async () => {
+    let conditionsRun = 0;
+    const probe = await SpatialPredicateCheckService.checkAtBoot(
+      async (statement) => {
+        if (statement.includes("postgis_geos_version")) {
+          return [{ v: "3.14.1-CAPI-1.20.5" }];
+        }
+        if (statement === SpatialPredicateCheckService.COVERAGE.sql) {
+          return [{ n: 1 }];
+        }
+        conditionsRun += 1;
+        return [{ n: 0 }];
+      }
+    );
+    expect(probe).toMatchObject({ ok: false, geos: "3.14.1-CAPI-1.20.5" });
+    expect(conditionsRun).toBe(0);
     expect(SpatialPredicateCheckService.joinsAllowed()).toBe(false);
   });
 

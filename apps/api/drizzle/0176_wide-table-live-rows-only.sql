@@ -2,8 +2,8 @@
 -- a wide table holds live rows only and needs no `deleted` column; each
 -- table holds its entity's organization only, as a CHECK, so a read of the
 -- table needs no organization condition; and each geometry column holds
--- shapes whose coordinates are all finite numbers, since a spatial condition
--- can fail on any other. New tables get this shape from
+-- shapes of a supported kind whose coordinates are all finite numbers, since
+-- a spatial condition can fail on any other. New tables get this shape from
 -- WideTableReconcilerService.ensureTable; this brings every existing table to
 -- it.
 --
@@ -23,6 +23,14 @@
 --      WideTableReconcilerService writes (finiteGeometrySql,
 --      finiteCheckName). A blanked value stays in its record's data, and the
 --      next revalidation reports it as a geometry that can't be stored.
+--   5. Each geometry column without its er__<entity>__<hash>_kind CHECK has
+--      any shape of a kind a wide table doesn't hold set to NULL, then gets
+--      the CHECK, NOT VALID, calling portalai_supported_shape (created
+--      first): a point, line or polygon, a multi form of one, or a
+--      collection of those. The list is SUPPORTED_SHAPE_KINDS in
+--      spatial-shape-corpus.constants.ts, the kinds the API's spatial check
+--      covers; the expression and the name are WideTableReconcilerService's
+--      (supportedShapeSql, kindCheckName).
 --
 -- A second run changes nothing, and a table ensureTable already brought to
 -- shape gets only what it lacks. Two live rows for one key, or a row under
@@ -35,12 +43,39 @@
 -- Every wide table therefore refuses reads and writes from the moment it is
 -- reached until the last table is done; with 0173 in the same deploy, from
 -- 0173's first DROP INDEX. The DELETEs, the index build and the organization
--- CHECK's scan each read a table once, and step 4's UPDATE reads it once more
--- per geometry column (its CHECK reads nothing); the run takes seconds at
+-- CHECK's scan each read a table once, and the UPDATEs of steps 4 and 5 read
+-- it once more each per geometry column (their CHECKs read nothing); the run takes seconds at
 -- current sizes. Old API
 -- tasks still name `deleted` until they drain, and those reads and writes fail
 -- in that window; a table an old task creates is brought to shape by
 -- ensureTable at the next boot reconcile or that entity's next sync.
+CREATE OR REPLACE FUNCTION portalai_supported_shape(g geometry)
+RETURNS boolean
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+AS $fn$
+DECLARE
+  i integer;
+BEGIN
+  IF g IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF GeometryType(g) = 'GEOMETRYCOLLECTION' THEN
+    FOR i IN 1 .. ST_NumGeometries(g) LOOP
+      IF NOT portalai_supported_shape(ST_GeometryN(g, i)) THEN
+        RETURN false;
+      END IF;
+    END LOOP;
+    RETURN true;
+  END IF;
+  RETURN GeometryType(g) IN (
+    'POINT', 'LINESTRING', 'POLYGON',
+    'MULTIPOINT', 'MULTILINESTRING', 'MULTIPOLYGON'
+  );
+END
+$fn$;
+--> statement-breakpoint
 DO $$
 DECLARE
   t text;
@@ -48,6 +83,7 @@ DECLARE
   col text;
   chk text;
   finite text;
+  kind text;
 BEGIN
   FOR t IN
     SELECT c.table_name
@@ -136,6 +172,27 @@ BEGIN
           t,
           chk,
           finite
+        );
+      END IF;
+
+      chk := t || '__' || left(md5(col), 14) || '_kind';
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_attribute a
+          ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.conrelid = format('%I', t)::regclass
+          AND c.contype = 'c'
+          AND c.conname LIKE '%\_kind'
+          AND a.attname = col
+      ) THEN
+        kind := format('portalai_supported_shape(%I)', col);
+        EXECUTE format('UPDATE %I SET %I = NULL WHERE NOT (%s)', t, col, kind);
+        EXECUTE format(
+          'ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID',
+          t,
+          chk,
+          kind
         );
       END IF;
     END LOOP;

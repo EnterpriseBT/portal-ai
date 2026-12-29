@@ -1090,10 +1090,86 @@ describe("Wide-table geometry storage (#316)", () => {
       ],
       ["tiny", `'SRID=4326;POINT(1e-300 5)'::geometry`],
       ["empty", `'SRID=4326;GEOMETRYCOLLECTION EMPTY'::geometry`],
-      ["curved", `'SRID=4326;CIRCULARSTRING(0 0, 1 1, 2 0)'::geometry`],
     ])("keeps a finite shape that is %s", async (_label, geomSql) => {
       await insertRow("ok", geomSql);
       expect((await shapes()).map((r) => r.source_id)).toEqual(["ok"]);
+    });
+
+    // #1470: a wide table holds only the kinds of shape the boot check
+    // covers: points, lines, polygons, their multi forms and collections
+    // of them.
+    const kindChecks = async () =>
+      (
+        (await db.execute(sql`
+          SELECT conname FROM pg_constraint
+          WHERE conrelid = to_regclass(${`"${table()}"`})
+            AND conname LIKE ${"%\\_kind"}
+        `)) as unknown as Array<{ conname: string }>
+      ).map((c) => c.conname);
+    const kindCheckName = (column: string) =>
+      `er__${entityId}__${createHash("md5").update(column).digest("hex").slice(0, 14)}_kind`;
+
+    const UNSUPPORTED: Array<[string, string]> = [
+      ["a curve", `'SRID=4326;CIRCULARSTRING(0 0, 1 1, 2 0)'::geometry`],
+      [
+        "a curved polygon",
+        `'SRID=4326;CURVEPOLYGON(CIRCULARSTRING(0 0, 4 0, 4 4, 0 4, 0 0))'::geometry`,
+      ],
+      [
+        "a collection holding a triangle",
+        `'SRID=4326;GEOMETRYCOLLECTION(POINT(1 1), TRIANGLE((0 0, 1 0, 1 1, 0 0)))'::geometry`,
+      ],
+    ];
+
+    it("a geometry column holds only the supported kinds of shape from when it's added", async () => {
+      expect(await kindChecks()).toEqual([kindCheckName(COLUMN)]);
+    });
+
+    it.each(UNSUPPORTED)(
+      "refuses a shape that is %s",
+      async (_label, geomSql) => {
+        await expect(insertRow("bad", geomSql)).rejects.toMatchObject({
+          cause: expect.objectContaining({ code: "23514" }),
+        });
+      }
+    );
+
+    it("ensureTable blanks a shape of a kind it doesn't hold, then holds the column to the supported kinds", async () => {
+      await db.execute(
+        sql.raw(
+          `ALTER TABLE "${table()}" DROP CONSTRAINT "${kindCheckName(COLUMN)}"`
+        )
+      );
+      await insertRow("a-fine", `'SRID=4326;POINT(1 2)'::geometry`);
+      await insertRow("b-bad", UNSUPPORTED[0]![1]);
+
+      await reconciler.ensureTable(entityId, db);
+      await reconciler.ensureTable(entityId, db);
+
+      expect(await shapes()).toEqual([
+        { source_id: "a-fine", shape: "POINT(1 2)" },
+        { source_id: "b-bad", shape: null },
+      ]);
+      expect(await kindChecks()).toEqual([kindCheckName(COLUMN)]);
+    });
+
+    it("converting to json drops the kind check, and converting back restores it", async () => {
+      const [col] = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(schema.wideTableColumns)
+        .where(eq(schema.wideTableColumns.connectorEntityId, entityId));
+      const convert = (toGeometry: boolean) =>
+        reconciler.convertGeometryColumnType(
+          entityId,
+          { id: col!.id, columnName: col!.columnName },
+          toGeometry,
+          "test-system",
+          db
+        );
+      await convert(false);
+      expect(await kindChecks()).toEqual([]);
+      await convert(true);
+      expect(await kindChecks()).toEqual([kindCheckName(COLUMN)]);
     });
 
     it("ensureTable blanks a non-finite shape, then holds the column to finite shapes", async () => {
@@ -1144,27 +1220,33 @@ describe("Wide-table geometry storage (#316)", () => {
       expect(await shapes()).toEqual([{ source_id: "a", shape: "POINT(1 2)" }]);
     });
 
-    it("a transform writing a shape with a NaN coordinate writes nothing for its batch", async () => {
-      await expect(
-        BulkTransformService.upsertSuccesses({
-          targetConnectorEntityId: entityId,
-          organizationId: orgId,
-          jobId: generateId(),
-          successes: [
-            {
-              sourceKey: "a-fine",
-              value: { [COLUMN]: "SRID=4326;POINT(1 2)" },
-            },
-            {
-              sourceKey: "b-bad",
-              value: { [COLUMN]: "SRID=4326;LINESTRING(0 0, NaN 0)" },
-            },
-          ],
-          userId: "test-system",
-          sourcePortalId: null,
-        })
-      ).rejects.toThrow();
-      expect(await shapes()).toEqual([]);
-    });
+    it.each([
+      ["with a NaN coordinate", "SRID=4326;LINESTRING(0 0, NaN 0)"],
+      ["that is a curve", "SRID=4326;CIRCULARSTRING(0 0, 1 1, 2 0)"],
+    ])(
+      "a transform writing a shape %s writes nothing for its batch",
+      async (_label, bad) => {
+        await expect(
+          BulkTransformService.upsertSuccesses({
+            targetConnectorEntityId: entityId,
+            organizationId: orgId,
+            jobId: generateId(),
+            successes: [
+              {
+                sourceKey: "a-fine",
+                value: { [COLUMN]: "SRID=4326;POINT(1 2)" },
+              },
+              {
+                sourceKey: "b-bad",
+                value: { [COLUMN]: bad },
+              },
+            ],
+            userId: "test-system",
+            sourcePortalId: null,
+          })
+        ).rejects.toThrow();
+        expect(await shapes()).toEqual([]);
+      }
+    );
   });
 });

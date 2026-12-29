@@ -238,32 +238,66 @@ function finiteGeometrySql(expr: string): string {
 }
 
 /**
- * The `CHECK` holding a geometry column to finite shapes. Same fixed 63-byte
+ * #1470: true when `expr` is a shape of a kind a wide table holds (NULL for
+ * NULL): a point, line or polygon, a multi form of one, or a collection of
+ * those, nested or not. Those are the kinds the API's spatial check covers
+ * ({@link SUPPORTED_SHAPE_KINDS}); a spatial condition can fail on another.
+ * `portalai_supported_shape` is created by migration 0175.
+ */
+function supportedShapeSql(expr: string): string {
+  return `portalai_supported_shape(${expr})`;
+}
+
+/** The checks every geometry column carries, by name suffix (#1470). */
+const SHAPE_CHECKS: ReadonlyArray<{
+  suffix: "_finite" | "_kind";
+  expr: (column: string) => string;
+}> = [
+  { suffix: "_finite", expr: finiteGeometrySql },
+  { suffix: "_kind", expr: supportedShapeSql },
+];
+
+/**
+ * A `CHECK` holding a geometry column's shapes (#1470). Same fixed 63-byte
  * scheme as {@link gistIndexName}: the first 14 hex characters of the same
  * hash, so a long column name can't be truncated into another's.
  */
-function finiteCheckName(
+function shapeCheckName(
   connectorEntityId: string,
-  columnName: string
+  columnName: string,
+  suffix: string
 ): string {
   const hash = createHash("md5")
     .update(physicalIdentifier(columnName))
     .digest("hex");
-  return `er__${connectorEntityId}__${hash.slice(0, 14)}_finite`;
+  return `er__${connectorEntityId}__${hash.slice(0, 14)}${suffix}`;
 }
 
-/** Adds a geometry column's finite-shape `CHECK`. `NOT VALID` skips a scan:
- *  each caller has already made every row's shape finite, or the column is
- *  new. New writes are checked either way. */
-function addFiniteCheckSql(
+/** Adds one of a geometry column's shape `CHECK`s. `NOT VALID` skips a
+ *  scan: each caller has already made every row's shape pass it, or the
+ *  column is new. New writes are checked either way. */
+function addShapeCheckSql(
   quotedTable: string,
   connectorEntityId: string,
-  columnName: string
+  columnName: string,
+  check: (typeof SHAPE_CHECKS)[number]
 ): string {
   return (
     `ALTER TABLE ${quotedTable} ADD CONSTRAINT ` +
-    `${quoteIdent(finiteCheckName(connectorEntityId, columnName))} ` +
-    `CHECK (${finiteGeometrySql(quoteIdent(columnName))}) NOT VALID`
+    `${quoteIdent(shapeCheckName(connectorEntityId, columnName, check.suffix))} ` +
+    `CHECK (${check.expr(quoteIdent(columnName))}) NOT VALID`
+  );
+}
+
+/** Every shape `CHECK` of a new geometry column, or one just made from
+ *  GeoJSON, which only holds finite shapes of the supported kinds. */
+function addShapeChecksSql(
+  quotedTable: string,
+  connectorEntityId: string,
+  columnName: string
+): string[] {
+  return SHAPE_CHECKS.map((check) =>
+    addShapeCheckSql(quotedTable, connectorEntityId, columnName, check)
   );
 }
 
@@ -322,16 +356,18 @@ export class WideTableReconcilerService {
         )
       );
       await this.ensureOrgCheck(connectorEntityId, tableName, tx);
-      await this.ensureFiniteChecks(connectorEntityId, tableName, tx);
+      await this.ensureShapeChecks(connectorEntityId, tableName, tx);
     });
   }
 
-  /** #1470: the finite-shape checks on a column, found by the column rather
-   *  than by name, so a renamed column's check is still found. */
-  private async finiteChecksOnColumn(
+  /** #1470: the shape checks on a column (both, or those with `suffix`),
+   *  found by the column rather than by name, so a renamed column's checks
+   *  are still found. */
+  private async shapeChecksOnColumn(
     quotedTable: string,
     physicalColumn: string,
-    tx: DbClient
+    tx: DbClient,
+    suffix?: string
   ): Promise<string[]> {
     const rows = (await (tx as typeof db).execute(sql`
       SELECT c.conname AS name
@@ -340,18 +376,20 @@ export class WideTableReconcilerService {
         ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
       WHERE c.conrelid = to_regclass(${quotedTable})
         AND c.contype = 'c'
-        AND c.conname LIKE ${"%\\_finite"}
+        AND (c.conname LIKE ${"%\\_finite"} OR c.conname LIKE ${"%\\_kind"})
         AND a.attname = ${physicalColumn}
     `)) as unknown as Array<{ name: string }>;
-    return rows.map((r) => r.name);
+    return rows
+      .map((r) => r.name)
+      .filter((name) => !suffix || name.endsWith(suffix));
   }
 
   /**
-   * #1470: every geometry column holds finite shapes only. A column without
-   * its `CHECK` (on a table an older task created) first has any shape with
-   * a non-finite coordinate set to NULL.
+   * #1470: every geometry column holds finite shapes of the supported kinds
+   * only. A column missing one of its `CHECK`s (on a table an older task
+   * created) first has any shape that would fail it set to NULL.
    */
-  private async ensureFiniteChecks(
+  private async ensureShapeChecks(
     connectorEntityId: string,
     quotedTable: string,
     tx: DbClient
@@ -365,19 +403,25 @@ export class WideTableReconcilerService {
       ORDER BY a.attnum
     `)) as unknown as Array<{ name: string }>;
     for (const { name } of columns) {
-      if ((await this.finiteChecksOnColumn(quotedTable, name, tx)).length) {
-        continue;
-      }
       const column = quoteIdent(name);
-      await (tx as typeof db).execute(
-        sql.raw(
-          `UPDATE ${quotedTable} SET ${column} = NULL ` +
-            `WHERE NOT (${finiteGeometrySql(column)})`
-        )
-      );
-      await (tx as typeof db).execute(
-        sql.raw(addFiniteCheckSql(quotedTable, connectorEntityId, name))
-      );
+      for (const check of SHAPE_CHECKS) {
+        const existing = await this.shapeChecksOnColumn(
+          quotedTable,
+          name,
+          tx,
+          check.suffix
+        );
+        if (existing.length) continue;
+        await (tx as typeof db).execute(
+          sql.raw(
+            `UPDATE ${quotedTable} SET ${column} = NULL ` +
+              `WHERE NOT (${check.expr(column)})`
+          )
+        );
+        await (tx as typeof db).execute(
+          sql.raw(addShapeCheckSql(quotedTable, connectorEntityId, name, check))
+        );
+      }
     }
   }
 
@@ -643,19 +687,21 @@ export class WideTableReconcilerService {
             `CREATE INDEX IF NOT EXISTS ${gist} ON ${table} USING GIST (${col})`
           )
         );
-        // #1470: a jsonb number is always finite, and so is every shape
-        // the rewrite parses from one.
-        await (tx as typeof db).execute(
-          sql.raw(
-            addFiniteCheckSql(table, connectorEntityId, wideColumn.columnName)
-          )
-        );
+        // #1470: a jsonb number is always finite, and GeoJSON has only the
+        // supported kinds, so every shape the rewrite parses passes both.
+        for (const statement of addShapeChecksSql(
+          table,
+          connectorEntityId,
+          wideColumn.columnName
+        )) {
+          await (tx as typeof db).execute(sql.raw(statement));
+        }
         newPgType = "geometry(Geometry, 4326)";
       } else {
-        // geometry → json: drop the GiST index and the finite-shape check
-        // (its expression takes a shape), then rewrite to GeoJSON.
+        // geometry → json: drop the GiST index and the shape checks (their
+        // expressions take a shape), then rewrite to GeoJSON.
         await this.dropGistIndexesOnColumn(table, wideColumn.columnName, tx);
-        for (const name of await this.finiteChecksOnColumn(
+        for (const name of await this.shapeChecksOnColumn(
           table,
           physicalIdentifier(wideColumn.columnName),
           tx
@@ -817,9 +863,13 @@ export class WideTableReconcilerService {
           )
         );
         // #1470: the new column is all NULL, so nothing needs blanking.
-        await (tx as typeof db).execute(
-          sql.raw(addFiniteCheckSql(tableName, connectorEntityId, columnName))
-        );
+        for (const statement of addShapeChecksSql(
+          tableName,
+          connectorEntityId,
+          columnName
+        )) {
+          await (tx as typeof db).execute(sql.raw(statement));
+        }
       }
       // #649: text columns get a trigram GIN index, so substring search and
       // string filters don't sequentially scan the table. In-transaction for

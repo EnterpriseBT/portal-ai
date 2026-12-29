@@ -490,6 +490,42 @@ describe("wide-table-live-rows-only migration (#1470)", () => {
       expect(await checkDef(t.table, t.check)).toBe(t.def);
     });
 
+    it("blanks a shape of a kind a wide table doesn't hold and holds the column to the supported kinds, as ensureTable does", async () => {
+      const { userId, organizationId } = await seedOrg("j");
+      const e = await seedEntity(organizationId, { shape: true });
+      const kind = `${e.table}__${createHash("md5").update(e.shape!).digest("hex").slice(0, 14)}_kind`;
+      const def = await checkDef(e.table, kind);
+      expect(def).toBeDefined();
+      await db.execute(
+        sql.raw(`ALTER TABLE "${e.table}" DROP CONSTRAINT "${kind}"`)
+      );
+      await BulkTransformService.upsertSuccesses({
+        targetConnectorEntityId: e.entityId,
+        organizationId,
+        jobId: generateId(),
+        successes: [
+          { sourceKey: "k-1", value: { [e.shape!]: "SRID=4326;POINT(1 2)" } },
+          { sourceKey: "k-2", value: { [e.shape!]: "SRID=4326;POINT(3 4)" } },
+        ],
+        userId,
+        sourcePortalId: null,
+      });
+      await db.execute(
+        sql.raw(
+          `UPDATE "${e.table}" SET "${e.shape!}" = 'SRID=4326;CIRCULARSTRING(0 0, 1 1, 2 0)'::geometry WHERE "source_id" = 'k-2'`
+        )
+      );
+
+      await runMigration();
+      await runMigration();
+
+      expect(await shapes(e.table, e.shape!)).toEqual([
+        { source_id: "k-1", shape: "POINT(1 2)" },
+        { source_id: "k-2", shape: null },
+      ]);
+      expect(await checkDef(e.table, kind)).toBe(def);
+    });
+
     it("holds a table that still has its deleted column to finite shapes too", async () => {
       const { userId, organizationId } = await seedOrg("i");
       const t = await seedShapes(organizationId, userId);

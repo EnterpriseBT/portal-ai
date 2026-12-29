@@ -8,7 +8,10 @@ import { describe, it, expect, afterEach, afterAll } from "@jest/globals";
 import { sql } from "drizzle-orm";
 
 import { db } from "../../../db/client.js";
-import { SPATIAL_SHAPE_CORPUS } from "../../../constants/spatial-shape-corpus.constants.js";
+import {
+  SPATIAL_SHAPE_CORPUS,
+  SUPPORTED_SHAPE_KINDS,
+} from "../../../constants/spatial-shape-corpus.constants.js";
 import { SpatialPredicateCheckService } from "../../../services/spatial-predicate-check.service.js";
 
 describe("the spatial shape corpus (#1470)", () => {
@@ -45,6 +48,79 @@ describe("the spatial shape corpus (#1470)", () => {
       expect(Number(row!.srid)).toBe(4326);
     }
   );
+
+  // #1470: a wide table holds only the kinds of shape the set covers, so
+  // every shape it can hold is one the check has run its conditions over.
+  it("covers every kind of shape a wide table holds, and only those", async () => {
+    const rows = (await db.execute(
+      sql.raw(
+        `SELECT DISTINCT GeometryType(g) AS kind FROM (VALUES ${SPATIAL_SHAPE_CORPUS.map(
+          (shape) => `((${shape.sql})::geometry)`
+        ).join(", ")}) s(g) ORDER BY 1`
+      )
+    )) as unknown as Array<{ kind: string }>;
+    expect(rows.map((r) => r.kind)).toEqual([...SUPPORTED_SHAPE_KINDS].sort());
+  });
+
+  it.each(SPATIAL_SHAPE_CORPUS.map((s) => [s.label, s.sql] as const))(
+    "%s is of a kind a wide table holds",
+    async (_label, shapeSql) => {
+      const [row] = (await db.execute(
+        sql.raw(
+          `SELECT portalai_supported_shape((${shapeSql})::geometry) AS ok`
+        )
+      )) as unknown as Array<{ ok: boolean }>;
+      expect(row!.ok).toBe(true);
+    }
+  );
+
+  it.each<[string, boolean]>([
+    ...SUPPORTED_SHAPE_KINDS.map((kind): [string, boolean] => [kind, true]),
+    ["a curve", false],
+    ["a compound curve", false],
+    ["a curved polygon", false],
+    ["a multi-curve", false],
+    ["a multi-surface", false],
+    ["a triangle", false],
+    ["a triangulated surface", false],
+    ["a polyhedral surface", false],
+    ["a point with a measure", false],
+    ["a collection holding a curve", false],
+    ["a collection holding a polyhedral surface", false],
+    ["a nested collection holding a triangle", false],
+  ])("a wide table holds %s: %s", async (kind, expected) => {
+    const SAMPLES: Record<string, string> = {
+      POINT: "POINT(1 1)",
+      LINESTRING: "LINESTRING(0 0, 1 1)",
+      POLYGON: "POLYGON((0 0, 1 0, 1 1, 0 0))",
+      MULTIPOINT: "MULTIPOINT((0 0), (1 1))",
+      MULTILINESTRING: "MULTILINESTRING((0 0, 1 1))",
+      MULTIPOLYGON: "MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)))",
+      GEOMETRYCOLLECTION:
+        "GEOMETRYCOLLECTION(POINT(1 1), GEOMETRYCOLLECTION(LINESTRING(0 0, 1 1)))",
+      "a curve": "CIRCULARSTRING(0 0, 1 1, 2 0)",
+      "a compound curve": "COMPOUNDCURVE((0 0, 1 1))",
+      "a curved polygon":
+        "CURVEPOLYGON(CIRCULARSTRING(0 0, 4 0, 4 4, 0 4, 0 0))",
+      "a multi-curve": "MULTICURVE((0 0, 5 5))",
+      "a multi-surface": "MULTISURFACE(((0 0, 1 0, 1 1, 0 0)))",
+      "a triangle": "TRIANGLE((0 0, 1 0, 1 1, 0 0))",
+      "a triangulated surface": "TIN(((0 0 0, 0 1 0, 1 1 0, 0 0 0)))",
+      "a polyhedral surface":
+        "POLYHEDRALSURFACE(((0 0 0, 0 1 0, 1 1 0, 0 0 0)))",
+      "a point with a measure": "POINT M (1 1 1)",
+      "a collection holding a curve":
+        "GEOMETRYCOLLECTION(POINT(1 1), CIRCULARSTRING(0 0, 1 1, 2 0))",
+      "a collection holding a polyhedral surface":
+        "GEOMETRYCOLLECTION(POLYHEDRALSURFACE(((0 0 0, 0 1 0, 1 1 0, 0 0 0))))",
+      "a nested collection holding a triangle":
+        "GEOMETRYCOLLECTION(GEOMETRYCOLLECTION(TRIANGLE((0 0, 1 0, 1 1, 0 0))))",
+    };
+    const [row] = (await db.execute(
+      sql`SELECT portalai_supported_shape(ST_GeomFromText(${SAMPLES[kind]!}, 4326)) AS ok`
+    )) as unknown as Array<{ ok: boolean }>;
+    expect(row!.ok).toBe(expected);
+  });
 
   it.each(SpatialPredicateCheckService.PROBES.map((p) => [p.label, p.sql]))(
     "%s runs over every pair without an error",
