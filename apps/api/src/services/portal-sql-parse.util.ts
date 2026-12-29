@@ -404,6 +404,27 @@ const ROW_SAFE_OPERATORS: ReadonlySet<string> = new Set([
   ">=",
 ]);
 
+/** LIKE and ILIKE, negated or not, as the grammar names them for both the
+ *  keyword and the operator spelling (`~~`). */
+const ROW_SAFE_LIKE_OPERATORS: ReadonlySet<string> = new Set([
+  "~~",
+  "!~~",
+  "~~*",
+  "!~~*",
+]);
+
+/**
+ * #1469: a LIKE or ILIKE pattern that can't fail on any text. The one way a
+ * pattern fails on a value is ending in LIKE's default escape (`\`) with
+ * nothing to escape, so its trailing run of backslashes must have even
+ * length. An integration test checks this against Postgres over every short
+ * pattern.
+ */
+export function isWellFormedLikePattern(pattern: string): boolean {
+  const trailing = pattern.length - pattern.replace(/\\+$/, "").length;
+  return trailing % 2 === 0;
+}
+
 /** The only parts a row-safe SELECT may have. */
 const ROW_SAFE_SELECT_KEYS: ReadonlySet<string> = new Set([
   "targetList",
@@ -573,6 +594,21 @@ function isRowSafeCondition(node: Node, scope: RowSafeScope): boolean {
     const column = rowSafeColumn(n, scope);
     return column !== null && ROW_SAFE_COMPARED_TYPES.has(column[1]);
   };
+  // #1469: a text column LIKE a string constant that can't fail on a value.
+  // An `ESCAPE` clause parses as a `like_escape` call and is refused here.
+  if (
+    expr.name?.length === 1 &&
+    ROW_SAFE_LIKE_OPERATORS.has(str(expr.name[0]))
+  ) {
+    const pattern = (rexpr.A_Const as { sval?: { sval?: string } } | undefined)
+      ?.sval?.sval;
+    return (
+      ["AEXPR_LIKE", "AEXPR_ILIKE", "AEXPR_OP"].includes(expr.kind ?? "") &&
+      rowSafeColumn(lexpr, scope)?.[1] === "text" &&
+      pattern !== undefined &&
+      isWellFormedLikePattern(pattern)
+    );
+  }
   switch (expr.kind) {
     case "AEXPR_OP":
       return (
