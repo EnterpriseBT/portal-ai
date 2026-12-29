@@ -20,8 +20,9 @@ export interface UseInfiniteOptionsConfig {
  * A search replaces a page load that is still running: every request is
  * numbered, and only the latest one's answer (or failure) is applied (#1464).
  * A failed `fetchPage` leaves the list as it was and clears `loading`; when
- * it was a first page, the next scroll (or, unsearched, the next open)
- * asks for page 0 again.
+ * it was a first page, a visible sentinel is observed again for one retry,
+ * the next scroll asks for page 0, the same search text runs again, and an
+ * unsearched first page loads again on the next open.
  */
 export function useInfiniteOptions({
   fetchPage,
@@ -39,6 +40,8 @@ export function useInfiniteOptions({
   const loadingRef = useRef(false);
   const requestRef = useRef(0);
   const observerRef = useRef<IntersectionObserver | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const searchFailedRef = useRef(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollTopRef = useRef(0);
   const initialFetchDone = useRef(false);
@@ -49,6 +52,7 @@ export function useInfiniteOptions({
       if (!reset && loadingRef.current) return;
       const request = ++requestRef.current;
       const isLatest = () => request === requestRef.current;
+      let reobserve = false;
       loadingRef.current = true;
       setLoading(true);
       try {
@@ -59,18 +63,30 @@ export function useInfiniteOptions({
           reset ? result.options : [...prev, ...result.options]
         );
         pageRef.current = pg;
+        searchFailedRef.current = false;
+        if (pg === 0 && search === "") initialFetchDone.current = true;
       } catch {
         // The list keeps what it had; the next scroll or search tries again.
-        if (isLatest() && reset) {
-          // No page is loaded, so the next scroll asks for page 0, and a
-          // failed first open lets the next open try again.
+        if (isLatest() && pg === 0) {
+          // No page is loaded: the next scroll asks for page 0, the same
+          // search text runs again, and a failed first open lets the next
+          // open try again.
           pageRef.current = -1;
+          searchFailedRef.current = true;
           if (search === "") initialFetchDone.current = false;
+          // An empty list leaves the sentinel visible, so it won't report a
+          // scroll again; observing it anew retries once. The retry is a
+          // next-page load, which never re-observes, so this can't loop.
+          reobserve = reset;
         }
       } finally {
         if (isLatest()) {
           loadingRef.current = false;
           setLoading(false);
+          if (reobserve && observerRef.current && sentinelRef.current) {
+            observerRef.current.disconnect();
+            observerRef.current.observe(sentinelRef.current);
+          }
         }
       }
     },
@@ -88,8 +104,9 @@ export function useInfiniteOptions({
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     debounceRef.current = setTimeout(() => {
-      if (searchRef.current === inputValue) return;
+      if (searchRef.current === inputValue && !searchFailedRef.current) return;
       searchRef.current = inputValue;
+      searchFailedRef.current = false;
       setOptions([]);
       pageRef.current = 0;
       hasMoreRef.current = true;
@@ -109,6 +126,7 @@ export function useInfiniteOptions({
         observerRef.current.disconnect();
         observerRef.current = null;
       }
+      sentinelRef.current = el;
       if (!el) return;
 
       observerRef.current = new IntersectionObserver(
