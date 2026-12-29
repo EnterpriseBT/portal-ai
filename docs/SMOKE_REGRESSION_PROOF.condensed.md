@@ -2,7 +2,7 @@
 
 **Issue:** [EnterpriseBT/portal-ai#1478](https://github.com/EnterpriseBT/portal-ai/issues/1478) · Feature · **small / condensed** (discovery + spec + plan + smoke in one doc).
 
-**Why.** `/plan` says "Run; fail." but nothing keeps the failing run, so a bug fix's test that passes with or without the fix looks like a real regression test. On a bug-fix branch, `/smoke` will run the branch's new and changed tests against the merge-base source and paste the real failure into the smoke doc, for the human confirming smoke. Touches `.claude/skills/{smoke,plan,discovery}`, `scripts/`, the root `CLAUDE.md`, `docs/ISSUE_PR_WORKFLOW.md`, and one Static Checks step. No shipped source, so no release note (`release-notes.lib.mjs:33` `SHIPPED_ROOTS`).
+**Why.** `/plan` says "Run; fail." but nothing keeps the failing run, so a bug fix's test that passes with or without the fix looks like a real regression test. On a bug-fix branch, `/smoke` will run the branch's new and changed tests against the merge-base source and paste the real failure into the smoke doc, for the human confirming smoke. Touches `.claude/skills/{smoke,plan,discovery}`, `scripts/`, the root `CLAUDE.md`, `docs/ISSUE_PR_WORKFLOW.md`, and one step in the Unit Tests `checks` job. No shipped source, so no release note (`release-notes.lib.mjs:33` `SHIPPED_ROOTS`).
 
 ## Current shape
 
@@ -16,14 +16,14 @@
 | Gate drift guard | `scripts/check-review-chain.mjs:48,135,206` | rule 1 (four phases in "The merge gate"), 2 (five-row checklist), 4 (matrix rows) |
 | Merge-base precedent | `scripts/release-notes.mjs:67` | `git merge-base HEAD origin/main`, fails closed |
 | Test-path precedent | `scripts/release-notes.lib.mjs:41` | `NOT_SHIPPED`: `/__tests__/`, `.test.tsx?` |
-| Script + self-test precedent | `scripts/worktree-stack.{mjs,lib.mjs,self-test.mjs}`, `.github/workflows/unit-test.yml:104` | `lint:worktree-stack` in Static Checks; turbo build at `worktree-stack.mjs:354` |
+| Script + self-test precedent | `scripts/worktree-stack.{mjs,lib.mjs,self-test.mjs}`, `.github/workflows/unit-test.yml:104` | `lint:worktree-stack` in the Unit Tests `checks` job; turbo build at `worktree-stack.mjs:354` |
 | Test globs | `apps/api/jest.config.js:35`, `jest.integration.config.js:31`, `apps/web/jest.config.js:68`, `packages/*/jest.config.js` | api unit `__tests__/**/*.test.ts` minus `__integration__`; api integration `*.integration.test.ts`; web also `*.spec|test.ts(x)` anywhere. Jest 29.7, so `--testPathPattern` |
 | Dist vs src resolution | `apps/api/jest.config.js:30`, `apps/web/jest.config.js:56`, `packages/core/jest.config.js:33` | api/web map `@portalai/core` to src; api reads `@portalai/spreadsheet-parsing` from dist; the CLIs read `cli-env`/`core` from dist |
 | Integration DB | `apps/api/src/__tests__/__integration__/setup.ts` | migrates `INTEGRATION_TEST_DATABASE_URL`; `.env.test` in a worktree |
 
 ## Decisions
 
-**1. A script, not skill prose.** Prose would have the agent hand-run revert, build, two jest runs and restore across separate Bash calls, where a timeout or a failed call leaves the tree half-reverted and nothing parses jest output consistently. Chosen: `scripts/regression-proof.mjs` (CLI), `regression-proof.lib.mjs` (pure logic), `regression-proof.self-test.mjs`, run as `npm run regression-proof [-- --base <ref>]`, self-tested by `npm run lint:regression-proof` in Static Checks (the `worktree-stack` pattern). The self-test checks the script itself; nothing in CI checks a branch's proof, as the issue requires. `scripts/*.mjs` is already a Knip entry (`knip.jsonc`), so `lint:unused` covers the new files and their exports.
+**1. A script, not skill prose.** Prose would have the agent hand-run revert, build, two jest runs and restore across separate Bash calls, where a timeout or a failed call leaves the tree half-reverted and nothing parses jest output consistently. Chosen: `scripts/regression-proof.mjs` (CLI), `regression-proof.lib.mjs` (pure logic), `regression-proof.self-test.mjs`, run as `npm run regression-proof [-- --base <ref>]`, self-tested by `npm run lint:regression-proof` in the Unit Tests `checks` job, where every root self-test runs (the `worktree-stack` pattern; `docs/CI.md` says `checks` holds every lint step). The self-test checks the script itself; nothing in CI checks a branch's proof, as the issue requires. `scripts/*.mjs` is already a Knip entry (`knip.jsonc`), so `lint:unused` covers the new files and their exports.
 
 **2. Base branch and merge base, before any PR exists.** `--base <ref>` wins: the skill passes `origin/<baseRefName>` from `gh pr view --json baseRefName` when a PR exists. Otherwise the script fetches `origin main` and `origin 'epic/*'`. For each candidate it takes `git merge-base HEAD <ref>` and picks the one with the fewest commits from merge base to HEAD, preferring `main` on a tie. An epic child's merge base with its epic sits past main's, and a main branch never comes out closer to an epic than to main. It prints the ref, the merge-base sha and the reason. No merge base: fail closed (exit 3).
 
@@ -108,7 +108,7 @@ Replay merged fixes on scratch branches, e.g. `git switch -c smoke/1478-a 4b2df6
 
 ## Answers (confirmed by the user)
 
-1. Static Checks gets one `lint:regression-proof` step. It tests the script and doesn't check any branch's proof. The PR isn't docs-only, so code review is required.
+1. CI gets one `lint:regression-proof` step, in the Unit Tests `checks` job beside `lint:worktree-stack`. It tests the script and doesn't check any branch's proof. The PR isn't docs-only, so code review is required.
 2. The test database is not reset on a branch that adds a migration. The schema caveat is recorded, and integration results on that branch count as evidence only, never as proof (see decision 5).
 3. Pasted failure messages are capped at 20 lines with ANSI codes stripped.
 4. When the issue type and the branch prefix disagree, the issue type wins. `--force` runs the step on request.

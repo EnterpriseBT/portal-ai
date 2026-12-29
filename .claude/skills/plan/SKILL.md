@@ -75,7 +75,7 @@ Sequencing rationale — <one line per slice on why it sits where it does; call 
 
 **Steps**
 
-1. **Tests (spec cases <refs>).** <the failing tests to write first, referencing the spec's test-plan case numbers/names>. Run; fail.
+1. **Tests (spec cases <refs>).** <the failing tests to write first, referencing the spec's test-plan case numbers/names>. Run; fail. (On a bug fix, `/smoke` reruns these tests against the pre-fix source, so write them to fail there on an assertion: through an interface that exists before the fix, not one the fix adds.)
 2. **Implement** <the smallest change to green them>. Green.
 3. Lint + type-check.
 

@@ -211,7 +211,7 @@ Steps 1–4a (fetch issue, PRD completeness gate, derive slug, create branch, sw
 
 ## Plan — <n> slice(s)
 
-<Per slice: **Files** (new/edit list) and **Tests** (real test file paths; npm scripts, never raw jest). One slice is the norm.>
+<Per slice: **Files** (new/edit list) and **Tests** (real test file paths; npm scripts, never raw jest). One slice is the norm. On a bug fix, `/smoke` reruns the tests against the pre-fix source, so plan them to fail there on an assertion, through an interface that exists before the fix.>
 
 ## Smoke (manual, against your dev stack)
 
