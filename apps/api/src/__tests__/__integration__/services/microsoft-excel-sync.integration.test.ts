@@ -521,6 +521,10 @@ describe("microsoftExcelAdapter.syncInstance", () => {
     expect(result.recordCounts.created).toBe(1); // dan
     expect(result.recordCounts.deleted).toBe(1); // bob
     expect(result.recordCounts.updated + result.recordCounts.unchanged).toBe(1); // alice
+    // #1458: the region lost a record but read two, so it isn't emptied.
+    expect(result.replayWarnings ?? []).not.toContainEqual(
+      expect.objectContaining({ kind: "records-emptied" })
+    );
 
     expect(headWorkbookMock).toHaveBeenCalled();
     expect(downloadWorkbookMock).toHaveBeenCalled();
@@ -552,6 +556,13 @@ describe("microsoftExcelAdapter.syncInstance", () => {
     const result = await microsoftExcelAdapter.syncInstance!(instance, userId);
 
     expect(result.recordCounts.deleted).toBe(2);
+    expect(result.replayWarnings).toEqual([
+      expect.objectContaining({
+        kind: "records-emptied",
+        regionId: "r1",
+        recordsRemoved: 2,
+      }),
+    ]);
     const live = (
       await db
         .select()

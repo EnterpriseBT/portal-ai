@@ -170,3 +170,77 @@ describe("summarizeReplayWarnings (#1009)", () => {
     expect(warnings.map((w) => w.recordsAxis)).toEqual(["column", null]);
   });
 });
+
+// #1458: a region whose entity had records and that read none this run.
+describe("summarizeReplayWarnings — emptied regions (#1458)", () => {
+  const noDrift: DriftReport = {
+    regionDrifts: [],
+    severity: "none",
+    identityChanging: false,
+  };
+
+  it("names an emptied region with the records it lost", () => {
+    const p = plan([region("a", "Data", 3), region("b", "Data", 3)]);
+    const { warnings } = summarizeReplayWarnings(
+      p,
+      noDrift,
+      new Map([["entity-b", 4]])
+    );
+    expect(warnings).toEqual([
+      {
+        kind: "records-emptied",
+        regionId: "b",
+        sheet: "Data",
+        targetEntityDefinitionId: "entity-b",
+        bounds: { startRow: 1, startCol: 1, endRow: 3, endCol: 2 },
+        recordsAxis: "row",
+        recordsRemoved: 4,
+      },
+    ]);
+    for (const w of warnings) expect(ReplayWarningSchema.parse(w)).toEqual(w);
+  });
+
+  it("says so in place of the region's past-the-sheet warning", () => {
+    const p = plan([region("a", "Data", 10)]);
+    const drift: DriftReport = {
+      regionDrifts: [
+        {
+          regionId: "a",
+          kinds: ["bounds-overflow"],
+          details: { boundsOverflow: { sheetLastRow: 0, sheetLastCol: 0 } },
+          withinTolerance: true,
+        },
+      ],
+      severity: "info",
+      identityChanging: false,
+    };
+    const { warnings } = summarizeReplayWarnings(
+      p,
+      drift,
+      new Map([["entity-a", 2]])
+    );
+    expect(warnings.map((w) => w.kind)).toEqual(["records-emptied"]);
+  });
+
+  it("leaves a missing sheet's warning alone", () => {
+    const p = plan([region("a", "Gone", 3)]);
+    const drift: DriftReport = {
+      regionDrifts: [
+        {
+          regionId: "a",
+          kinds: ["sheet-missing"],
+          details: {},
+          withinTolerance: true,
+        },
+      ],
+      severity: "info",
+      identityChanging: false,
+    };
+    const { warnings } = summarizeReplayWarnings(
+      p,
+      drift,
+      new Map([["entity-a", 2]])
+    );
+    expect(warnings.map((w) => w.kind)).toEqual(["sheet-missing"]);
+  });
+});

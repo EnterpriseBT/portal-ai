@@ -7,7 +7,7 @@ import {
 
 /**
  * #1009: one line for a region a sync read past its sheet, or skipped because
- * its sheet is gone. Warning bounds are 1-based (as stored on the plan); the
+ * its sheet is gone; #1458: or that found no records and lost the ones it had. Warning bounds are 1-based (as stored on the plan); the
  * editor's A1 helpers are 0-based.
  *
  * What a lost line meant depends on the axis that holds the records: lines
@@ -24,6 +24,15 @@ export function formatReplayWarning(warning: ReplayWarning): string {
   });
   const entity = warning.targetEntityLabel ?? warning.targetEntityDefinitionId;
 
+  // #1458: the region's entity had records, and this sync found none.
+  if (warning.kind === "records-emptied") {
+    const n = warning.recordsRemoved;
+    return (
+      `${range} on "${warning.sheet}" (${entity}) found no records this ` +
+      `sync, so its ${n} ${n === 1 ? "record was" : "records were"} removed.`
+    );
+  }
+
   if (warning.kind === "sheet-missing") {
     return (
       `${range} (${entity}) was on sheet "${warning.sheet}", which is no ` +
@@ -37,15 +46,15 @@ export function formatReplayWarning(warning: ReplayWarning): string {
   const lastCol = `last column (${letter(warning.sheetLastCol)})`;
   const where = `${range} on "${warning.sheet}" (${entity})`;
 
-  // Wholly past the sheet: nothing was read, so nothing was reconciled or
-  // removed; the region's records simply weren't refreshed.
+  // Wholly past the sheet: nothing was read. A region that had records is
+  // reported as "records-emptied" instead (#1458), so this one had none.
   const pastRows = bounds.startRow > warning.sheetLastRow;
   const pastCols = bounds.startCol > warning.sheetLastCol;
   if (pastRows || pastCols) {
     const edge = pastRows ? lastRow : lastCol;
     return (
       `${where} is entirely past the sheet's ${edge}, so it replayed ` +
-      `nothing. Its records weren't refreshed.`
+      `nothing.`
     );
   }
 

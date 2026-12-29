@@ -292,6 +292,15 @@ export class LayoutPlanCommitService {
       stagedNormalizedKeysByEntityKey.set(targetKey, keys);
     }
 
+    // #1458: a target that read no records loses every record it had (sync
+    // reaps them; a re-commit reconciles them away). Counted before any write
+    // so the result can name the region and what it lost.
+    const emptied = await LayoutPlanCommitService.countEmptiedTargets(
+      connectorInstanceId,
+      targets,
+      recordsByTarget
+    );
+
     // ── 6. Per-target: upsert entity, reconcile mappings, write records ─
     const connectorEntityIds: string[] = [];
     const totals: LayoutPlanCommitResult["recordCounts"] = {
@@ -412,7 +421,7 @@ export class LayoutPlanCommitService {
     // longer fits its workbook. Advisory (info drift): it never halts the
     // commit; sync carries it to the job result.
     const { warnings: summarized, omitted: replayWarningsOmitted } =
-      summarizeReplayWarnings(plan, drift);
+      summarizeReplayWarnings(plan, drift, emptied);
     // Name each region's entity as the user did; replay only knows the key.
     let replayWarnings = summarized;
     if (summarized.length > 0) {
@@ -437,6 +446,36 @@ export class LayoutPlanCommitService {
   }
 
   // ── Helpers ────────────────────────────────────────────────────────
+
+  /**
+   * #1458: for each read target whose region produced no records, the live
+   * records its existing entity holds, keyed by target; targets with no
+   * entity yet, or none to lose, are left out.
+   */
+  private static async countEmptiedTargets(
+    connectorInstanceId: string,
+    targets: Set<string>,
+    recordsByTarget: Map<string, ExtractedRecord[]>
+  ): Promise<Map<string, number>> {
+    const emptied = new Map<string, number>();
+    const emptyTargets = [...targets].filter(
+      (t) => (recordsByTarget.get(t)?.length ?? 0) === 0
+    );
+    if (emptyTargets.length === 0) return emptied;
+    const entities =
+      await DbService.repository.connectorEntities.findByConnectorInstanceId(
+        connectorInstanceId
+      );
+    for (const entity of entities) {
+      if (!emptyTargets.includes(entity.key)) continue;
+      const live =
+        await DbService.repository.entityRecords.countByConnectorEntityId(
+          entity.id
+        );
+      if (live > 0) emptied.set(entity.key, live);
+    }
+    return emptied;
+  }
 
   /**
    * #1458: the targets this commit reads: every plan region whose sheet

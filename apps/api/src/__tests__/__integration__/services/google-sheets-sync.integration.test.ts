@@ -502,7 +502,8 @@ describe("googleSheetsAdapter.syncInstance", () => {
 
   // #1009: the sheet shrank under the stored region (it ends at row 3; the
   // sheet now has 2 rows). The overhang replays as blank: the sync completes,
-  // isn't halted by the overhang's blank identity cells, and says so.
+  // isn't halted by the overhang's blank identity cells, and says so. The
+  // region still read a record, so it isn't reported emptied (#1458).
   it("syncs a sheet that shrank under its region, and reports the overhang", async () => {
     const { instance, entityId } = await seedCommittedInstance({
       rows: [
@@ -560,6 +561,15 @@ describe("googleSheetsAdapter.syncInstance", () => {
     const result = await googleSheetsAdapter.syncInstance!(instance, userId);
 
     expect(result.recordCounts.deleted).toBe(2);
+    // The result names the region and what it lost, for the sync's toast.
+    expect(result.replayWarnings).toEqual([
+      expect.objectContaining({
+        kind: "records-emptied",
+        regionId: "r1",
+        targetEntityLabel: "people",
+        recordsRemoved: 2,
+      }),
+    ]);
     const live = (
       await db
         .select()
@@ -653,6 +663,13 @@ describe("googleSheetsAdapter.syncInstance", () => {
     const result = await googleSheetsAdapter.syncInstance!(instance, userId);
 
     expect(result.recordCounts.deleted).toBe(2);
+    expect(result.replayWarnings).toEqual([
+      expect.objectContaining({
+        kind: "records-emptied",
+        regionId: "r1",
+        recordsRemoved: 2,
+      }),
+    ]);
     const live = (
       await db
         .select()

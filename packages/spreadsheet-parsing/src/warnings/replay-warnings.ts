@@ -38,6 +38,13 @@ export const ReplayWarningSchema = z.discriminatedUnion("kind", [
     kind: z.literal("sheet-missing"),
     ...replayWarningBase,
   }),
+  // #1458: the region's entity had records, and this run read none, so all
+  // of them were removed.
+  z.object({
+    kind: z.literal("records-emptied"),
+    ...replayWarningBase,
+    recordsRemoved: z.number().int().positive(),
+  }),
 ]);
 export type ReplayWarning = z.infer<typeof ReplayWarningSchema>;
 
@@ -49,16 +56,22 @@ interface WarningDetails {
  * The plan's overflowing and orphaned regions, in plan order: the first
  * `REPLAY_WARNINGS_MAX`, with `omitted` counting the rest so the job result
  * can't scale with the plan.
+ *
+ * `emptied` (#1458) maps a target to the records its region lost because it
+ * read none this run; that region's warning says so instead of naming the
+ * overflow. A missing sheet's region is never emptied: its records are kept.
  */
 export function summarizeReplayWarnings(
   plan: LayoutPlan,
-  drift: DriftReport
+  drift: DriftReport,
+  emptied: ReadonlyMap<string, number> = new Map()
 ): { warnings: ReplayWarning[]; omitted: number } {
   const driftByRegion = new Map(drift.regionDrifts.map((d) => [d.regionId, d]));
   const all: ReplayWarning[] = [];
   for (const region of plan.regions) {
     const regionDrift = driftByRegion.get(region.id);
-    if (!regionDrift) continue;
+    const recordsRemoved = emptied.get(region.targetEntityDefinitionId) ?? 0;
+    if (!regionDrift && recordsRemoved === 0) continue;
     const base = {
       regionId: region.id,
       sheet: region.sheet,
@@ -66,10 +79,15 @@ export function summarizeReplayWarnings(
       bounds: { ...region.bounds },
       recordsAxis: recordsAxisOf(region) ?? null,
     };
-    if (regionDrift.kinds.includes("sheet-missing")) {
+    if (regionDrift?.kinds.includes("sheet-missing")) {
       all.push({ kind: "sheet-missing", ...base });
       continue;
     }
+    if (recordsRemoved > 0) {
+      all.push({ kind: "records-emptied", ...base, recordsRemoved });
+      continue;
+    }
+    if (!regionDrift) continue;
     const overflow = (regionDrift.details as WarningDetails | undefined)
       ?.boundsOverflow;
     if (regionDrift.kinds.includes("bounds-overflow") && overflow) {
