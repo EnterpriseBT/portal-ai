@@ -187,3 +187,48 @@ describe("RestApiConnectorWorkflowUI — Enter and commit", () => {
     expect(onStepChange).not.toHaveBeenCalled();
   });
 });
+
+// #1462: Review names the auth mode chosen on the first step, by the
+// dropdown's own label, and never shows a credential.
+describe("RestApiConnectorWorkflowUI — review step auth mode", () => {
+  const SECRET_CREDENTIALS = {
+    keyName: "X-Api-Key",
+    placement: "header" as const,
+    apiKeyValue: "sk-apikey-secret-1462",
+    bearerToken: "bearer-secret-1462",
+    basicUsername: "basic-user-secret-1462",
+    basicPassword: "basic-password-secret-1462",
+  };
+  const SECRETS = [
+    SECRET_CREDENTIALS.apiKeyValue,
+    SECRET_CREDENTIALS.bearerToken,
+    SECRET_CREDENTIALS.basicUsername,
+    SECRET_CREDENTIALS.basicPassword,
+  ];
+
+  it.each([
+    ["none", "None"],
+    ["apiKey", "API key"],
+    ["bearer", "Bearer token"],
+    ["basic", "Basic (username + password)"],
+  ] as const)(
+    'shows %s as "Auth: %s" with no credential',
+    (authMode, label) => {
+      render(
+        <RestApiConnectorWorkflowUI
+          {...makeProps({
+            step: 3,
+            authMode,
+            credentials: SECRET_CREDENTIALS,
+          })}
+        />
+      );
+      expect(screen.getByText(`Auth: ${label}`)).toBeInTheDocument();
+      const text = document.body.textContent ?? "";
+      expect(text).not.toMatch(/phase 1/i);
+      for (const secret of SECRETS) {
+        expect(text).not.toContain(secret);
+      }
+    }
+  );
+});

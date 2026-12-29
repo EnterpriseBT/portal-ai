@@ -276,6 +276,7 @@ export const RestApiConnectorWorkflowUI: React.FC<
             <ReviewStep
               name={name}
               baseUrl={baseUrl}
+              authMode={authMode}
               endpoints={endpoints}
               serverError={serverError}
             />

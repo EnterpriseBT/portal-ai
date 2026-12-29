@@ -39,6 +39,17 @@ import type { ApiKeyPlacement } from "../ApiKeyCredentialsForm.component";
 export type AuthMode = "none" | "apiKey" | "bearer" | "basic";
 
 /**
+ * What each auth mode is called wherever the user sees it: the Basics
+ * step's dropdown and the Review step. Key order is the dropdown order.
+ */
+export const AUTH_MODE_LABELS: Record<AuthMode, string> = {
+  none: "None",
+  apiKey: "API key",
+  bearer: "Bearer token",
+  basic: "Basic (username + password)",
+};
+
+/**
  * Flat pagination draft held by the endpoint form. Mirrors the
  * `PaginationConfig` arms with every field always present (defaults
  * applied) so the user can flip between strategies without losing
