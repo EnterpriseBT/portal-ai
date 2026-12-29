@@ -23,6 +23,11 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { eq, sql } from "drizzle-orm";
 
+import {
+  OPERATORS_BY_COLUMN_TYPE,
+  type FilterGroup,
+} from "@portalai/core/contracts";
+
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { WideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import {
@@ -37,6 +42,7 @@ import {
   userPrincipal,
   stationScope,
 } from "../../../services/portal-sql.service.js";
+import { PortalMapTileService } from "../../../services/portal-map-tile.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
@@ -45,6 +51,7 @@ import {
   teardownOrg,
   createUser,
   createOrganization,
+  createOrganizationUser,
   attachCuratedView,
 } from "../utils/application.util.js";
 
@@ -172,6 +179,10 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       [parcelsEntityId, "cost", "number"],
       [parcelsEntityId, "payload", "json"],
       [parcelsEntityId, "location", "geometry"],
+      [parcelsEntityId, "sold", "date"],
+      [parcelsEntityId, "seen", "datetime"],
+      [parcelsEntityId, "active", "boolean"],
+      [parcelsEntityId, "links", "reference-array"],
       [secretsEntityId, "secret", "string"],
     ];
     mappingIdByKey.clear();
@@ -411,7 +422,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       userPrincipal(userId),
       db
     );
-    const source = build.guardedViews?.[0]?.sourceGrant.relation;
+    const source = build.guardedViews?.[0]?.sourceGrants[0]?.relation;
     expect(source).toMatch(/^__src_/);
     await expect(query(`SELECT * FROM "${source}"`)).rejects.toMatchObject({
       code: ApiCode.PORTAL_SQL_FORBIDDEN,
@@ -435,7 +446,9 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       userPrincipal(userId),
       db
     );
-    expect(build.guardedViews?.[0]?.sourceGrant.relation).not.toBe("__src_0");
+    expect(build.guardedViews?.[0]?.sourceGrants[0]?.relation).not.toBe(
+      "__src_0"
+    );
     // The squatter is the plain, unfiltered view it claims to be.
     expect(await query(`SELECT "c_name" FROM "__src_0"`)).toHaveLength(3);
     expect(await query(`SELECT "c_name" FROM parcels_view`)).toHaveLength(2);
@@ -480,6 +493,440 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       )
     );
     expect(after).not.toBe(before);
+  });
+
+  // #1419: Postgres orders conditions by cost, so a cheap one from the
+  // caller could run before the view's own filter and fail on a row that
+  // filter hides, which says something about the row. `loss` is the hidden
+  // row here, and the only one with a zero amount.
+  describe("a caller's condition never runs on a row the view hides (#1419)", () => {
+    /** Hides `loss`, and costs more than any condition below. */
+    const FORM_FILTER: FilterGroup = {
+      combinator: "or",
+      conditions: ["near", "far", "x1", "x2", "x3", "x4", "x5", "x6"].map(
+        (value) => ({ field: "name", operator: "eq" as const, value })
+      ),
+    };
+    const SQL_FILTER = ["near", "far", "x1", "x2", "x3", "x4", "x5", "x6"]
+      .map((name) => `name = '${name}'`)
+      .join(" OR ");
+
+    beforeEach(async () => {
+      await db.execute(
+        sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_amount" = 0 WHERE "c_name" = 'loss'`
+      );
+    });
+
+    async function setFormFilter(filter: FilterGroup, viewId = parcelsViewId) {
+      await (db as Db)
+        .update(schema.curatedViews)
+        .set({ filter, filterSql: null, filterSqlKeys: [] } as never)
+        .where(eq(schema.curatedViews.id, viewId));
+    }
+
+    const PROBES: Array<[string, string]> = [
+      ["a division", `1 / "c_amount" > 0`],
+      ["a function outside its domain", `SQRT("c_amount" - 1) > 0`],
+      ["a LIKE with a dangling escape", `"c_name" NOT LIKE 'los\\'`],
+    ];
+
+    it.each(PROBES)("%s, under a form-built filter", async (_label, probe) => {
+      await setFormFilter(FORM_FILTER);
+      const rows = await query(
+        `SELECT "c_name" FROM parcels_view WHERE ${probe} ORDER BY "c_name"`
+      );
+      expect(rows.map((r) => r.c_name)).toEqual(["far", "near"]);
+    });
+
+    it.each(PROBES)("%s, under a SQL filter", async (_label, probe) => {
+      await setFilterSql(SQL_FILTER, ["name"]);
+      const rows = await query(
+        `SELECT "c_name" FROM parcels_view WHERE ${probe} ORDER BY "c_name"`
+      );
+      expect(rows.map((r) => r.c_name)).toEqual(["far", "near"]);
+    });
+
+    it.each([
+      ["form-built", false],
+      ["SQL", true],
+    ])(
+      "a division, over a pinned view composed with a %s base filter",
+      async (_label, baseIsSql) => {
+        const pinnedViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "pinned_view",
+          label: "Pinned",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        if (baseIsSql) await setFilterSql(SQL_FILTER, ["name"]);
+        else await setFormFilter(FORM_FILTER);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "c_name" FROM source WHERE 1 / "c_amount" > 0 ORDER BY "c_name"`,
+          stationId: null,
+          organizationId: orgId,
+          session: {
+            source: {
+              source: { kind: "curated_view", curatedViewId: pinnedViewId },
+              base: { kind: "curated_view", curatedViewId: parcelsViewId },
+            },
+          },
+        } as never);
+        expect(
+          ("rows" in res ? res.rows : []).map(
+            (r) => (r as Record<string, unknown>).c_name
+          )
+        ).toEqual(["far", "near"]);
+      }
+    );
+
+    // The pinned view's filter belongs to its author, not the reader, so it
+    // must not run on a row the reader's own view hides either.
+    it.each([
+      ["form-built", false],
+      ["SQL", true],
+    ])(
+      "a pinned view's own SQL filter never runs on a row a %s base filter hides",
+      async (_label, baseIsSql) => {
+        const pinnedViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "pinned_view",
+          label: "Pinned",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        await (db as Db)
+          .update(schema.curatedViews)
+          .set({
+            filterSql: "100 / amount > 0",
+            filterSqlKeys: ["amount"],
+          } as never)
+          .where(eq(schema.curatedViews.id, pinnedViewId));
+        if (baseIsSql) await setFilterSql(SQL_FILTER, ["name"]);
+        else await setFormFilter(FORM_FILTER);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "c_name" FROM source ORDER BY "c_name"`,
+          stationId: null,
+          organizationId: orgId,
+          session: {
+            source: {
+              source: { kind: "curated_view", curatedViewId: pinnedViewId },
+              base: { kind: "curated_view", curatedViewId: parcelsViewId },
+            },
+          },
+        } as never);
+        expect(
+          ("rows" in res ? res.rows : []).map(
+            (r) => (r as Record<string, unknown>).c_name
+          )
+        ).toEqual(["far", "near"]);
+      }
+    );
+
+    it.each([
+      ["both have a filter and the pinned one is SQL", "SQL", true, true],
+      ["the pinned filter is form-built", "form", true, false],
+      ["the base has no filter", "SQL", false, false],
+    ])(
+      "the base gets its own barrier only when needed: %s",
+      async (_label, pinnedKind, baseFiltered, expected) => {
+        const pinnedViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "pinned_view",
+          label: "Pinned",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        if (pinnedKind === "form") {
+          await setFormFilter(FORM_FILTER, pinnedViewId);
+        } else {
+          await (db as Db)
+            .update(schema.curatedViews)
+            .set({
+              filterSql: "amount > 50",
+              filterSqlKeys: ["amount"],
+            } as never)
+            .where(eq(schema.curatedViews.id, pinnedViewId));
+        }
+        if (baseFiltered) await setFilterSql(SQL_FILTER, ["name"]);
+        const scope = {
+          source: { kind: "curated_view", curatedViewId: pinnedViewId },
+          base: { kind: "curated_view", curatedViewId: parcelsViewId },
+        } as const;
+        const build = await portalSql.resolveViewsForSession(
+          { kind: "source", ...scope },
+          orgId,
+          userPrincipal(userId),
+          db
+        );
+        const guarded = build.guardedViews![0]!;
+        expect(guarded.sourceGrants).toHaveLength(expected ? 2 : 1);
+        expect(
+          guarded.statements.filter((s) => s.includes("security_barrier"))
+        ).toHaveLength(expected ? 2 : 1);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "c_name" FROM source ORDER BY "c_name"`,
+          stationId: null,
+          organizationId: orgId,
+          session: { source: scope },
+        } as never);
+        expect(
+          ("rows" in res ? res.rows : []).map(
+            (r) => (r as Record<string, unknown>).c_name
+          )
+        ).toEqual(["far", "near"]);
+      }
+    );
+
+    it("puts a barrier on every filtered view and the meta views, and not on an unfiltered one", async () => {
+      const ddlFor = async () => {
+        const build = await portalSql.resolveViewsForSession(
+          stationScope(stationId),
+          orgId,
+          userPrincipal(userId),
+          db
+        );
+        const all = [
+          ...build.views,
+          ...(build.guardedViews ?? []).flatMap((g) => g.statements),
+        ];
+        return (name: string) =>
+          all.find((d) => d.startsWith(`CREATE TEMP VIEW "${name}"`))!;
+      };
+      let ddl = await ddlFor();
+      expect(ddl("parcels_view")).not.toContain("security_barrier");
+      expect(ddl("_meta_entities")).toContain("security_barrier = true");
+      expect(ddl("_meta_columns")).toContain("security_barrier = true");
+      await setFormFilter(FORM_FILTER);
+      ddl = await ddlFor();
+      expect(ddl("parcels_view")).toContain("security_barrier = true");
+      await setFilterSql(SQL_FILTER, ["name"]);
+      ddl = await ddlFor();
+      expect(ddl("parcels_view")).toMatch(
+        /security_invoker = true, security_barrier = true/
+      );
+    });
+
+    describe("map tiles", () => {
+      // A pin runs as its definer, who must be a member.
+      beforeEach(async () => {
+        await (db as Db)
+          .insert(schema.organizationUsers)
+          .values(
+            createOrganizationUser(orgId, userId, { role: "member" }) as never
+          );
+      });
+
+      /** Render the world tile of a map over `pipelineSql`; report the tile
+       *  and the statements its session ran. */
+      async function tile(pipelineSql: string) {
+        const pinId = generateId();
+        await (db as Db).insert(schema.portalResults).values({
+          ...base(Date.now()),
+          id: pinId,
+          organizationId: orgId,
+          stationId,
+          portalId: null,
+          messageId: null,
+          blockIndex: null,
+          name: "Map",
+          type: "geo",
+          content: {
+            spec: {
+              layers: [{ kind: "points", source: { geometryColumn: "geom" } }],
+              popup: { template: "{{c_name}}" },
+            },
+            pipeline: { sql: pipelineSql, stationId, organizationId: orgId },
+            matchedCount: 2,
+          },
+          definerPrincipalType: "user",
+          definerPrincipalId: userId,
+        } as never);
+        const { db: appDb } = await import("../../../db/client.js");
+        const statements: string[] = [];
+        const original = appDb.transaction.bind(appDb);
+        const spy = jest.spyOn(appDb, "transaction").mockImplementation(((
+          fn: (tx: unknown) => unknown,
+          cfg?: never
+        ) =>
+          original(async (tx) => {
+            const exec = tx.execute.bind(tx);
+            (tx as { execute: unknown }).execute = (q: unknown) => {
+              statements.push(JSON.stringify(q));
+              return exec(q as never);
+            };
+            return fn(tx);
+          }, cfg)) as never);
+        try {
+          const result = await PortalMapTileService.renderTile({
+            ref: { kind: "pin", portalResultId: pinId },
+            z: 0,
+            x: 0,
+            y: 0,
+            organizationId: orgId,
+            userId,
+            authorizeSource: async () => true,
+          });
+          const at = (text: string) =>
+            statements.findIndex((s) => s.includes(text));
+          return {
+            status: result.status,
+            body: (result.body as Buffer | undefined)?.toString("latin1") ?? "",
+            liftedAt: at("RESET (security_barrier)"),
+            // The last: the reader role's first-use probe also switches to it.
+            roleAt: statements
+              .map((s) => s.includes("SET LOCAL ROLE"))
+              .lastIndexOf(true),
+          };
+        } finally {
+          spy.mockRestore();
+        }
+      }
+
+      const useFilter = {
+        form: () => setFormFilter(FORM_FILTER),
+        SQL: () => setFilterSql(SQL_FILTER, ["name"]),
+      };
+
+      it.each(["form", "SQL"] as const)(
+        "a plain map over a %s-filtered view lifts the barrier before the reader role, and still hides the row",
+        async (kind) => {
+          await useFilter[kind]();
+          const { status, body, liftedAt, roleAt } = await tile(
+            `SELECT _q.*, _q."c_location" AS geom FROM (\nSELECT "c_name", "c_location" FROM parcels_view WHERE "c_cost" > 1\n) _q`
+          );
+          expect(status).toBe(200);
+          expect(body).toContain("near");
+          expect(body).toContain("far");
+          expect(body).not.toContain("loss");
+          expect(liftedAt).toBeGreaterThan(-1);
+          expect(roleAt).toBeGreaterThan(liftedAt);
+        }
+      );
+
+      it.each(["form", "SQL"] as const)(
+        "a map whose SQL can fail on a row keeps the barrier over a %s-filtered view",
+        async (kind) => {
+          await useFilter[kind]();
+          const { status, body, liftedAt } = await tile(
+            `SELECT "c_name", "c_location" AS geom FROM parcels_view WHERE 1 / "c_amount" > 0`
+          );
+          expect(status).toBe(200);
+          expect(body).toContain("near");
+          expect(body).not.toContain("loss");
+          expect(liftedAt).toBe(-1);
+        }
+      );
+
+      it("a map of a text column keeps the barrier, so a hidden value is never parsed as a shape", async () => {
+        await setFormFilter({
+          combinator: "or",
+          conditions: [50, 60, 70, 80, 90, 95].map((value) => ({
+            field: "amount",
+            operator: "gt" as const,
+            value,
+          })),
+        });
+        await db.execute(
+          sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_name" = 'SRID=4326;POINT(1 1)' WHERE "c_name" <> 'loss'`
+        );
+        const { status, liftedAt } = await tile(
+          `SELECT "c_name", "c_name" AS geom FROM parcels_view`
+        );
+        expect(status).toBe(200);
+        expect(liftedAt).toBe(-1);
+      });
+
+      it("a map over an unfiltered view has no barrier to lift", async () => {
+        const { status, body, liftedAt } = await tile(
+          `SELECT "c_name", "c_location" AS geom FROM parcels_view`
+        );
+        expect(status).toBe(200);
+        expect(body).toContain("loss");
+        expect(liftedAt).toBe(-1);
+      });
+    });
+
+    // The records page's session view has no barrier, so its indexes still
+    // serve search and paging. That is safe only while no condition the
+    // server writes there can fail on a row.
+    it("no records-page filter operator or search fails on a hidden row", async () => {
+      await setFormFilter(FORM_FILTER);
+      await db.execute(
+        sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_sold" = '2026-01-01', "c_seen" = 'infinity', "c_active" = true, "c_links" = ARRAY['a\\', NULL]`
+      );
+      const typeByKey = {
+        name: "string",
+        amount: "number",
+        payload: "json",
+        sold: "date",
+        seen: "datetime",
+        active: "boolean",
+        links: "reference-array",
+      };
+      const values: Record<string, unknown[]> = {
+        string: ["\\", "%", "a\\", "los"],
+        number: [0, "0", 1e300],
+        json: ["\\", "active"],
+        date: ["2026-01-01"],
+        datetime: ["2026-01-01T00:00:00Z"],
+        boolean: [true, false],
+        "reference-array": ["a\\", "{"],
+      };
+      const filterOf = (field: string, operator: string, value: unknown) =>
+        Buffer.from(
+          JSON.stringify({
+            combinator: "and",
+            conditions: [{ field, operator, value }],
+          })
+        ).toString("base64");
+      let ran = 0;
+      for (const [field, type] of Object.entries(typeByKey)) {
+        for (const operator of OPERATORS_BY_COLUMN_TYPE[
+          type as keyof typeof OPERATORS_BY_COLUMN_TYPE
+        ]) {
+          for (const value of values[type]!) {
+            const result = await portalSql.queryCuratedViewRecords(
+              parcelsViewId,
+              orgId,
+              userId,
+              {
+                limit: 10,
+                offset: 0,
+                filters: filterOf(
+                  field,
+                  operator,
+                  operator === "between"
+                    ? [String(value), String(value)]
+                    : value
+                ),
+              }
+            );
+            expect(result!.records.map((r) => r.name)).not.toContain("loss");
+            ran += 1;
+          }
+        }
+      }
+      expect(ran).toBeGreaterThan(40);
+      for (const search of ["los\\", "%", "\\"]) {
+        const result = await portalSql.queryCuratedViewRecords(
+          parcelsViewId,
+          orgId,
+          userId,
+          { limit: 10, offset: 0, search }
+        );
+        expect(result!.records).toEqual([]);
+      }
+    });
   });
 
   describe("the records table and the identity lookup read the session view", () => {

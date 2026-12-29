@@ -87,7 +87,10 @@ import {
 import {
   executionValueError,
   functionTypeError,
+  parsePortalSql,
   periodSetError,
+  rowSafeSelect,
+  type ViewColumnTypes,
 } from "./portal-sql-parse.util.js";
 import {
   referencedColumns,
@@ -331,14 +334,26 @@ function quoteLiteral(value: string): string {
  *  different user's narrower column set) can leave a same-named temp view with
  *  a different column set; CREATE OR REPLACE then fails ("cannot change name of
  *  view column" / "cannot drop columns from view"). DROP-first is schema-
- *  agnostic. Both statements are DDL — they run before the txn read-only flag. */
+ *  agnostic. Both statements are DDL — they run before the txn read-only flag.
+ *
+ *  `barrier` (#1419): run the view's WHERE before any of the caller's
+ *  conditions. Postgres otherwise orders them all by cost, and a caller's
+ *  condition that fails (`1/n`, a cast) on a row the WHERE hides tells them
+ *  about that row. Set it on every view whose WHERE hides rows. The price is
+ *  that conditions Postgres doesn't mark leakproof (`&&`, `ILIKE`, `numeric`
+ *  comparisons) can't use an index through the view. */
 function pushTempView(
   views: string[],
   quotedName: string,
-  selectBody: string
+  selectBody: string,
+  { barrier }: { barrier: boolean }
 ): void {
   views.push(`DROP VIEW IF EXISTS ${quotedName}`);
-  views.push(`CREATE TEMP VIEW ${quotedName} AS\n${selectBody}`);
+  views.push(
+    `CREATE TEMP VIEW ${quotedName}` +
+      (barrier ? " WITH (security_barrier = true)" : "") +
+      ` AS\n${selectBody}`
+  );
 }
 
 /**
@@ -511,6 +526,34 @@ export interface SessionViewBuild {
   /** #644: the curated views with a SQL filter, each created under its own
    *  savepoint by {@link openSqlSession}. */
   guardedViews?: ReadonlyArray<GuardedSessionView>;
+  /** #1419: the columns of each view that has a `security_barrier` for its
+   *  row filter, for {@link viewSafeWithoutBarrier}. */
+  barrierViewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+}
+
+/**
+ * #1419: the one view `cleanedSql` reads, when nothing in it can fail on a
+ * row the view hides and its `geometryColumn` is a real geometry column. Its
+ * barrier can then be lifted ({@link OpenSqlSessionOptions.liftBarrierOf}),
+ * so a map tile's own `geom && box` uses the spatial index. Null otherwise.
+ *
+ * The geometry check matters because that condition is the server's: over a
+ * text column Postgres would parse each value as a shape, and fail on one
+ * that isn't.
+ */
+export function viewSafeWithoutBarrier(
+  build: SessionViewBuild,
+  cleanedSql: string,
+  geometryColumn: string
+): string | null {
+  if (!build.barrierViewColumns?.size) return null;
+  const safe = rowSafeSelect(
+    parsePortalSql(cleanedSql).statement,
+    build.barrierViewColumns
+  );
+  return safe?.columns.get(geometryColumn)?.startsWith("geometry")
+    ? safe.view
+    : null;
 }
 
 /**
@@ -519,7 +562,7 @@ export interface SessionViewBuild {
  * soft-delete guard, with no user text) and the curated view over it,
  * declared `security_invoker` so its body — the author's fragment included —
  * runs with the reader role's privileges. The reader gets column-level SELECT
- * on the source view's columns (`sourceGrant`) and nothing else, so even a
+ * on the source view's columns (`sourceGrants`) and nothing else, so even a
  * fragment the validator missed can't read another relation or call a
  * privileged function.
  */
@@ -531,7 +574,11 @@ export interface GuardedSessionView {
   /** Run instead when `statements` fail: the curated view with no rows, so a
    *  broken filter fails closed (never widened) and alone. */
   fallback: ReadonlyArray<string>;
-  sourceGrant: { relation: string; columns: ReadonlyArray<string> };
+  /** The source view first, then the base view when there is one (#1419). */
+  sourceGrants: ReadonlyArray<{
+    relation: string;
+    columns: ReadonlyArray<string>;
+  }>;
   /** Why the stored filter couldn't be rendered at all, if it couldn't: the
    *  view is then created from `fallback` and reported degraded. */
   broken?: string;
@@ -641,21 +688,33 @@ export function buildGuardedViewStatements(args: {
   /** Also expose the record's `_created` and `_er_id` (the keyset sort on
    *  creation time), joined from `entity_records` in the source view. */
   exposeCreated?: boolean;
+  /** #1419: see `pushTempView`. Default true; false only for a session that
+   *  runs no caller SQL. */
+  barrier?: boolean;
+  /** #1419: a second filter that must run before `renderedWhere` (a reader's
+   *  own view under a pinned one). It gets its own view and barrier, since
+   *  Postgres orders the conditions inside one WHERE by cost. */
+  base?: { name: string; renderedWhere: string };
 }): GuardedSessionView {
   assertSessionIds(args.viewId, args.organizationId, args.connectorEntityId);
   const exposeCreated = args.exposeCreated ?? false;
   const view = quoteIdent(args.viewKey);
   const source = quoteIdent(args.sourceName);
+  const base = args.base && quoteIdent(args.base.name);
   const dataColumns = [
     "entity_record_id",
     "source_id",
     ...new Set([...args.projectedColumns, ...args.filterColumns]),
   ];
+  const grantedColumns = exposeCreated
+    ? [...dataColumns, "_created", "_er_id"]
+    : dataColumns;
   return {
     viewId: args.viewId,
     viewKey: args.viewKey,
     statements: [
       `DROP VIEW IF EXISTS ${view}`,
+      ...(base ? [`DROP VIEW IF EXISTS ${base}`] : []),
       `DROP VIEW IF EXISTS ${source}`,
       `CREATE TEMP VIEW ${source} AS\n` +
         `  SELECT ${[
@@ -667,18 +726,25 @@ export function buildGuardedViewStatements(args: {
         `  FROM ${quoteIdent(`er__${args.connectorEntityId}`)} w` +
         (exposeCreated ? createdJoinSql(args.connectorEntityId) : "") +
         `\n  WHERE ${orgGuardSql(args.organizationId)}`,
-      `CREATE TEMP VIEW ${view} WITH (security_invoker = true) AS\n` +
+      ...(base
+        ? [
+            `CREATE TEMP VIEW ${base} WITH (security_invoker = true, security_barrier = true) AS\n` +
+              `  SELECT ${grantedColumns.map((c) => `w.${quoteIdent(c)}`).join(", ")}\n` +
+              `  FROM ${source} w\n` +
+              `  WHERE (\n${args.base!.renderedWhere}\n)`,
+          ]
+        : []),
+      `CREATE TEMP VIEW ${view} WITH (security_invoker = true` +
+        (args.barrier === false ? "" : ", security_barrier = true") +
+        `) AS\n` +
         `  SELECT ${viewProjections(args.connectorEntityId, args.projectedColumns, exposeCreated, true)}\n` +
-        `  FROM ${source} w\n` +
+        `  FROM ${base ?? source} w\n` +
         `  WHERE (\n${args.renderedWhere}\n)`,
     ],
     fallback: buildTableViewStatements({ ...args, where: "FALSE" }),
-    sourceGrant: {
-      relation: args.sourceName,
-      columns: exposeCreated
-        ? [...dataColumns, "_created", "_er_id"]
-        : dataColumns,
-    },
+    sourceGrants: [args.sourceName, ...(args.base ? [args.base.name] : [])].map(
+      (relation) => ({ relation, columns: grantedColumns })
+    ),
   };
 }
 
@@ -729,6 +795,9 @@ export interface OpenSqlSessionOptions {
   /** #1370: the organization whose data the session reads. Required, so the
    *  platform scope (`applyPlatformSqlScope`) is always the caller's org. */
   organizationId: string;
+  /** #1419: run without this view's `security_barrier`. Only a view that
+   *  {@link viewSafeWithoutBarrier} returned for the SQL about to run. */
+  liftBarrierOf?: string | null;
 }
 
 /**
@@ -740,7 +809,8 @@ export interface OpenSqlSessionOptions {
  * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
  * 3. The platform scope (#1370, {@link applyPlatformSqlScope}), before any
  *    view DDL, so a view's SQL binds the platform functions.
- * 4. The caller's temp-view DDL (`build.views`).
+ * 4. The caller's temp-view DDL (`build.views`), less the one barrier
+ *    `liftBarrierOf` names (#1419).
  * 5. `beforeRole`, if given.
  * 6. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
  *    to it. From here Postgres allows reading only those views.
@@ -775,6 +845,13 @@ export async function openSqlSession(
     build.guardedViews ?? [],
     opts.failOnGuardedError ?? false
   );
+  if (opts.liftBarrierOf) {
+    await tx.execute(
+      sql.raw(
+        `ALTER VIEW pg_temp.${quoteIdent(opts.liftBarrierOf)} RESET (security_barrier)`
+      )
+    );
+  }
   if (opts.beforeRole) await opts.beforeRole(tx);
   // #1370: the period functions run as the reader and read the org's
   // period view, so it gets the same SELECT as the session's own views.
@@ -807,10 +884,10 @@ async function createGuardedViews(
   failOnError: boolean
 ): Promise<{
   degradedViewKeys: Set<string>;
-  sourceGrants: GuardedSessionView["sourceGrant"][];
+  sourceGrants: GuardedSessionView["sourceGrants"][number][];
 }> {
   const degradedViewKeys = new Set<string>();
-  const sourceGrants: GuardedSessionView["sourceGrant"][] = [];
+  const sourceGrants: GuardedSessionView["sourceGrants"][number][] = [];
   for (const [i, view] of guarded.entries()) {
     if (view.broken) {
       // A filter that can't render is as broken as one that can't create.
@@ -838,7 +915,7 @@ async function createGuardedViews(
         await tx.execute(sql.raw(statement));
       }
       await tx.execute(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
-      sourceGrants.push(view.sourceGrant);
+      sourceGrants.push(...view.sourceGrants);
     } catch (err) {
       const { code, message } = unwrapPgError(err);
       if (failOnError || code === QUERY_CANCELED) throw err;
@@ -1890,6 +1967,15 @@ export class PortalSqlServiceImpl {
     const guardedViews: GuardedSessionView[] = [];
     const viewMap = new Map<string, string>();
     const grantedViewIds: string[] = [];
+    const barrierViewColumns = new Map<string, ViewColumnTypes>();
+    // Every session view has these three before its data columns.
+    const columnTypes = (columns: WideTableCachedColumn[]): ViewColumnTypes =>
+      new Map([
+        ["_record_id", "text"],
+        ["_connector_entity_id", "text"],
+        ["source_id", "text"],
+        ...columns.map((c) => [c.columnName, c.pgType] as const),
+      ]);
     // (viewKey, fieldMappingId) pairs feeding `_meta_columns`.
     const metaPairs: { viewKey: string; fieldMappingId: string }[] = [];
     // #644: a source view's name must not be any curated view's key in this
@@ -1917,6 +2003,7 @@ export class PortalSqlServiceImpl {
             columns,
             organizationId,
             nextSourceName(),
+            nextSourceName(),
             client
           )
         );
@@ -1926,6 +2013,7 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
+        barrierViewColumns.set(view.key, columnTypes(columns));
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -1946,6 +2034,7 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
+        barrierViewColumns.set(view.key, columnTypes(columns));
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -1967,6 +2056,7 @@ export class PortalSqlServiceImpl {
         `w."organization_id" = ${quoteLiteral(organizationId)}`,
         `w."deleted" IS NULL`,
       ];
+      const guardPartCount = whereParts.length;
       // #599: a stored `FilterGroup` is rendered to a safe, escaped inline
       // WHERE (`renderFilterGroupToSql`) and ANDed inside parens so it cannot
       // break out of the org/soft-delete guard. A render failure fails closed —
@@ -2001,8 +2091,15 @@ export class PortalSqlServiceImpl {
         quoteIdent(view.key),
         `  SELECT ${projections.join(", ")}\n` +
           `  FROM ${quoteIdent(tableName)} w\n` +
-          `  WHERE ${whereParts.join("\n    AND ")}`
+          `  WHERE ${whereParts.join("\n    AND ")}`,
+        // Without a filter the WHERE hides only soft-deleted rows. A text or
+        // spatial index can still run a caller's condition on one of those
+        // first, and a barrier would cost these views both indexes (#1469).
+        { barrier: whereParts.length > guardPartCount }
       );
+      if (whereParts.length > guardPartCount) {
+        barrierViewColumns.set(view.key, columnTypes(columns));
+      }
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
     }
@@ -2031,7 +2128,9 @@ export class PortalSqlServiceImpl {
         `  FROM "curated_views"\n` +
         `  WHERE "organization_id" = ${orgLiteral}\n` +
         `    AND "id" IN (${grantedIdsLiteral})\n` +
-        `    AND "deleted" IS NULL`
+        `    AND "deleted" IS NULL`,
+      // The table holds every organization's views.
+      { barrier: true }
     );
     viewMap.set("_meta_entities", "_meta_entities");
 
@@ -2091,7 +2190,8 @@ export class PortalSqlServiceImpl {
         `    AND fm."deleted" IS NULL\n` +
         `    AND ce."deleted" IS NULL\n` +
         `    AND wtc."deleted" IS NULL\n` +
-        `    AND wtc."retired_at" IS NULL`
+        `    AND wtc."retired_at" IS NULL`,
+      { barrier: true }
     );
     viewMap.set("_meta_columns", "_meta_columns");
 
@@ -2113,12 +2213,13 @@ export class PortalSqlServiceImpl {
           `    "description" AS "description"\n` +
           `  FROM "column_definitions"\n` +
           `  WHERE "organization_id" = ${orgLiteral}\n` +
-          `    AND "deleted" IS NULL`
+          `    AND "deleted" IS NULL`,
+        { barrier: true }
       );
       viewMap.set("_meta_column_catalog", "_meta_column_catalog");
     }
 
-    return { views, viewMap, guardedViews };
+    return { views, viewMap, guardedViews, barrierViewColumns };
   }
 
   /**
@@ -2305,6 +2406,11 @@ export class PortalSqlServiceImpl {
    * a SQL-filtered view is the security_invoker pair, a FilterGroup view a
    * plain temp view with its rendered filter. `exposeCreated` adds the
    * record's `_created` / `_er_id` for the keyset sort on creation time.
+   *
+   * #1419: neither has a `security_barrier`, so search and paging keep their
+   * indexes. That is safe only because the server writes every condition run
+   * over {@link SINGLE_VIEW}, and none of them can fail on a row. Never run a
+   * caller's SQL over this session.
    */
   private async buildSingleViewSession(
     view: CuratedViewSelect,
@@ -2321,7 +2427,7 @@ export class PortalSqlServiceImpl {
         organizationId,
         `__src${SINGLE_VIEW}`,
         client,
-        opts.exposeCreated
+        { exposeCreated: opts.exposeCreated, barrier: false }
       );
       return { views: [], viewMap, guardedViews: [guarded] };
     }
@@ -2422,7 +2528,7 @@ export class PortalSqlServiceImpl {
     organizationId: string,
     sourceName: string,
     client: DbClient,
-    exposeCreated = false
+    opts: { exposeCreated?: boolean; barrier?: boolean } = {}
   ): Promise<GuardedSessionView> {
     const stmt = await this.deps.statementCache.get(
       view.connectorEntityId,
@@ -2438,7 +2544,7 @@ export class PortalSqlServiceImpl {
       connectorEntityId: view.connectorEntityId,
       organizationId,
       projectedColumns: columns.map((c) => c.columnName),
-      exposeCreated,
+      ...opts,
     };
     try {
       const { keys } = validateViewFilterSql(
@@ -2468,7 +2574,9 @@ export class PortalSqlServiceImpl {
    * #1389: the guarded pair for a pinned view composed over a reader's base
    * view, when either filter is SQL. Each filter renders to `w."c_…"` over
    * the source view, which carries both filters' columns; the reader-facing
-   * view projects only `columns` (the two views' shared ones). A filter that
+   * view projects only `columns` (the two views' shared ones). The base's
+   * filter runs first, behind its own barrier (#1419), when the pinned
+   * view's filter could fail on a row the base hides. A filter that
    * no longer renders creates the view empty (fail closed, never widened).
    */
   private async buildComposedGuardedView(
@@ -2477,6 +2585,7 @@ export class PortalSqlServiceImpl {
     columns: WideTableCachedColumn[],
     organizationId: string,
     sourceName: string,
+    baseName: string,
     client: DbClient
   ): Promise<GuardedSessionView> {
     const stmt = await this.deps.statementCache.get(
@@ -2517,8 +2626,15 @@ export class PortalSqlServiceImpl {
       return { where: rendered, keys: [...collectFilterFields(v.filter)] };
     };
     try {
-      const parts = [render(view), render(base)];
-      const filterColumns = parts.flatMap((p) =>
+      const pinned = render(view);
+      const own = render(base);
+      // Only a SQL filter can fail on a row, and only a base with a filter
+      // hides any. Otherwise a second barrier would just cost the pinned
+      // view's filter its indexes.
+      const needsBarrier =
+        view.filterSql !== null &&
+        (base.filterSql !== null || base.filter !== null);
+      const filterColumns = [pinned, own].flatMap((p) =>
         p.keys.map((k) => {
           const name = columnNameByKey.get(k);
           if (!name) throw new Error(`unknown column: ${k}`);
@@ -2528,7 +2644,12 @@ export class PortalSqlServiceImpl {
       return buildGuardedViewStatements({
         ...args,
         filterColumns,
-        renderedWhere: parts.map((p) => `(${p.where})`).join("\n  AND "),
+        ...(needsBarrier
+          ? {
+              renderedWhere: pinned.where,
+              base: { name: baseName, renderedWhere: own.where },
+            }
+          : { renderedWhere: `(${pinned.where})\n  AND (${own.where})` }),
       });
     } catch (err) {
       return {

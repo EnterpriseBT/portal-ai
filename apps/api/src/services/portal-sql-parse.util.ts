@@ -376,6 +376,222 @@ function computeNeedsImplicitLimit(stmt: Node): boolean {
   return !hasTopAggregate;
 }
 
+/** #1419: column name → Postgres type, as a session view exposes it. */
+export type ViewColumnTypes = ReadonlyMap<string, string>;
+
+export interface RowSafeSelect {
+  /** The one view it reads. */
+  view: string;
+  /** Its output columns and their types. */
+  columns: ViewColumnTypes;
+}
+
+/** Types whose comparison with a constant can't fail on a value. */
+const ROW_SAFE_COMPARED_TYPES: ReadonlySet<string> = new Set([
+  "text",
+  "numeric",
+  "boolean",
+  "date",
+  "timestamptz",
+]);
+
+const ROW_SAFE_OPERATORS: ReadonlySet<string> = new Set([
+  "=",
+  "<>",
+  "<",
+  "<=",
+  ">",
+  ">=",
+]);
+
+/** The only parts a row-safe SELECT may have. */
+const ROW_SAFE_SELECT_KEYS: ReadonlySet<string> = new Set([
+  "targetList",
+  "fromClause",
+  "whereClause",
+  "limitOption",
+  "op",
+]);
+
+/** The rows a SELECT reads from, under the name its columns may be
+ *  qualified with. */
+interface RowSafeScope extends RowSafeSelect {
+  name: string | null;
+}
+
+/**
+ * #1419: is `statement` a SELECT that cannot fail on any row, so that it may
+ * run without its view's `security_barrier`? Returns the view it reads and
+ * its output columns, or null.
+ *
+ * It lists what is allowed, and anything it doesn't recognize is refused, so
+ * new syntax is unsafe until someone adds it here. Allowed: bare columns (or
+ * `*`), renamed or not, from one view or one sub-select of this same shape,
+ * and a WHERE of comparisons between a scalar column and constants. A
+ * constant is converted once, before any row is read. A column compared with
+ * another isn't allowed: Postgres may convert one of them on every row.
+ */
+export function rowSafeSelect(
+  statement: Node,
+  views: ReadonlyMap<string, ViewColumnTypes>
+): RowSafeSelect | null {
+  const select = statement.SelectStmt as Node | undefined;
+  if (!select) return null;
+  if (Object.keys(select).some((k) => !ROW_SAFE_SELECT_KEYS.has(k))) {
+    return null;
+  }
+  if (select.op !== "SETOP_NONE") return null;
+  if (select.limitOption !== "LIMIT_OPTION_DEFAULT") return null;
+  const from = (select.fromClause as Node[] | undefined) ?? [];
+  if (from.length !== 1) return null;
+  const scope = rowSafeScope(from[0]!, views);
+  if (!scope) return null;
+  if (
+    select.whereClause &&
+    !isRowSafeCondition(select.whereClause as Node, scope)
+  ) {
+    return null;
+  }
+
+  const columns = new Map<string, string>();
+  for (const target of (select.targetList as Node[] | undefined) ?? []) {
+    const { name, val, indirection } = (target.ResTarget ?? {}) as {
+      name?: string;
+      val?: Node;
+      indirection?: unknown;
+    };
+    if (!val || indirection) return null;
+    const added: ReadonlyArray<readonly [string, string]> | null = isStarOf(
+      val,
+      scope
+    )
+      ? [...scope.columns]
+      : outputColumn(val, name, scope);
+    if (!added) return null;
+    for (const [column, type] of added) {
+      if (columns.has(column)) return null;
+      columns.set(column, type);
+    }
+  }
+  return { view: scope.view, columns };
+}
+
+function rowSafeScope(
+  from: Node,
+  views: ReadonlyMap<string, ViewColumnTypes>
+): RowSafeScope | null {
+  const aliasOf = (alias: unknown) =>
+    alias as { aliasname?: string; colnames?: unknown } | undefined;
+  if (from.RangeVar) {
+    const range = from.RangeVar as {
+      relname?: string;
+      schemaname?: string;
+      catalogname?: string;
+      alias?: unknown;
+    };
+    if (range.schemaname || range.catalogname || !range.relname) return null;
+    const alias = aliasOf(range.alias);
+    if (alias?.colnames) return null;
+    const columns = views.get(range.relname);
+    if (!columns) return null;
+    return {
+      name: alias?.aliasname ?? range.relname,
+      view: range.relname,
+      columns,
+    };
+  }
+  if (from.RangeSubselect) {
+    const range = from.RangeSubselect as {
+      lateral?: boolean;
+      subquery?: Node;
+      alias?: unknown;
+    };
+    const alias = aliasOf(range.alias);
+    if (range.lateral || !range.subquery || alias?.colnames) return null;
+    const inner = rowSafeSelect(range.subquery, views);
+    return inner && { ...inner, name: alias?.aliasname ?? null };
+  }
+  return null;
+}
+
+/** The fields of `c` or `scope.c`, without the scope's name; null for
+ *  anything else. */
+function unqualifiedField(node: Node, scope: RowSafeScope): Node | null {
+  const fields = (node.ColumnRef as { fields?: Node[] } | undefined)?.fields;
+  if (!fields) return null;
+  if (fields.length === 1) return fields[0]!;
+  return fields.length === 2 && scope.name && str(fields[0]) === scope.name
+    ? fields[1]!
+    : null;
+}
+
+const isStarOf = (node: Node, scope: RowSafeScope): boolean =>
+  unqualifiedField(node, scope)?.A_Star !== undefined;
+
+/** A bare reference to one of the scope's columns: its name and type. A name
+ *  the scope doesn't have is refused, which rules out a whole-row reference
+ *  and `row.function` notation. */
+function rowSafeColumn(
+  node: Node,
+  scope: RowSafeScope
+): readonly [string, string] | null {
+  const name = str(unqualifiedField(node, scope));
+  const type = scope.columns.get(name);
+  return type === undefined ? null : [name, type];
+}
+
+function outputColumn(
+  val: Node,
+  name: string | undefined,
+  scope: RowSafeScope
+): ReadonlyArray<readonly [string, string]> | null {
+  const column = rowSafeColumn(val, scope);
+  return column && [[name ?? column[0], column[1]]];
+}
+
+function isRowSafeCondition(node: Node, scope: RowSafeScope): boolean {
+  if (node.BoolExpr) {
+    const { args } = node.BoolExpr as { args?: Node[] };
+    return (args ?? []).every((arg) => isRowSafeCondition(arg, scope));
+  }
+  if (node.NullTest) {
+    const { arg } = node.NullTest as { arg?: Node };
+    return !!arg && rowSafeColumn(arg, scope) !== null;
+  }
+  if (!node.A_Expr) return false;
+
+  const expr = node.A_Expr as {
+    kind?: string;
+    name?: Node[];
+    lexpr?: Node;
+    rexpr?: Node;
+  };
+  const { lexpr, rexpr } = expr;
+  if (!lexpr || !rexpr) return false;
+  const isConstant = (n: Node) => n.A_Const !== undefined;
+  const isComparable = (n: Node) => {
+    const column = rowSafeColumn(n, scope);
+    return column !== null && ROW_SAFE_COMPARED_TYPES.has(column[1]);
+  };
+  switch (expr.kind) {
+    case "AEXPR_OP":
+      return (
+        expr.name?.length === 1 &&
+        ROW_SAFE_OPERATORS.has(str(expr.name[0])) &&
+        ((isComparable(lexpr) && isConstant(rexpr)) ||
+          (isConstant(lexpr) && isComparable(rexpr)))
+      );
+    case "AEXPR_IN":
+    case "AEXPR_BETWEEN":
+    case "AEXPR_NOT_BETWEEN": {
+      const items = (rexpr.List as { items?: Node[] } | undefined)?.items;
+      return isComparable(lexpr) && !!items && items.every(isConstant);
+    }
+    default:
+      return false;
+  }
+}
+
 /** Parse one agent SQL statement with Postgres's own grammar. Throws
  *  `PORTAL_SQL_FORBIDDEN` on a syntax error or more than one statement. */
 export function parsePortalSql(sql: string): ParsedPortalSql {
