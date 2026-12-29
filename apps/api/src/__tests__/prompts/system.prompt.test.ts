@@ -2066,6 +2066,17 @@ describe("buildSystemPrompt — geospatial SQL guidance (#316)", () => {
     expect(prompt).toContain("ST_SimplifyPreserveTopology");
   });
 
+  // #1470: a match on the raw columns is the fast one over large views,
+  // filtered or not; a geography distance reads every pair.
+  it("steers spatial matches to the raw columns, and says a geography distance is slow", () => {
+    const prompt = render(makeContext());
+    expect(prompt).toContain("`ST_DWithin(a, b, degrees)` on the raw columns");
+    expect(prompt).not.toContain(
+      "`ST_DWithin(a::geography, b::geography, meters)`."
+    );
+    expect(prompt).toMatch(/::geography[^\n]*slow over large views/);
+  });
+
   it("omits geospatial guidance when SQL authoring is unavailable", () => {
     // A pack set with no SQL-authoring tool (no data_query / visualize_d3).
     const prompt = render(

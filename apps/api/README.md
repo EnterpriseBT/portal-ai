@@ -638,7 +638,7 @@ Neither window is 0. Recovery from a tombstone is a manual SQL operation today (
 
 Two implementation notes that generalize to any purge here:
 
-- **The `er__<id>` projection is reclaimed by the FK, not by code.** The wide table's PK is `REFERENCES entity_records(id) ON DELETE CASCADE`, so a hard delete cascades. The soft-delete paths bypass it precisely because an `UPDATE` never fires a delete cascade (#423).
+- **The `er__<id>` projection holds live records only, so the purge has nothing to reclaim there.** Every soft-delete path deletes the record's wide row in the same write (#1470): an `UPDATE` setting `deleted` never fires the PK's `REFERENCES entity_records(id) ON DELETE CASCADE` (#423), so the repository deletes the row itself. A resurrected record, or a new one under a deleted key, gets its row back on the next write. The cascade still covers a hard delete of a record whose row somehow remains.
 - **The purge is served by `entity_records_deleted_purge_idx (deleted) WHERE deleted IS NOT NULL`.** Every other index on the table is partial on `deleted IS NULL`, so between them they exclude exactly the rows a purge reads. Without this index the drain gets *slower* as it runs — measured 1,664 ms for a tail batch versus 0.089 ms with it.
 
 Run summaries (`purgedOrphan`, `purgedLive`, `batches`, and both cutoffs) are recorded as the run's BullMQ `returnvalue` on the `maintenance` queue. (`GET /api/admin/maintenance` was removed in #685: it, and the other `/api/admin` routes, had no authorization and reached every org.)

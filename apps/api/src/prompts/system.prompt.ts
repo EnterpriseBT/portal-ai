@@ -1386,9 +1386,14 @@ export function buildSystemPrompt(
         "SQL use the raw column). There are no separate spatial tools — compose " +
         "`ST_*` directly:"
     );
+    // #1470: a match on the raw columns, joining two views or against a
+    // constant shape, is the one that stays fast over large views.
     stable.push(
-      "- Predicates (use the index) → `ST_Intersects(a, b)`, " +
-        "`ST_Contains(a, b)`, `ST_DWithin(a::geography, b::geography, meters)`."
+      "- Match places (use the index) → `ST_Intersects(a, b)`, " +
+        "`ST_Contains(a, b)`, `ST_Within(a, b)`, `a && b`, or " +
+        "`ST_DWithin(a, b, degrees)` on the raw columns. A `::geography` " +
+        "distance in a join or filter gives meters but is slow over large views: " +
+        "narrow with one of these first."
     );
     stable.push(
       "- Distance & area → cast to `geography` for meters/m²: " +
