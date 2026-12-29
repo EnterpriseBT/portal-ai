@@ -345,7 +345,9 @@ export const environment = {
   // BullMQ's delayed set and is re-checked every JOB_ORG_DEFER_MS. Prod sets
   // the pipeline cap to 2 (backend stack parameter JobsPerOrgCapPipeline).
   JOBS_PER_ORG_CAP_BULK: Number(process.env.JOBS_PER_ORG_CAP_BULK || "1"),
-  JOBS_PER_ORG_CAP_QUERY: Number(process.env.JOBS_PER_ORG_CAP_QUERY || "1"),
+  // Queries default to 3: an escalated query is awaited inside the agent's
+  // turn, so one organization's queries shouldn't queue one at a time.
+  JOBS_PER_ORG_CAP_QUERY: Number(process.env.JOBS_PER_ORG_CAP_QUERY || "3"),
   JOBS_PER_ORG_CAP_PIPELINE: Number(
     process.env.JOBS_PER_ORG_CAP_PIPELINE || "1"
   ),

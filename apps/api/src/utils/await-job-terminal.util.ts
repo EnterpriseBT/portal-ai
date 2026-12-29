@@ -13,9 +13,12 @@ import { JobEventsService } from "../services/job-events.service.js";
 export const TERMINAL_POLL_INTERVAL_MS = 1_000;
 
 export interface TerminalOutcome {
+  /** Terminal, unless `timedOut`: then the last status read from the row. */
   status: JobStatus;
   result: Record<string, unknown> | null;
   error: string | null;
+  /** Set when `deadlineMs` passed before the job ended (#1459). */
+  timedOut?: true;
 }
 
 /**
@@ -27,15 +30,23 @@ export interface TerminalOutcome {
  *
  * Shared by the job-tier tools that await their terminal envelope inline
  * (`sql_query` at job mode — #130 E1b).
+ *
+ * `deadlineMs` bounds the wait (#1459): a job can wait behind its
+ * organization's other jobs before it starts, so the processor's timeout no
+ * longer bounds it alone. Past the deadline the await resolves with
+ * `timedOut` and the last status it read; what to do with the job is the
+ * caller's call.
  */
 export function awaitJobTerminal(
   jobId: string,
-  opts: { signal?: AbortSignal } = {}
+  opts: { signal?: AbortSignal; deadlineMs?: number } = {}
 ): Promise<TerminalOutcome> {
   return new Promise<TerminalOutcome>((resolve) => {
     let settled = false;
     let unsubscribe: () => void = () => {};
     let poll: ReturnType<typeof setInterval> | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let lastStatus: JobStatus = "pending";
 
     const onAbort = () => {
       void JobsService.cancel(jobId).catch(() => undefined);
@@ -46,6 +57,7 @@ export function awaitJobTerminal(
       settled = true;
       unsubscribe();
       if (poll) clearInterval(poll);
+      if (deadline) clearTimeout(deadline);
       opts.signal?.removeEventListener("abort", onAbort);
       resolve(outcome);
     };
@@ -64,6 +76,7 @@ export function awaitJobTerminal(
       const job = await DbService.repository.jobs
         .findById(jobId)
         .catch(() => null);
+      if (job) lastStatus = job.status;
       if (job && TERMINAL_JOB_STATUSES.includes(job.status)) {
         finish({
           status: job.status,
@@ -76,6 +89,19 @@ export function awaitJobTerminal(
     // Immediate check in case the job is already terminal before the
     // subscription is wired (fast job / subscribe race).
     void checkRow();
+
+    if (opts.deadlineMs !== undefined) {
+      deadline = setTimeout(
+        () =>
+          finish({
+            status: lastStatus,
+            result: null,
+            error: null,
+            timedOut: true,
+          }),
+        opts.deadlineMs
+      );
+    }
 
     if (opts.signal) {
       if (opts.signal.aborted) onAbort();

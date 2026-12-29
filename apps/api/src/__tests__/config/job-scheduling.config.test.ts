@@ -16,7 +16,7 @@ import {
 const DEFAULTS = {
   JOBS_BULK_WORKER_CONCURRENCY: 2,
   JOBS_PER_ORG_CAP_BULK: 1,
-  JOBS_PER_ORG_CAP_QUERY: 1,
+  JOBS_PER_ORG_CAP_QUERY: 3,
   JOBS_PER_ORG_CAP_PIPELINE: 1,
   JOB_ORG_DEFER_MS: 5_000,
 };
@@ -69,5 +69,16 @@ describe("orgJobCap (#1459)", () => {
     expect(orgJobCap("bulk", config)).toBe(3);
     expect(orgJobCap("query", config)).toBe(4);
     expect(orgJobCap("pipeline", config)).toBe(5);
+  });
+});
+
+// #1459 code review: an escalated query is awaited inside the agent's turn,
+// so an organization runs a few at once rather than queueing each behind
+// the last.
+describe("job scheduling defaults (#1459)", () => {
+  it("lets an organization run 3 queries at once by default", async () => {
+    delete process.env.JOBS_PER_ORG_CAP_QUERY;
+    const { environment } = await import("../../environment.js");
+    expect(environment.JOBS_PER_ORG_CAP_QUERY).toBe(3);
   });
 });

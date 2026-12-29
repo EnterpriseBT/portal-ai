@@ -847,6 +847,9 @@ export enum ApiCode {
   SQL_QUERY_JOB_CANCELLED = "SQL_QUERY_JOB_CANCELLED",
   /** The escalated sql_query job failed off-thread; see `error`. 400. */
   SQL_QUERY_JOB_FAILED = "SQL_QUERY_JOB_FAILED",
+  /** The escalated sql_query job didn't finish within the turn's wait,
+   *  queue time included (#1459), and was cancelled. 409. */
+  SQL_QUERY_JOB_TIMED_OUT = "SQL_QUERY_JOB_TIMED_OUT",
 
   // REST API Connector (Phase 1)
   /** Network error, DNS failure, timeout, or non-2xx response during a probe / sync fetch. */
@@ -1272,6 +1275,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Re-run the query to finish; the scan is read-only and idempotent.",
   [ApiCode.SQL_QUERY_JOB_FAILED]:
     "The background scan failed. Fix the SQL or narrow the query, then retry.",
+  [ApiCode.SQL_QUERY_JOB_TIMED_OUT]:
+    "Tell the user the query was cancelled. If it never started, the organization's other queries were busy: retry shortly. If it ran, narrow the query, then retry.",
   [ApiCode.BULK_DISPATCH_COST_ACKNOWLEDGEMENT_INVALID]:
     "Server rejected the acknowledgement. Either no prior cost rejection exists for this exact operation (call without `acknowledgeCost` first), or the user hasn't replied since the rejection (wait for their message, then retry).",
   [ApiCode.BULK_DISPATCH_TOOL_NOT_BULK_DISPATCHABLE]:
