@@ -45,6 +45,7 @@ const ALLOWED_UNDOCUMENTED: Record<string, string> = {
 const READ_BY_OTHERS: Record<string, string> = {
   AWS_ACCESS_KEY_ID: "read by the AWS SDK credential chain, not by us",
   AWS_SECRET_ACCESS_KEY: "read by the AWS SDK credential chain, not by us",
+  DEV_TUNNEL: "read by the `tunnel` npm script, which `npm run dev` runs",
   NGROK_AUTHTOKEN: "read by the ngrok binary that `npm run dev` starts",
 };
 

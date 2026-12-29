@@ -7,9 +7,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { parseEnv } from "node:util";
 
 /** Bounded by Auth0, which needs each web address listed, and by Redis's 16
- *  databases (the main stack uses 0, the e2e stack 5). */
+ *  databases (the main stack uses 0, the e2e stack 5, the job redispatch
+ *  integration suite 6). */
 export const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /** A failure the user can act on: `message` says what, `fix` what to run. */
@@ -142,12 +144,34 @@ function withPath(url, name) {
   return next.href;
 }
 
+/** The same Redis with database `n`. ioredis prefers a number in the URL, path
+ *  or `?db=`, over its `db` option, so the URL itself must name the slot's. */
+export function redisUrlFor(url, n) {
+  const next = new URL(url);
+  next.searchParams.delete("db");
+  return withPath(next.href, n);
+}
+
+/** Throws unless `url` names a server on this machine or a compose service:
+ *  slots create, drop and clear data there. */
+export function assertLocalServer(key, url) {
+  const { hostname } = new URL(url);
+  const isLocal =
+    /^(127\.[\d.]+|\[::1\]|host\.docker\.internal)$/.test(hostname) || !/[.:]/.test(hostname);
+  if (!isLocal) {
+    throw new StackError(
+      `the main checkout's ${key} names ${hostname}, which isn't a local server`,
+      "point it at the local one; worktree stacks never use a remote server"
+    );
+  }
+}
+
 /** Each env file a slot's stack reads and the keys the slot owns in it. A file
  *  with `copy: false` holds only those keys. */
 export function envFilesFor(cfg, main) {
   const url = (port) => `http://localhost:${port}`;
   const databaseUrl = withPath(main.databaseUrl, cfg.database);
-  const redisUrl = withPath(main.redisUrl, cfg.redisDb);
+  const redisUrl = redisUrlFor(main.redisUrl, cfg.redisDb);
   return [
     {
       file: "apps/api/.env",
@@ -198,20 +222,29 @@ export function envFilesFor(cfg, main) {
 
 /**
  * Sets `keys` in `target`, starting from `source` when it doesn't exist yet.
- * Every other line is kept, so a second run changes nothing. Returns whether
- * it wrote.
+ * A `fill` key is taken from `source` only while `target` has no value for it.
+ * Every other line is kept, so a second run changes nothing. A symlink is
+ * replaced by a copy: writing through it would change the main checkout's
+ * file. Returns whether it wrote.
  */
-export function writeEnvFile({ source, target, keys }) {
+export function writeEnvFile({ source, target, keys, fill = [] }) {
   const read = (file) => (file && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
   const before = read(target);
-  let text = before ?? read(source) ?? "";
-  for (const [key, value] of Object.entries(keys)) {
-    const line = `${key}=${value}`;
-    const existing = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=.*$`, "gm");
-    if (existing.test(text)) text = text.replace(existing, () => line);
+  const isLink = fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  const from = read(source) ?? "";
+  let text = before ?? from;
+  const linesOf = (key) => new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=.*$`, "gm");
+  const set = (key, line) => {
+    if (linesOf(key).test(text)) text = text.replace(linesOf(key), () => line);
     else text += `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`;
+  };
+  for (const key of fill) {
+    const line = from.match(linesOf(key))?.at(-1);
+    if (line && !parseEnv(text)[key]) set(key, line);
   }
-  if (text === before) return false;
+  for (const [key, value] of Object.entries(keys)) set(key, `${key}=${value}`);
+  if (text === before && !isLink) return false;
+  if (isLink) fs.unlinkSync(target);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, text, { mode: 0o600 });
   return true;

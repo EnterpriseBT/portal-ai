@@ -55,7 +55,8 @@ If the folder went first, `npm run worktree:status` shows the slot as `folder mi
 |---|---|
 | `can't reach Postgres` / `Redis` | Start the services it names |
 | `slot n needs port …, which is in use` | Stop whatever holds the port |
-| `slot n still holds database …` | Left by a removed worktree: `npm run worktree:down -- <n>` |
+| `… isn't a local server` | Point the main checkout's `DATABASE_URL` or `REDIS_URL` at the local service |
+| `slot n still holds database …` | Left by a removed worktree: `npm run worktree:down -- <n>`. A second clone of the repo uses the same names, so check it isn't that clone's |
 | `slot n's stack is running` | Stop its `npm run dev` first |
 | `database … is being accessed by other users` | Close the `psql` or `db:studio` connected to it |
 

@@ -11,6 +11,7 @@ import {
   describe,
   it,
   expect,
+  beforeAll,
   beforeEach,
   afterEach,
   afterAll,
@@ -29,10 +30,10 @@ import {
 
 // This suite obliterates the jobs queue, so it runs on its own Redis logical
 // DB: locally the integration Redis is the dev stack's, whose queue must
-// survive. Set before the app modules load, since `environment` reads
-// REDIS_URL at import.
+// survive. No worktree's stack uses 6 (scripts/worktree-stack.lib.mjs). Set
+// before the app modules load, since `environment` reads REDIS_URL at import.
 const redisUrl = new URL(process.env.REDIS_URL ?? "redis://redis:6379");
-redisUrl.pathname = "/15";
+redisUrl.pathname = "/6";
 process.env.REDIS_URL = redisUrl.toString();
 
 const { JobRedispatchService } =
@@ -41,9 +42,14 @@ const { DbService } = await import("../../../services/db.service.js");
 const { closeJobsQueue, getJobsQueue } =
   await import("../../../queues/jobs.queue.js");
 const { createJobsWorker } = await import("../../../queues/jobs.worker.js");
-const { closeRedis } = await import("../../../utils/redis.util.js");
+const { closeRedis, getRedisClient } =
+  await import("../../../utils/redis.util.js");
 
 const AUTH0_ID = "auth0|ci-test-user";
+// Every checkout shares this DB, so their runs take turns (#1237). The expiry
+// covers a run that died holding it.
+const TURN_KEY = "job-redispatch-suite:turn";
+const TURN_MS = 120_000;
 const STALE = () => Date.now() - 30 * 60 * 1000;
 
 describe("JobRedispatchService — integration (#852)", () => {
@@ -51,6 +57,13 @@ describe("JobRedispatchService — integration (#852)", () => {
   let db!: ReturnType<typeof drizzle>;
   let organizationId!: string;
   let worker: Worker | null = null;
+
+  beforeAll(async () => {
+    const redis = getRedisClient();
+    while (!(await redis.set(TURN_KEY, "1", "PX", TURN_MS, "NX"))) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }, TURN_MS + 10_000);
 
   beforeEach(async () => {
     if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL not set");
@@ -69,6 +82,7 @@ describe("JobRedispatchService — integration (#852)", () => {
   });
 
   afterAll(async () => {
+    await getRedisClient().del(TURN_KEY);
     await closeJobsQueue();
     await closeRedis();
   });

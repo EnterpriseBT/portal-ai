@@ -15,12 +15,14 @@ import {
   MAIN_CONFIG,
   SLOTS,
   StackError,
+  assertLocalServer,
   assertSlotTarget,
   checkStack,
   claimSlot,
   downSlot,
   envFilesFor,
   readSlots,
+  redisUrlFor,
   releaseSlot,
   slotConfig,
   withStack,
@@ -102,8 +104,9 @@ const CASES = {
         .map(([key, value]) => (key.endsWith("Port") ? `port ${value}` : `${key} ${value}`))
     );
     assert.equal(new Set(all).size, all.length);
-    // The e2e stack's Redis (packages/e2e/scripts/e2e-stack.sh).
-    assert.ok(!SLOTS.some((n) => slotConfig(n).redisDb === 5));
+    // The e2e stack's Redis (packages/e2e/scripts/e2e-stack.sh) and the job
+    // redispatch suite's, which empties its queue.
+    assert.ok(!SLOTS.some((n) => [5, 6].includes(slotConfig(n).redisDb)));
   },
 
   "a claim takes the lowest free slot": (dir) => {
@@ -183,6 +186,47 @@ const CASES = {
     fs.appendFileSync(target, "MINE=1\n");
     assert.equal(writeEnvFile({ source, target, keys }), false);
     assert.match(fs.readFileSync(target, "utf8"), /MINE=1/);
+  },
+
+  "a key the target has no value for is filled from the source, line for line": (dir) => {
+    const source = path.join(dir, "main.env");
+    const target = path.join(dir, "wt.env");
+    fs.writeFileSync(source, "USER=me\nPASS='a#b $c'\nOTHER=1\n");
+    fs.writeFileSync(target, "USER=mine\nPASS=\nURL=x\n");
+    const args = { source, target, keys: { URL: "y" }, fill: ["USER", "PASS"] };
+    assert.equal(writeEnvFile(args), true);
+    assert.equal(fs.readFileSync(target, "utf8"), "USER=mine\nPASS='a#b $c'\nURL=y\n");
+    assert.equal(writeEnvFile(args), false);
+  },
+
+  "a linked env file becomes the worktree's own copy": (dir) => {
+    const source = path.join(dir, "main.env");
+    const target = path.join(dir, "wt.env");
+    fs.writeFileSync(source, "PORT=3001\nKEEP=1\n");
+    fs.symlinkSync(source, target);
+    assert.equal(writeEnvFile({ source, target, keys: { PORT: "3011" } }), true);
+    assert.equal(fs.readFileSync(source, "utf8"), "PORT=3001\nKEEP=1\n");
+    assert.equal(fs.lstatSync(target).isSymbolicLink(), false);
+    assert.equal(fs.readFileSync(target, "utf8"), "PORT=3011\nKEEP=1\n");
+  },
+
+  "the Redis number replaces any the URL already names": () => {
+    for (const url of ["redis://r:6379", "redis://r:6379/", "redis://r:6379/0", "redis://r:6379?db=2"]) {
+      assert.equal(redisUrlFor(url, 8), "redis://r:6379/8", url);
+    }
+    assert.equal(redisUrlFor("rediss://:p%40s@r:6379/3", 9), "rediss://:p%40s@r:6379/9");
+  },
+
+  "only a server on this machine is used": () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]", "postgres", "host.docker.internal"]) {
+      assertLocalServer("DATABASE_URL", `postgresql://u:p@${host}:5432/x`);
+    }
+    for (const host of ["db.abc.us-east-1.rds.amazonaws.com", "10.0.0.4"]) {
+      assert.throws(
+        () => assertLocalServer("DATABASE_URL", `postgresql://u:secret@${host}:5432/x`),
+        (err) => err.message.includes(host) && !err.message.includes("secret")
+      );
+    }
   },
 
   "only a slot's own database and Redis can be named": () => {

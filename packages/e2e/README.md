@@ -23,7 +23,7 @@ Put these in `packages/e2e/.env` (git-ignored — copy `.env.example`) so they l
 | `E2E_AUTH0_PASSWORD` | its password | — (required) |
 | `E2E_AUTH0_USERNAME_ADMIN` / `_PASSWORD_ADMIN` | the admin identity (#620) | — (multi-role only) |
 | `E2E_AUTH0_USERNAME_MEMBER` / `_PASSWORD_MEMBER` | the member identity (#620) | — (multi-role only) |
-| `E2E_BASE_URL` | the running web app (local target only); `worktree:up` sets a worktree's | `http://localhost:3000` |
+| `E2E_BASE_URL` | the running web app (local target only) for sign-in; `worktree:up` sets a worktree's. The specs read it only from the shell | `http://localhost:3000` |
 | `E2E_TARGET` | `local` · `app-dev` · `prod` | `local` |
 | `E2E_SIGN_IN_VIA` | `dev` (`/?e2e=1`) · `qa` (`/login?qa=1`); deployed targets are always `qa` | `dev` locally |
 | `E2E_IDENTITY` | the identity `e2e:auth` and the `login` spec sign in as | the owner |
@@ -99,6 +99,7 @@ npm run --workspace @portalai/e2e e2e:stack:down
 | `roles` | the owner invites an admin and a member; each joins through its invite link with exactly one membership; the member has no Members tab and gets a 403 inviting; the admin has Members but no Delete organization and gets a 403 deleting | 0 |
 
 Notes:
+- **Address.** The specs open `http://localhost:3000`, whatever `packages/e2e/.env` says, since in a worktree that file names its dev stack. To use another, export `E2E_BASE_URL`.
 - **One run per stack.** `roles` can't run twice on one stack, because an accepted invite can't be replayed. Run `e2e:stack:down` and `up` between runs.
 - **Sign-in path.** `E2E_SIGN_IN_VIA=qa` is needed because the preview build has no dev affordance. The stack bakes `VITE_AUTH0_QA_CONNECTION` from `E2E_QA_CONNECTION`.
 - **Failures.** Run locally, a failed spec leaves a trace, screenshots, video and the HTML report under `test-results/local/` and `playwright-report/`. In CI (where `CI` is set) there's no trace, no report, no page snapshot and no video, because each can hold a typed password and this repo's artifacts are public. CI uploads only the stack logs and failure screenshots, and a sign-in failure leaves the page on `about:blank` before its screenshot (#963).

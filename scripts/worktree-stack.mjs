@@ -30,6 +30,7 @@ import {
   MAIN_CONFIG,
   SLOTS,
   StackError,
+  assertLocalServer,
   assertSlotTarget,
   checkStack,
   claimSlot,
@@ -37,6 +38,7 @@ import {
   envFilesFor,
   portsOf,
   readSlots,
+  redisUrlFor,
   releaseSlot,
   slotConfig,
   slotOf,
@@ -91,6 +93,7 @@ function mainUrls() {
   const env = parseEnv(fs.readFileSync(path.join(mainRoot, "apps/api/.env"), "utf8"));
   for (const key of ["DATABASE_URL", "REDIS_URL"]) {
     if (!env[key]) throw new StackError(`${mainRoot}/apps/api/.env has no ${key}`, "set it there");
+    assertLocalServer(key, env[key]);
   }
   return {
     databaseUrl: env.DATABASE_URL,
@@ -127,7 +130,10 @@ const databaseExists = (url, name) =>
 
 async function onRedis(url, n, fn) {
   const { Redis } = mainRequire("ioredis");
-  const redis = new Redis(url, { db: n, lazyConnect: true, retryStrategy: () => null });
+  const redis = new Redis(redisUrlFor(url, n), { lazyConnect: true, retryStrategy: () => null });
+  if (redis.options.db !== n) {
+    throw new StackError(`Redis would use database ${redis.options.db}, not ${n}`, "report this as a bug");
+  }
   redis.on("error", () => {});
   try {
     await redis.connect();
@@ -210,7 +216,7 @@ async function claim(main) {
       if (held.length) {
         throw new StackError(
           `slot ${slot} still holds ${held.join(", ")}`,
-          `if no worktree uses it: npm run worktree:down -- ${slot}`
+          `if no worktree uses it, in this clone or another: npm run worktree:down -- ${slot}`
         );
       }
     }
@@ -232,15 +238,24 @@ async function claim(main) {
 
 // ── Test sign-in ────────────────────────────────────────────────────────────
 
-/** `--e2e` needs the test users' credentials; checked before any work. */
+const TEST_USER_KEYS = ["", "_ADMIN", "_MEMBER"].flatMap((who) => [
+  `E2E_AUTH0_USERNAME${who}`,
+  `E2E_AUTH0_PASSWORD${who}`,
+]);
+
+/** `--e2e` needs the test users' credentials, from the worktree's own file or
+ *  the main checkout's; checked before any work. */
 function checkTestUsers() {
-  const file = path.join(mainRoot, "packages/e2e/.env");
-  const env = fs.existsSync(file) ? parseEnv(fs.readFileSync(file, "utf8")) : {};
-  const missing = ["", "_ADMIN", "_MEMBER"]
-    .flatMap((who) => [`E2E_AUTH0_USERNAME${who}`, `E2E_AUTH0_PASSWORD${who}`])
-    .filter((key) => !env[key]);
+  const [own, main] = [root, mainRoot].map((at) => {
+    const file = path.join(at, "packages/e2e/.env");
+    return fs.existsSync(file) ? parseEnv(fs.readFileSync(file, "utf8")) : {};
+  });
+  const missing = TEST_USER_KEYS.filter((key) => !own[key] && !main[key]);
   if (missing.length) {
-    throw new StackError(`${file} has no ${missing.join(", ")}`, "see packages/e2e/README.md");
+    throw new StackError(
+      `${mainRoot}/packages/e2e/.env has no ${missing.join(", ")}`,
+      "see packages/e2e/README.md"
+    );
   }
 }
 
@@ -327,6 +342,8 @@ async function up(flag) {
       source: copy ? path.join(mainRoot, file) : null,
       target: path.join(root, file),
       keys,
+      // An earlier run may have copied the file before the test users existed.
+      fill: flag && file === "packages/e2e/.env" ? TEST_USER_KEYS : [],
     });
     if (wrote) say(`wrote ${file}`);
   }
