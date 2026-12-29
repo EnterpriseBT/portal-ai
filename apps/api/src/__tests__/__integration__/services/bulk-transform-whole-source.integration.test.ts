@@ -848,6 +848,14 @@ describe("whole-source transform staging (#1417)", () => {
         SELECT pg_backend_pid() AS pid`;
       watchdog.setPid(pid);
       await expect(other`SELECT pg_sleep(0.6)`).resolves.toBeDefined();
+      // `fired` is set while a check's signal query runs and reset when it
+      // signals nothing, so a single read can land mid-query (#1463). Stop
+      // the ticks and let the last check settle; a real signal keeps it set.
+      watchdog.stop();
+      const deadline = Date.now() + 2000;
+      while (watchdog.fired() && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
       expect(watchdog.fired()).toBe(false);
     } finally {
       watchdog.stop();
