@@ -455,6 +455,26 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     expect(names).toHaveLength(3);
   });
 
+  // #1470: a wide table holds its own entity's organization's rows, so a
+  // view is read only while its entity is in the view's organization.
+  it("serves no view whose entity belongs to another organization", async () => {
+    await db.execute(
+      sql`UPDATE "connector_entities" SET "organization_id" = ${otherOrgId} WHERE "id" = ${secretsEntityId}`
+    );
+    await db.execute(
+      sql`UPDATE "curated_views" SET "connector_entity_id" = ${secretsEntityId} WHERE "id" = ${parcelsViewId}`
+    );
+    await expect(query(`SELECT * FROM parcels_view`)).rejects.toMatchObject({
+      code: ApiCode.PORTAL_SQL_FORBIDDEN,
+    });
+    expect(
+      await portalSql.queryCuratedViewRecords(parcelsViewId, orgId, userId, {
+        limit: 10,
+        offset: 0,
+      })
+    ).toBeNull();
+  });
+
   it("agent SQL can't read the source view by name", async () => {
     await setFilterSql("amount > cost", ["amount", "cost"]);
     const build = await portalSql.resolveViewsForSession(

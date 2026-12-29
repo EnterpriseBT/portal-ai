@@ -1213,6 +1213,7 @@ export class PortalSqlServiceImpl {
       }
 
       const columns = await this.resolveOneViewColumns(view, client);
+      if (!columns) continue;
       usedKeys.add(view.key);
       result.push({ view, columns });
     }
@@ -1281,6 +1282,7 @@ export class PortalSqlServiceImpl {
       );
     }
     const sourceColumns = await this.resolveOneViewColumns(view, client);
+    if (!sourceColumns) return [];
     const served = { ...view, key: SOURCE_VIEW_KEY };
 
     if (!base) {
@@ -1328,6 +1330,7 @@ export class PortalSqlServiceImpl {
         : [];
     }
     const baseColumns = await this.resolveOneViewColumns(b, client);
+    if (!baseColumns) return [];
     const baseKeys = new Set(baseColumns.map((c) => c.normalizedKey));
     for (const key of collectViewFilterFields(view)) {
       if (!baseKeys.has(key)) return [];
@@ -1345,7 +1348,7 @@ export class PortalSqlServiceImpl {
     view: CuratedViewSelect,
     client: DbClient = db
   ): Promise<WideTableCachedColumn[]> {
-    return this.resolveOneViewColumns(view, client);
+    return (await this.resolveOneViewColumns(view, client)) ?? [];
   }
 
   /** #1248: an entity's live column names on its wide table, hidden
@@ -1372,7 +1375,26 @@ export class PortalSqlServiceImpl {
   private async resolveOneViewColumns(
     view: CuratedViewSelect,
     client: DbClient
-  ): Promise<WideTableCachedColumn[]> {
+  ): Promise<WideTableCachedColumn[] | null> {
+    // #1470: a wide table holds its entity's organization's rows with no
+    // org condition on the read, so a view whose entity is in another
+    // organization is absent.
+    const owner = (await (client as typeof db).execute(
+      sql`SELECT 1 FROM "connector_entities"
+          WHERE "id" = ${view.connectorEntityId}
+            AND "organization_id" = ${view.organizationId}`
+    )) as unknown as unknown[];
+    if (owner.length === 0) {
+      logger.error(
+        {
+          event: "portal-sql.view-entity-org-mismatch",
+          viewId: view.id,
+          organizationId: view.organizationId,
+        },
+        "Curated view's entity is not in its organization; serving it as absent"
+      );
+      return null;
+    }
     const stmt = await this.deps.statementCache.get(
       view.connectorEntityId,
       client
@@ -1438,6 +1460,7 @@ export class PortalSqlServiceImpl {
       );
     }
     const columns = await this.resolveOneViewColumns(view, client);
+    if (!columns) return null;
     return { set, view, columns };
   }
 
