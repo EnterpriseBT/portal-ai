@@ -1498,6 +1498,54 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect(second!.nextCursor).toBeNull();
     });
 
+    // #1470: sorting by creation time reads the record table too, which
+    // leaves out a deleted record. A wide row its delete left behind is
+    // never read, and never makes the view's filter fail.
+    it("keyset-pages by creation time without ever reading a deleted record's leftover row", async () => {
+      await setFilterSql("1000 / amount > 1", ["amount"]);
+      await db.execute(
+        sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_amount" = 0 WHERE "c_name" = 'loss'`
+      );
+      await db.execute(
+        sql`UPDATE "entity_records" SET "deleted" = ${Date.now()}, "deleted_by" = 'test' WHERE "id" IN (SELECT "entity_record_id" FROM ${sql.raw(`"er__${parcelsEntityId}"`)} WHERE "c_name" = 'loss')`
+      );
+      const first = await records({ limit: 1, sortBy: "created" });
+      const second = await records({
+        limit: 1,
+        sortBy: "created",
+        cursor: first!.nextCursor!,
+      });
+      const seen = [...first!.records, ...second!.records].map((r) => r.name);
+      expect(new Set(seen)).toEqual(new Set(["near", "far"]));
+      expect(second!.nextCursor).toBeNull();
+      expect(first!.total).toBe(2);
+    });
+
+    it.each([
+      [true, true],
+      [false, false],
+    ])(
+      "a source view that leaves out deleted records keeps its barrier (sorting by creation time: %s)",
+      (exposeCreated, barrier) => {
+        const { statements } = buildGuardedViewStatements({
+          viewId: "v1",
+          viewKey: "probe_view",
+          sourceName: "__src_probe",
+          connectorEntityId: parcelsEntityId,
+          organizationId: orgId,
+          projectedColumns: ["c_name"],
+          filterColumns: ["c_amount"],
+          renderedWhere: `w."c_amount" > 50`,
+          exposeCreated,
+          barrier: false,
+        });
+        const source = statements.find((d) =>
+          d.startsWith(`CREATE TEMP VIEW "__src_probe"`)
+        )!;
+        expect(source.includes("security_barrier")).toBe(barrier);
+      }
+    );
+
     it("narrows with the reader's search inside the view's rows", async () => {
       await setFilterSql("amount > cost", ["amount", "cost"]);
       const result = await records({ search: "ea" });
