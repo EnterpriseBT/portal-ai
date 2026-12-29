@@ -136,22 +136,23 @@ export class JobEventsService {
   }
 
   /**
-   * Whether the organization already runs its cap of jobs under `type`'s cap
-   * key, leaving out `jobId` (#1459). The agent's bulk tools read it after
-   * enqueueing, to say a job will wait rather than that it started. Unlocked
-   * and advisory: {@link activateWithinOrgCap} is what admits or holds a job.
+   * Whether `jobId` would wait for a slot under `type`'s cap key: the
+   * organization's running jobs and its older waiting ones fill its cap
+   * (#1459). The agent's bulk tools read it after enqueueing, to say a job
+   * will wait rather than that it started. Unlocked and advisory:
+   * {@link activateWithinOrgCap} is what admits or holds a job.
    */
   static async atOrgCap(
     organizationId: string,
     type: JobSelect["type"],
     jobId: string
   ): Promise<boolean> {
-    const running = await DbService.repository.jobs.countActiveForOrg(
+    const ahead = await DbService.repository.jobs.countAheadForOrg(
       organizationId,
       typesUnderCapKey(type),
       jobId
     );
-    return running >= orgJobCap(JOB_CAP_KEY[type]);
+    return ahead >= orgJobCap(JOB_CAP_KEY[type]);
   }
 
   /**
@@ -160,10 +161,14 @@ export class JobEventsService {
    * transition, with `patch` as for {@link transition}.
    *
    * One transaction takes a per-organization, per-key advisory lock, counts
-   * the organization's `active` jobs under the key (leaving out this job, so
-   * a re-delivery after a lost execution never waits behind itself), and
-   * either applies the `active` patch, clearing any waiting reason, or marks
-   * the row `org_limit`. The lock is what keeps two workers, in any process,
+   * the jobs ahead of this one under the key (the organization's `active`
+   * jobs, and its waiting ones created before this one, so slots go out in
+   * creation order), and either applies the `active` patch, clearing any
+   * waiting reason, or marks the row `org_limit`. A row already `active` is
+   * a re-delivery after a lost execution: it already holds its slot, so it
+   * resumes without a check. Counting it against the others would hold back
+   * every re-delivered job of an organization over its cap (a lowered cap,
+   * rows started before the cap) while their rows stayed active. The lock is what keeps two workers, in any process,
    * from both admitting the job that goes over the cap. Events are published
    * after commit: `active` on admission, and `pending` with the waiting
    * reason the first time a job is held back.
@@ -178,7 +183,7 @@ export class JobEventsService {
     patch: Parameters<typeof JobEventsService.transition>[2] = {}
   ): Promise<boolean> {
     const row = await DbService.repository.jobs.findById(jobId);
-    if (!row) {
+    if (!row || row.status === "active") {
       await this.transition(jobId, "active", patch);
       return true;
     }
@@ -191,13 +196,13 @@ export class JobEventsService {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(${JOB_ORG_CAP_LOCK_NAMESPACE}::int, hashtext(${`${row.organizationId}:${capKey}`}))`
       );
-      const running = await DbService.repository.jobs.countActiveForOrg(
+      const ahead = await DbService.repository.jobs.countAheadForOrg(
         row.organizationId,
         capTypes,
         jobId,
         tx
       );
-      if (running >= cap) {
+      if (ahead >= cap) {
         const marked = await DbService.repository.jobs.markWaiting(
           jobId,
           "org_limit",

@@ -169,6 +169,67 @@ describe("per-organization job cap (#1459)", () => {
       await expect(activate(id)).resolves.toBe(true);
     });
 
+    // #1459 code review: an organization can have more active rows than its
+    // cap (a lowered cap, or rows started before the cap shipped). Each
+    // re-delivery counted the others and was held back while its own row
+    // stayed active, so none ever finished.
+    it("resumes every re-delivered active row, even over the cap", async () => {
+      const first = await seedJob(orgA, "bulk_geocode", "active");
+      const second = await seedJob(orgA, "bulk_transform", "active");
+
+      await expect(activate(first)).resolves.toBe(true);
+      await expect(activate(second)).resolves.toBe(true);
+      expect((await jobRow(first)).status).toBe("active");
+      expect((await jobRow(second)).status).toBe("active");
+    });
+
+    // #1459 code review: a freed slot goes to the job that has waited
+    // longest, not to whichever job a worker happened to pick up first.
+    it("admits waiting jobs in creation order", async () => {
+      const running = await seedJob(orgA, "bulk_transform", "active");
+      const older = await seedJob(orgA, "bulk_geocode");
+      await db
+        .update(schema.jobs)
+        .set({ created: Date.now() - 60_000 } as never)
+        .where(eq(schema.jobs.id, older));
+      await expect(activate(older)).resolves.toBe(false);
+
+      // The running job finishes; a newer job is picked up before the
+      // older one's re-check.
+      await db
+        .update(schema.jobs)
+        .set({ status: "completed" } as never)
+        .where(eq(schema.jobs.id, running));
+      const newer = await seedJob(orgA, "bulk_action");
+      await expect(
+        JobEventsService.atOrgCap(orgA, "bulk_action", newer)
+      ).resolves.toBe(true);
+      await expect(activate(newer)).resolves.toBe(false);
+      expect((await jobRow(newer)).waitingReason).toBe("org_limit");
+
+      await expect(activate(older)).resolves.toBe(true);
+      expect((await jobRow(older)).status).toBe("active");
+    });
+
+    it("doesn't wait behind an older job of another cap key or organization", async () => {
+      for (const [org, type] of [
+        [orgA, "connector_sync"],
+        [orgB, "bulk_geocode"],
+      ] as const) {
+        const waiting = await seedJob(org, type);
+        await db
+          .update(schema.jobs)
+          .set({
+            created: Date.now() - 60_000,
+            waitingReason: "org_limit",
+          } as never)
+          .where(eq(schema.jobs.id, waiting));
+      }
+      const id = await seedJob(orgA, "bulk_geocode");
+
+      await expect(activate(id)).resolves.toBe(true);
+    });
+
     it("counts only the job's cap key", async () => {
       await seedJob(orgA, "bulk_transform", "active");
       const sync = await seedJob(orgA, "connector_sync");

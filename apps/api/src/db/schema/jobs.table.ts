@@ -100,6 +100,13 @@ export const jobs = pgTable(
     index("jobs_org_type_active_idx")
       .on(table.organizationId, table.type)
       .where(sql`${table.status} = 'active'`),
+    // The same count also takes the organization's older waiting jobs under
+    // the key, so a freed slot goes to the one that has waited longest.
+    index("jobs_org_type_waiting_idx")
+      .on(table.organizationId, table.type, table.created)
+      .where(
+        sql`${table.status} = 'pending' AND ${table.waitingReason} IS NOT NULL`
+      ),
     check(
       "jobs_waiting_reason_check",
       sql`${table.waitingReason} IN ('org_limit')`

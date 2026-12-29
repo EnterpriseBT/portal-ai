@@ -338,30 +338,45 @@ export class JobsRepository extends Repository<
   }
 
   /**
-   * How many of an organization's jobs of `types` are `active`, leaving out
-   * `excludeJobId` (#1459). The per-org cap's count: a job re-delivered
-   * after its process died is still `active` and mustn't count itself.
-   * Served by the partial index `jobs_org_type_active_idx`.
+   * How many of an organization's jobs of `types` stand ahead of `jobId` for
+   * a slot under their cap key (#1459): every `active` one, and every one
+   * created before it that is already waiting (`pending` with a waiting
+   * reason), so slots go out in creation order. `jobId` never counts itself:
+   * a job re-delivered after its process died is still `active`. A job
+   * whose row isn't found counts no waiting jobs. Served by the partial
+   * indexes `jobs_org_type_active_idx` and `jobs_org_type_waiting_idx`.
    */
-  async countActiveForOrg(
+  async countAheadForOrg(
     organizationId: string,
     types: JobSelect["type"][],
-    excludeJobId: string,
+    jobId: string,
     client: DbClient = db
   ): Promise<number> {
-    const [row] = await (client as typeof db)
-      .select({ count: sql<number>`count(*)::int` })
+    const scope = and(
+      eq(jobs.organizationId, organizationId),
+      inArray(jobs.type, types),
+      sql`${jobs.id} <> ${jobId}`,
+      this.notDeleted()
+    );
+    const active = (client as typeof db)
+      .select({ count: sql<number>`count(*)::int`.as("count") })
+      .from(this.table)
+      .where(and(scope, eq(jobs.status, "active")));
+    const waiting = (client as typeof db)
+      .select({ count: sql<number>`count(*)::int`.as("count") })
       .from(this.table)
       .where(
         and(
-          eq(jobs.organizationId, organizationId),
-          inArray(jobs.type, types),
-          eq(jobs.status, "active"),
-          sql`${jobs.id} <> ${excludeJobId}`,
-          this.notDeleted()
+          scope,
+          eq(jobs.status, "pending"),
+          sql`${jobs.waitingReason} IS NOT NULL`,
+          sql`(${jobs.created}, ${jobs.id}) < (SELECT j.created, j.id FROM jobs j WHERE j.id = ${jobId})`
         )
       );
-    return row?.count ?? 0;
+    const [row] = await (client as typeof db).execute<{ count: number }>(
+      sql`SELECT (${active}) + (${waiting}) AS count`
+    );
+    return Number(row?.count ?? 0);
   }
 
   /**
