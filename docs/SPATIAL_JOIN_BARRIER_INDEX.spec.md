@@ -2,8 +2,9 @@
 
 **Issue:** [EnterpriseBT/portal-ai#1470](https://github.com/EnterpriseBT/portal-ai/issues/1470) · Bug · **Discovery:** `docs/SPATIAL_JOIN_BARRIER_INDEX.discovery.md`
 
-This spec pins three changes, all in `apps/api`:
+This spec pins four changes, in `apps/api` apart from one field check in `apps/web` and one Help entry in `packages/core`:
 - wide tables hold live rows only;
+- wide tables never hold a shape with a coordinate that isn't a finite number;
 - session views carry a barrier only when a filter hides rows;
 - the row-safe allow-list gains one checked spatial join form, lifted in every session that runs caller SQL.
 
@@ -22,10 +23,14 @@ It adds migration `0174`. #1469 merges first, and both ship in the same prod rel
    `__src_<n>` has no `WHERE` and no barrier, so `sourceBarrier` and `isRowSafeFilterSql` go.
 5. **One allow-list function, `rowSafeStatement`, decides every lift.** It replaces `rowSafeSelect` and adds one join form (Surface). Its spatial predicates are `ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_DWithin` and `&&`. Each takes 4326-typed geometry columns or one of four SRID-4326 constant forms, and a distance must be a non-negative numeric literal.
 6. **Every session that runs caller SQL lifts the same way:** `runSqlQuery`, `explainSqlQuery`, tiles and dissolve. `barriersSafeToLift` returns every view to lift, and the cost probe lifts exactly what the run lifts.
-7. **The join form is lifted only after a boot check passes.** It fails closed: if the check fails, the join form keeps its barriers and the API still boots. The check reads GEOS (`postgis_geos_version()` ≥ 3.13.0; app-dev and prod run 3.13.0) and runs every predicate over the shape corpus on the live database. The join lift is a speed feature, and a residency install on another PostGIS shouldn't lose its API over it; the barrier is the safe state.
+7. **The join form is lifted only after a boot check passes.** It fails closed: if the check fails, the join form keeps its barriers and the API still boots. The check reads GEOS (`postgis_geos_version()` ≥ 3.13.0; app-dev and prod run 3.13.0) and runs every predicate over the shape corpus on the live database. The join lift is a speed feature, and a residency install on another PostGIS shouldn't lose its API over it; the barrier is the safe state. The check's corpus holds finite shapes only: a shape with a non-finite coordinate can't be in a wide table (decision 9), and a test pins that refusal instead.
 8. **Public wording stays behaviour-only until #1469 ships.** Docs, comments, test names and commits say what changes, not how the gap worked.
+9. **A wide table never holds a shape with an infinite or NaN coordinate** (decided 2026-12-29, after slice 6). A spatial condition can raise an error on such a shape: `ST_Intersects` between `LINESTRING(0 0, Infinity 0)` and an ordinary line does, on GEOS 3.14.1. A lifted join could then fail because of a row a view's filter hides. Today's GeoJSON write path stores that line (a GeoJSON coordinate of `1e999` parses as infinity), and a transform's cast can store `NaN`. So every write path treats such a shape as a geometry that can't be stored, and a `CHECK` on every geometry column refuses whatever a path misses (Surface → Finite geometries).
 
 ### Confirmed at spec review (2026-12-29)
+
+After slice 6 (2026-12-29): finite coordinates are enforced at write and by a `CHECK` (decision 9), rather than dropping `ST_Intersects` from the form or keeping every join barriered.
+
 
 1. **`deleted` is dropped in this release.** During the drain, an old task fails closed on a missing column. That beats an old task writing a tombstone that the new guard-free views would show. There is no production data at stake.
 2. **The agent prompt names the index-served shapes.** `system.prompt.ts:1390` lists the uncast geometry predicates as the shapes that use the index. A `::geography` distance is plain SQL that doesn't use the index.
@@ -40,6 +45,7 @@ It adds migration `0174`. #1469 merges first, and both ship in the same prod rel
 - Session view DDL in `portal-sql.service.ts`, and the `deleted` predicates in `wide-table.repository.ts` and `bulk-transform.service.ts`.
 - `rowSafeStatement` (parse util), `barriersSafeToLift` and `liftBarriersOf` (service), and the four session callers.
 - `SpatialPredicateCheckService` plus `SPATIAL_SHAPE_CORPUS`.
+- Finite geometries: the geometry audit, the reconciler's per-column `CHECK`, the `json → geometry` preflight, the refusal copy, the web field check, a Help troubleshooting entry, and a step in migration 0175.
 - Tests, the 1M × 1K measurement, `DEPLOYMENT_SECURITY_REVIEW.md`, the agent prompt line, and the release note.
 
 ### Out of scope
@@ -87,6 +93,54 @@ Every caller is renamed in the same commit: the delete tool `:126`, `record-batc
 
 The reap query at `:321` becomes the `DELETE` form. Boot's `reconcileAll` heals every table.
 
+### Finite geometries
+
+A shape is **finite** when every X and Y coordinate is a finite number. Z and M aren't checked: no predicate in the join form reads them.
+
+**The expression.** One helper owns it, `finiteGeometrySql(expr: string): string` in `wide-table-reconciler.service.ts`, and the audit, the `CHECK` and the preflight all call it:
+
+```sql
+ST_Length(ST_MakeLine(ARRAY[ST_Points(<g>), ST_Points(<g>)])) < 'Infinity'::float8
+```
+
+Why it's sufficient:
+- `ST_Points` lists every coordinate of every part: rings, holes, collection members and curves.
+- The line through that list twice has a segment from every coordinate to the next, plus one from the last back to the first. So even a single point contributes a segment of its own.
+- Any NaN coordinate makes its segments NaN, and so the sum. An infinite one makes the sum infinite, or NaN when `+∞` meets `-∞`.
+- Postgres sorts NaN above every number, so `< 'Infinity'` refuses NaN as well as `∞`. The length is never negative, so one comparison is enough.
+- An empty shape has length 0 and passes. A NULL gives NULL, which a `CHECK` passes.
+- A bounding-box test (`ST_XMax(g) < 'Infinity'`, …) is not enough: a box can skip a NaN coordinate.
+
+It runs in PostGIS's own C code, with no GEOS call: about 27 µs for a 100-vertex polygon, the same order as the `ST_MakeValid` every GeoJSON write already runs. The one false refusal is a coordinate above about 1e154, whose segment length overflows. No coordinate system has such a value.
+
+**Write paths.** A non-finite shape is handled exactly as a geometry that can't be stored is today, path by path:
+
+| Path | Today, for a geometry that can't be stored | Change |
+|---|---|---|
+| Sync and file import (`upsertMany` → `GeometryAuditService.auditBatch`) | The row is skipped and reported (`GEOMETRY_INVALID_ON_IMPORT`); the import carries on. | The audit classifies a parsed shape that isn't finite as `rejected`, with reason `geometry has a coordinate that isn't a finite number`. |
+| Record create, edit and batch write (`RecordWriteService`, `record-batch-write`, `assertNoRejectedGeometry`) | 400 `GEOMETRY_INVALID_ON_IMPORT` naming the field; nothing is written. | Same audit, so the same 400. |
+| Revalidation (`revalidation.processor.ts`) | Counted in `geometryRejected` and listed. | Same audit. |
+| Bulk geocode (`updatePartial`) | Same audit. | None: a provider's point is finite, and the audit would refuse one that isn't. |
+| Bulk transform writes (`upsertSuccesses`, `updateInPlace`, `fillByColumn`) | The in-database cast fails the target's batch: each record in it is reported `BULK_TRANSFORM_TARGET_UPSERT_FAILED` with Postgres's reason. | The `CHECK` refuses the batch the same way (`23514`), naming the constraint. |
+| Column type change, `json → geometry` (`preflightJsonToGeometry`, `convertGeometryColumnType`) | The preflight lists rows that don't parse, and the route refuses with 422. | The preflight also lists rows whose parsed shape isn't finite. |
+
+**The `CHECK`.** Each geometry column gets `er__<id>__<h>_finite CHECK (<finiteGeometrySql(column)>)`. `<h>` is the first 14 hex characters of the md5 that `gistIndexName` uses, so the name is exactly 63 bytes and a long column name is never truncated into another's. A name with the column itself would pass 63 bytes for any column over 14 characters.
+
+It's added `NOT VALID`, so adding it never scans the table. Rows already there are made finite first, in the same transaction, wherever any could exist. New writes are checked whether or not the constraint is validated.
+- `applyAdds`: added with the column's GiST index. A new column is all NULL, so nothing needs blanking.
+- `convertGeometryColumnType`: `json → geometry` adds it after the rewrite (the preflight has refused non-finite rows). `geometry → json` drops it before the `ALTER … TYPE`, since the expression can't take `jsonb`.
+- `ensureTable`: for each geometry column whose `CHECK` is missing (a table an older task created mid-rollout), it sets non-finite values to NULL, then adds the `CHECK`. It's idempotent like the org check, looked up by name in `pg_constraint`.
+
+**What the user sees.** The code stays `GEOMETRY_INVALID_ON_IMPORT`. Its message in `wide-table-rejection.util.ts` becomes "is not a geometry that can be stored (expected a GeoJSON geometry object with finite coordinates, or null)", with "are not geometries…" for several fields.
+- **`apps/web/src/utils/record-field-serialization.util.ts` changes.** `geoJsonGeometryError` refuses any coordinate that isn't a finite number: "GeoJSON coordinates must be finite numbers". Without it, `JSON.parse` turns `1e999` into `Infinity`, which `JSON.stringify` sends as `null`, so the API refuses the shape with a less precise reason.
+- **`packages/core/src/content/troubleshooting.util.ts` gains an entry.**
+  - Symptom: a record's map shape is refused when saved, or an import skips records for their shape.
+  - Cause: the value isn't a GeoJSON geometry that can be stored. It doesn't parse, or a coordinate isn't a finite number.
+  - Fix: correct the value at its source, or edit the record. Editing needs permission to edit the entity's records.
+
+  Its findability alias is "geometry can't be stored".
+- **Release note.** The existing `kind: fix` note gains: "A map shape with a coordinate that isn't a finite number is refused, like any shape that can't be stored."
+
 ### Session views — `apps/api/src/services/portal-sql.service.ts`
 
 | Symbol | Contract |
@@ -98,6 +152,7 @@ The reap query at `:321` becomes the `DELETE` form. Boot's `reconcileAll` heals 
 | `buildGuardedView` `:2538`, `buildComposedGuardedView` `:2600` | Stop computing `sourceBarrier`. The composed base keeps its #1419 rule. |
 | `createdJoinSql` `:628` | Unchanged; the keyset index needs `r.deleted IS NULL`. |
 | `viewSafeWithoutBarrier` `:545` | Replaced by `barriersSafeToLift`. |
+| `SessionViewBuild.barrierViewColumns` | Replaced by `viewColumns` (column types of every curated session view, filtered or not) and `barrierViews` (the keys of those with a barrier). After slice 5 an unfiltered view has no barrier, and a join of a filtered and an unfiltered view must still parse. |
 | `OpenSqlSessionOptions.liftBarrierOf?: string \| null` `:816` | Becomes `liftBarriersOf?: ReadonlyArray<string>`. `openSqlSession` runs `ALTER VIEW pg_temp.<v> RESET (security_barrier)` for each, before `beforeRole`. |
 
 ```ts
@@ -117,7 +172,8 @@ Callers:
 - **`runSqlQuery` `:2766`** passes `barriersSafeToLift(build, cleaned)` when `params.view` is absent, and `[]` when it's present. Its server wrappers are the implicit `LIMIT`, `ORDER BY` of output columns, `LIMIT 0` describe and `count(*)`. None adds a condition on a row.
 - **`explainSqlQuery` `:2990`** passes the same value for the same SQL.
 - **Tiles `portal-map-tile.service.ts:1281`** pass `{ geometryColumn: "geom" }`.
-- **Dissolve `dissolve-precompute.processor.ts:284`, `:308`** pass it for the pipeline SQL.
+- **Dissolve `dissolve-precompute.processor.ts:284`, `:308`** pass it for the pipeline SQL. The two band queries wrap the pipeline in `WITH src AS (…)` and filter its output with `NOT ST_IsEmpty(…ST_SimplifyPreserveTopology(src.geom…))` and `ST_MakeValid(ST_SnapToGrid(…))`. Over a lifted view, those conditions could run on rows the view hides, so both become `WITH src AS MATERIALIZED (…)`. The count pass's only condition is `src.geom IS NOT NULL`, which can't fail.
+- **Tile wrappers need no change.** Each reads the pipeline behind a `LIMIT`, a `GROUP BY` or a window function, so no wrapper condition reaches the view. The one condition before those boundaries is `src.geom && <envelope>`, which can't fail.
 
 `resolveScopeHash` changes with the DDL, so every stored dissolve rebuilds once.
 
@@ -175,7 +231,9 @@ export class SpatialPredicateCheckService {
 
 The probe:
 1. Reads `postgis_geos_version()` and compares the numeric prefix with `MIN_GEOS`.
-2. For each predicate, runs one statement over every ordered pair of `SPATIAL_SHAPE_CORPUS`. Corpus: valid and invalid polygons, a bowtie, a ring with a spike, `GEOMETRYCOLLECTION`s, empty shapes of each type, `ST_MakeValid` outputs, ±180/±90 extremes. `ST_DWithin` runs at distances `0` and `1e9`.
+2. For each predicate, runs one statement over every ordered pair of `SPATIAL_SHAPE_CORPUS`. Corpus: valid and invalid polygons, a bowtie, a ring with a spike, `GEOMETRYCOLLECTION`s, empty shapes of each type, `ST_MakeValid` outputs, ±180/±90 extremes, an out-of-range finite coordinate. `ST_DWithin` runs at distances `0` and `1e9`.
+
+The corpus is finite shapes only, because a wide table can't hold any other (Finite geometries). Instead of a non-finite shape, the corpus integration test pins that refusal: inserting a shape with an infinite or a NaN coordinate into a wide table's geometry column fails `23514`. A 24-shape version of this corpus ran clean on GEOS 3.14.1 on 2026-12-29.
 
 Any error or a low version sets `ok: false`.
 
@@ -195,16 +253,23 @@ Logging and wiring:
 2. `ALTER TABLE … DROP COLUMN "deleted"`, which drops 0173's partial `__source_id_unique`.
 3. `CREATE UNIQUE INDEX "<t>__source_id_unique" ON <t> ("source_id")`. Two live rows under one key fail the migration and roll every table back, as 0173 does.
 4. `ADD CONSTRAINT "<t>__org_check" CHECK ("organization_id" = <org>)`. The org comes from `connector_entities` by the id in the table name, deleted entities included. A table with no entity row gets `RAISE NOTICE` and is skipped.
+5. For each `geometry` column (from `pg_attribute`) whose `_finite` `CHECK` is missing, on every `er\_\_%` table, with or without `deleted`:
+   - `UPDATE … SET <col> = NULL WHERE NOT (<finite expression>)`, the expression `finiteGeometrySql` writes, as literal text;
+   - `ADD CONSTRAINT "<t>__<h>_finite" CHECK (…) NOT VALID`.
 
-A second run finds no table with `deleted` and does nothing.
+   `<h>` is computed in SQL as `left(md5(<column name>), 14)`, matching the reconciler. A test pins that `pg_get_constraintdef` of a migrated column equals the one `ensureTable` writes.
 
-**Locking.** Each table holds `ACCESS EXCLUSIVE` from its first `DELETE` until the migration commits, and 0173 runs in the same deploy just before it. Every wide table therefore refuses reads and writes from 0173's first `DROP INDEX` until 0174 commits. That takes seconds at current sizes; the `DELETE`s and the `CHECK` scan add one pass per table.
+   A blanked value stays in its record's stored data. The next revalidation of that entity reports it as a geometry that can't be stored. There is no production data to lose (2026-12-21).
+
+A second run finds no table with `deleted`, and no geometry column without its `CHECK`, so it does nothing.
+
+**Locking.** Each table holds `ACCESS EXCLUSIVE` from its first `DELETE` until the migration commits, and 0173 runs in the same deploy just before it. Every wide table therefore refuses reads and writes from 0173's first `DROP INDEX` until 0174 commits. That takes seconds at current sizes. The `DELETE`s and the org `CHECK` scan add one pass per table. Step 5 adds one more pass per geometry column, the blanking `UPDATE` (about 2.7 s per 100K rows of 100-vertex polygons); its `CHECK` is `NOT VALID`, so it scans nothing more.
 
 **Pre-release check.** Run it read-only on prod, via `portalops db psql --env prod --confirm-prod`. Expect zero rows of a wide table whose `organization_id` differs from its entity's. A non-zero count fails 0174, and with it the deploy.
 
 **Rolling deploy.** Old tasks still read and write `deleted` until they drain. Their session reads and tombstone writes fail during that window. A table an old task creates is healed by the next `ensureTable`: boot reconcile, or that entity's next sync.
 
-**Release (decided 2026-12-29).** The migration shipped as `0175_wide-table-live-rows-only` (#1459 holds `0174`). `deleted` is dropped in this release. Wide-table reads and writes from old tasks fail until those tasks drain, and that is accepted; the deploy runs at a quiet time. Before the release, run the pre-release check above on prod: zero wide-table rows whose `organization_id` differs from their entity's.
+**Release (decided 2026-12-29).** The migration shipped as `0175_wide-table-live-rows-only` (#1459 holds `0174`). Step 5 is added to that same unreleased file. `deleted` is dropped in this release. Wide-table reads and writes from old tasks fail until those tasks drain, and that is accepted; the deploy runs at a quiet time. Before the release, run the pre-release check above on prod: zero wide-table rows whose `organization_id` differs from their entity's.
 
 No seed change.
 
@@ -224,6 +289,9 @@ Run from `apps/api`: `npm run test:unit -- --testPathPattern <file>` and `npm ru
   - a schema-qualified `public.st_intersects`.
 
   Today's single-view cases still pass. ≈ 40.
+- `__tests__/utils/wide-table-rejection.util.test.ts`: the new message. ≈ 1.
+- `apps/web` `__tests__/record-field-serialization.test.ts`: `geoJsonGeometryError` refuses `Infinity`, `-Infinity` and `NaN` at any depth, including a `GeometryCollection` member, and accepts finite coordinates. ≈ 4.
+- `packages/core` Help tests: the new troubleshooting entry is found by "geometry can't be stored" (`help-findability.test.ts`). ≈ 1.
 - `__tests__/services/spatial-predicate-check.service.test.ts` (new): version compare (`3.12.2` refused, `3.13.0` and `3.14.1` accepted); a query error gives `ok: false` and doesn't throw; `joinsAllowed` is false before the probe. ≈ 6.
 - `__tests__/services/portal-map-tile.service.test.ts`, `portal-sql-scope-hash.test.ts`: `liftBarriersOf` passthrough; the hash changes with the DDL. ≈ 4.
 - `__tests__/record-delete-wide-row.guard.test.ts`, `db/repositories/wide-table-reap-cascade.test.ts`, `wide-table-id-chunking.test.ts`, `queues/processors/entity-record-clear.processor.test.ts`, the adapter and tool tests: renamed methods; the guard now requires `deleteByEntityRecordIds(`. ≈ 8 edits.
@@ -249,8 +317,20 @@ Run from `apps/api`: `npm run test:unit -- --testPathPattern <file>` and `npm ru
 - `__integration__/services/wide-table-reconciler.service.integration.test.ts`: the new table shape, `CHECK` and full index; a legacy table (with `deleted`, partial index, tombstones) is healed; a row with another org is refused by the `CHECK`. ≈ 5.
 - `__integration__/db/wide-table-live-rows-only.integration.test.ts` (new, replaces `wide-table-source-id-partial.integration.test.ts`): 0174 on legacy fixtures, a second run as a no-op, and a two-live-rows rollback. ≈ 5.
 - `__integration__/queues/dissolve-precompute.processor.integration.test.ts`: a filtered-view dissolve still builds. ≈ 1.
+- Finite geometries (≈ 12):
+  - `__integration__/services/geometry-audit.integration.test.ts`: a line with an infinite coordinate is `rejected`; a finite out-of-range shape is not.
+  - The wide-table repository suite: an upsert of a GeoJSON line with a `1e999` coordinate skips and reports the row.
+  - The record write route suite: a create with it is refused 400 `GEOMETRY_INVALID_ON_IMPORT`, naming the field.
+  - The reconciler suite:
+    - a geometry column gets its `_finite` `CHECK` from `applyAdds`, and from `ensureTable` when missing;
+    - `ensureTable` blanks a non-finite value first;
+    - infinity and NaN inserts fail `23514`;
+    - `geometry → json` drops the check, and `json → geometry` restores it;
+    - the preflight lists a non-finite row.
+  - The bulk transform suite: a transform writing `LINESTRING(0 0, NaN 0)` fails its target batch, and nothing is written.
+  - `wide-table-live-rows-only.integration.test.ts`: step 5 blanks a non-finite value and adds the check; a second run is a no-op; the migrated definition equals `ensureTable`'s.
 
-**Totals ≈ 95 cases** (≈ 64 new, the rest edits). Plans and timings are never asserted in suites.
+**Totals ≈ 113 cases** (≈ 82 new, the rest edits). Plans and timings are never asserted in suites.
 
 ## Acceptance criteria
 
@@ -259,6 +339,7 @@ Measured as in discovery: synthetic data, 1% deleted, filters hiding about half,
 - [ ] The same join with both views filtered is ≤ 1.5 s (discovery: 697 ms).
 - [ ] `ILIKE`, `ST_DWithin` around a point, a non-row-safe tile over an unfiltered view, and a tile over a SQL-filtered view with a non-row-safe filter are each within 2× pre-#1469, at 1M.
 - [ ] No session read returns a deleted record, and no wide table has a `deleted` column after deploy.
+- [ ] Every geometry column of every wide table has its `_finite` `CHECK` after deploy, and every write path refuses a shape with an infinite or NaN coordinate as a geometry that can't be stored.
 - [ ] A caller condition that fails on a filter-hidden row still never fails (#1419), lifted or not.
 - [ ] With the boot probe failing, the join form keeps its barriers and the API serves.
 - [ ] App-dev logs `portal-sql.spatial-join-lift-ok` with GEOS 3.13.0 after deploy; prod likewise after the release.
@@ -277,12 +358,14 @@ Measured as in discovery: synthetic data, 1% deleted, filters hiding about half,
   - `apps/api/drizzle/0174_wide-table-live-rows-only.sql` (+ journal and snapshot)
   - `apps/api/src/services/spatial-predicate-check.service.ts`
   - `apps/api/src/constants/spatial-shape-corpus.constants.ts`
+  - a troubleshooting entry in `packages/core/src/content/troubleshooting.util.ts`
   - three new test files (above)
   - `release-notes/unreleased/1470-spatial-join-barrier-index.md`
 - **Edit:**
   - `portal-sql.service.ts`, `portal-sql-parse.util.ts`, `portal-map-tile.service.ts`
   - `dissolve-precompute.processor.ts`
   - `wide-table.repository.ts`, `wide-table-reconciler.service.ts`, `bulk-transform.service.ts`
+  - `geometry-audit.service.ts`, `utils/wide-table-rejection.util.ts`, `apps/web/src/utils/record-field-serialization.util.ts`, the release note
   - the delete callers listed above
   - `index.ts`
   - `prompts/system.prompt.ts` (`:1390`): name the uncast geometry predicates (`ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_DWithin` in SRID units, `&&`) as the index-served shapes; a `::geography` distance doesn't use the index
@@ -297,5 +380,7 @@ Measured as in discovery: synthetic data, 1% deleted, filters hiding about half,
 2. the reconciler shape and the heal;
 3. migration 0174;
 4. barrier-free unfiltered and `__src` views;
-5. `rowSafeStatement` with the boot check and corpus;
-6. `barriersSafeToLift` across the four callers, plus the docs, prompt and release note, with the 1M × 1K measurement recorded in the PR.
+5. `rowSafeStatement` (landed as plan slice 6);
+6. finite geometries at write and by `CHECK`, with migration 0175's step 5 (plan slice 7);
+7. the boot check and corpus with `barriersSafeToLift` across the four callers (plan slice 8);
+8. the docs, prompt and measurement (plan slice 9).

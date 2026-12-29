@@ -4,7 +4,7 @@
 
 Spec: `docs/SPATIAL_JOIN_BARRIER_INDEX.spec.md`. Discovery: `docs/SPATIAL_JOIN_BARRIER_INDEX.discovery.md`. Issue: #1470. It builds on #1469 (this branch's base, unmerged), which merges first; both ship in one release.
 
-The work is eight slices. Each sits behind a green test suite, leaves the repo compilable, and lands as **one commit on `fix/1470-spatial-join-barrier-index`**. Everything goes in one PR (`docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
+The work is nine slices. Each sits behind a green test suite, leaves the repo compilable, and lands as **one commit on `fix/1470-spatial-join-barrier-index`**. Everything goes in one PR (`docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
 
 Run only the touched files; CI shards the rest:
 
@@ -23,8 +23,8 @@ Each slice runs the same loop:
 **Sequencing rationale**
 - **1–4 make the data structural.** Deleted rows leave wide tables, then the `deleted` column goes, then the org check is added, then the migration brings existing tables along. Views still carry their guards and barriers throughout, so each step is safe alone.
 - **5** removes the guards and barriers that now hide nothing. It needs 1–4, because a view with no guard is only correct once the table holds nothing to hide.
-- **6–7** build the join lift: the grammar (pure), then the boot check together with its only consumer, the wiring, so no commit leaves an unused export.
-- **8** is docs, the prompt and the measurement.
+- **6–8** build the join lift. First the grammar (pure). Then finite geometries (added 2026-12-29, after slice 6): a spatial condition can raise an error on a shape with a non-finite coordinate, so wide tables must never hold one before any join is lifted. Last, the boot check together with its only consumer, the wiring, so no commit leaves an unused export.
+- **9** is docs, the prompt and the measurement.
 
 ---
 
@@ -188,17 +188,50 @@ Each slice runs the same loop:
 
 **Done when:** the full accept/refuse table passes, and no session lifts a join yet.
 
-**Risk:** none at runtime; nothing lifts a join until slice 7.
+**Risk:** none at runtime; nothing lifts a join until slice 8.
 
 ---
 
-## Slice 7 — Boot check and lifting in every caller-SQL session
+## Slice 7 — Finite geometries
+
+**What it delivers:** spec Surface → Finite geometries, and migration 0175's step 5. After it, no wide table holds a shape with an infinite or NaN coordinate, and every write path refuses one as a geometry that can't be stored.
+- `finiteGeometrySql` in the reconciler, called by the audit, the `CHECK` and the preflight.
+- `GeometryAuditService` rejects a parsed shape that isn't finite.
+- The `_finite` `CHECK`: added in `applyAdds` and `ensureTable` (blanking first), and on both sides of `convertGeometryColumnType`.
+- The preflight lists non-finite rows.
+- The refusal message, the web field check, the troubleshooting entry, and the release note's added sentence.
+
+**Files**
+- Edit `services/wide-table-reconciler.service.ts`, `services/geometry-audit.service.ts`, `utils/wide-table-rejection.util.ts`.
+- Edit `apps/api/drizzle/0175_wide-table-live-rows-only.sql` (unreleased; the journal and snapshot don't change).
+- Edit `apps/web/src/utils/record-field-serialization.util.ts`, `packages/core/src/content/troubleshooting.util.ts`, `release-notes/unreleased/1470-spatial-join-barrier-index.md`.
+- Tests: the suites in spec TDD → Finite geometries, plus the web and core unit tests.
+
+**Steps**
+1. **Tests (spec Unit ≈ 6; Integration finite geometries ≈ 12).** Run; they fail.
+2. **Implement**: the helper and the audit, then the `CHECK` paths, then migration step 5, then the copy. Green.
+3. Lint and type-check in `apps/api`, `apps/web` and `packages/core`. Run `npm run lint:migrations` and `npm run lint:unused` from the root.
+
+**Done when:**
+- every geometry column a reconcile or the migration touches carries its `_finite` `CHECK`;
+- inserting infinity or NaN fails `23514`;
+- the sync, manual-write and transform suites show today's refusal for such a shape.
+
+**Risk:**
+- A fixture that stores a non-finite shape now fails. Fix the fixture.
+- The `ensureTable` blanking `UPDATE` scans a table once, and only when its `CHECK` is missing: after deploy, a table an older task created.
+
+---
+
+## Slice 8 — Boot check and lifting in every caller-SQL session
 
 **What it delivers:** the check and its only consumer land together, so no commit leaves an unused export (each slice passes `lint:unused` alone).
 - `SpatialPredicateCheckService` and the shared `SPATIAL_SHAPE_CORPUS`, with `void SpatialPredicateCheckService.checkAtBoot()` in `index.ts` beside the reader-role check.
 - `barriersSafeToLift` replaces `viewSafeWithoutBarrier` and allows the join form only while `joinsAllowed()` is true.
 - `OpenSqlSessionOptions.liftBarriersOf` replaces `liftBarrierOf`, and `openSqlSession` resets each view's barrier.
 - The callers: `runSqlQuery` (lifts nothing when `params.view` is set), `explainSqlQuery` (same lift as the run), tiles (`{ geometryColumn: "geom" }`) and both dissolve sessions.
+- `SessionViewBuild.barrierViewColumns` becomes `viewColumns` (every curated view) and `barrierViews`, so a join of a filtered and an unfiltered view parses.
+- Both dissolve band queries read the pipeline `WITH src AS MATERIALIZED (…)`, so their own conditions never reach a lifted view. Tile wrappers stay as they are (spec Surface → Session views).
 
 **Files**
 - New `services/spatial-predicate-check.service.ts` and `constants/spatial-shape-corpus.constants.ts`.
@@ -208,14 +241,15 @@ Each slice runs the same loop:
 **Steps**
 1. **Tests (spec Unit boot check ≈ 6, map tile ≈ 4; Integration corpus ≈ 6, view-session cases 2, 4 and 5, dissolve ≈ 1).**
    - Boot check unit: the version compare; a query error gives `ok: false` and never throws; `joinsAllowed()` is false before the probe.
-   - Corpus integration: each predicate × every corpus pair returns without error on CI's GEOS, and the probe passes there.
+   - Corpus integration: each predicate × every corpus pair returns without error on CI's GEOS, and the probe passes there. A shape with an infinite or a NaN coordinate can't be inserted into a wide table (`23514`); the corpus holds none.
    - View-session integration:
      - a filtered-view `ST_Intersects` join returns only rows visible on both sides;
      - with `SpatialPredicateCheckService.resetForTests()`, the join lifts nothing;
      - `explainSqlQuery` and `runSqlQuery` lift the same views;
      - a `params.view` re-read lifts nothing.
    - `portal-map-tile.service.test.ts`: `liftBarriersOf` is passed.
-   - The dissolve integration suite: a filtered-view dissolve still builds.
+   - The dissolve integration suite: a filtered-view dissolve still builds, and its band queries read the pipeline materialized.
+   - View-session integration also: a join of a filtered and an unfiltered view lifts the filtered one.
 
    Run; they fail.
 2. **Implement** the check first, then the lift and its four callers. Green.
@@ -232,7 +266,7 @@ Each slice runs the same loop:
 
 ---
 
-## Slice 8 — Docs, prompt and measurement
+## Slice 9 — Docs, prompt and measurement
 
 **Files**
 - Edit `docs/DEPLOYMENT_SECURITY_REVIEW.md` `:97`, `:158`, behaviour-only:
@@ -262,8 +296,9 @@ Each slice runs the same loop:
 | 4 | Migration (number from main) | migration suite, `lint:migrations` |
 | 5 | Guard-free, barrier-free unfiltered and `__src` views | view-session suite |
 | 6 | `rowSafeStatement` join grammar | parse unit suite |
-| 7 | Boot check + corpus + `barriersSafeToLift` in four callers | check unit, corpus, view-session, tile, dissolve suites, `lint:unused` |
-| 8 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
+| 7 | Finite geometries: audit, `_finite` `CHECK`, preflight, copy, migration step 5 | audit, repository, reconciler, transform, migration, web and core suites, `lint:migrations`, `lint:unused` |
+| 8 | Boot check + corpus + `barriersSafeToLift` in four callers | check unit, corpus, view-session, tile, dissolve suites, `lint:unused` |
+| 9 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
 
 ## Cross-slice notes
 
@@ -275,4 +310,4 @@ Each slice runs the same loop:
 
 ## Next step
 
-Implementation starts on this branch with slice 1, tests first, one commit per slice, now that discovery, spec and plan are confirmed. After slice 8, `/maid` cleans up the branch, then `/code-review`.
+Implementation starts on this branch with slice 1, tests first, one commit per slice, now that discovery, spec and plan are confirmed. After slice 9, `/maid` cleans up the branch, then `/code-review`.
