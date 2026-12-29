@@ -628,6 +628,36 @@ function isRowSafeCondition(node: Node, scope: RowSafeScope): boolean {
   }
 }
 
+/**
+ * #1469: is a stored SQL filter fragment (unrendered: columns by key) a
+ * condition that can't fail on any row? Then the view under it may run it in
+ * the same scan as its guard, where an index can serve it. `columns` maps a
+ * column key to its Postgres type. False for anything else, including a
+ * fragment that doesn't parse; never throws.
+ */
+export function isRowSafeFilterSql(
+  fragment: string,
+  columns: ViewColumnTypes
+): boolean {
+  let where: Node | undefined;
+  try {
+    const parsed = parsePortalSqlExpression(fragment, "where");
+    where = (parsed.statement.SelectStmt as Node | undefined)?.whereClause as
+      | Node
+      | undefined;
+  } catch {
+    return false;
+  }
+  // `TRUE AND (<fragment>)`: the sentinel, then the fragment.
+  const args = (where?.BoolExpr as { args?: Node[] } | undefined)?.args;
+  if (!args || args.length !== 2) return false;
+  return isRowSafeCondition(args[1]!, {
+    name: null,
+    view: FRAGMENT_SOURCE,
+    columns,
+  });
+}
+
 /** Parse one agent SQL statement with Postgres's own grammar. Throws
  *  `PORTAL_SQL_FORBIDDEN` on a syntax error or more than one statement. */
 export function parsePortalSql(sql: string): ParsedPortalSql {

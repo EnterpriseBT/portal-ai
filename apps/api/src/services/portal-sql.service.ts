@@ -90,6 +90,7 @@ import {
   parsePortalSql,
   periodSetError,
   rowSafeSelect,
+  isRowSafeFilterSql,
   type ViewColumnTypes,
 } from "./portal-sql-parse.util.js";
 import {
@@ -660,6 +661,13 @@ export function buildTableViewStatements(args: {
   ];
 }
 
+/** #1469: column key → Postgres type, for {@link isRowSafeFilterSql}. */
+function columnTypesByKey(
+  columns: ReadonlyArray<WideTableCachedColumn>
+): ViewColumnTypes {
+  return new Map(columns.map((c) => [c.normalizedKey, c.pgType]));
+}
+
 /** #644: the org + soft-delete guard every curated session view starts from. */
 function orgGuardSql(organizationId: string): string {
   return (
@@ -695,6 +703,10 @@ export function buildGuardedViewStatements(args: {
    *  own view under a pinned one). It gets its own view and barrier, since
    *  Postgres orders the conditions inside one WHERE by cost. */
   base?: { name: string; renderedWhere: string };
+  /** #1469: make the source view a barrier, so its org and soft-delete
+   *  guard runs before the filters over it. Default true; false only when
+   *  every filter rendered over it can't fail on a row. */
+  sourceBarrier?: boolean;
 }): GuardedSessionView {
   assertSessionIds(args.viewId, args.organizationId, args.connectorEntityId);
   const exposeCreated = args.exposeCreated ?? false;
@@ -716,7 +728,11 @@ export function buildGuardedViewStatements(args: {
       `DROP VIEW IF EXISTS ${view}`,
       ...(base ? [`DROP VIEW IF EXISTS ${base}`] : []),
       `DROP VIEW IF EXISTS ${source}`,
-      `CREATE TEMP VIEW ${source} AS\n` +
+      `CREATE TEMP VIEW ${source}` +
+        (args.sourceBarrier === false
+          ? ""
+          : " WITH (security_barrier = true)") +
+        ` AS\n` +
         `  SELECT ${[
           ...dataColumns.map((c) => `w.${quoteIdent(c)}`),
           ...(exposeCreated
@@ -2552,6 +2568,10 @@ export class PortalSqlServiceImpl {
         ...args,
         filterColumns: keys.map((k) => columnNameByKey.get(k)!),
         renderedWhere: renderViewFilterSql(view.filterSql!, columnNameByKey),
+        sourceBarrier: !isRowSafeFilterSql(
+          view.filterSql!,
+          columnTypesByKey(stmt.columns)
+        ),
       });
     } catch (err) {
       // Created empty (fail closed, never widened) and reported degraded by
@@ -2561,6 +2581,7 @@ export class PortalSqlServiceImpl {
           ...args,
           filterColumns: [],
           renderedWhere: "FALSE",
+          sourceBarrier: false,
         }),
         broken: err instanceof Error ? err.message : String(err),
       };
@@ -2615,12 +2636,24 @@ export class PortalSqlServiceImpl {
         return {
           where: renderViewFilterSql(v.filterSql, columnNameByKey),
           keys,
+          rowSafe: isRowSafeFilterSql(
+            v.filterSql,
+            columnTypesByKey(stmt.columns)
+          ),
         };
       }
-      if (!v.filter) return { where: "TRUE", keys: [] as string[] };
+      // A form-built filter is rendered from escaped parts that can't fail
+      // on a row (#1419), so it never needs the source's barrier.
+      if (!v.filter) {
+        return { where: "TRUE", keys: [] as string[], rowSafe: true };
+      }
       const rendered = renderFilterGroupToSql(v.filter, stmt, types);
       if (typeof rendered !== "string") throw new Error(rendered.message);
-      return { where: rendered, keys: [...collectFilterFields(v.filter)] };
+      return {
+        where: rendered,
+        keys: [...collectFilterFields(v.filter)],
+        rowSafe: true,
+      };
     };
     try {
       const pinned = render(view);
@@ -2641,6 +2674,7 @@ export class PortalSqlServiceImpl {
       return buildGuardedViewStatements({
         ...args,
         filterColumns,
+        sourceBarrier: !(pinned.rowSafe && own.rowSafe),
         ...(needsBarrier
           ? {
               renderedWhere: pinned.where,
@@ -2654,6 +2688,7 @@ export class PortalSqlServiceImpl {
           ...args,
           filterColumns: [],
           renderedWhere: "FALSE",
+          sourceBarrier: false,
         }),
         broken: err instanceof Error ? err.message : String(err),
       };

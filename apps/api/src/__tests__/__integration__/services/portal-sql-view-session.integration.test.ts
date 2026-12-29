@@ -1024,6 +1024,105 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect(result!.total).toBe(0);
       expect(result!.records).toEqual([]);
     });
+
+    /** The source view's DDL in a session's build: the view under a SQL
+     *  filter that holds the org and soft-delete guard. */
+    const sourceDdl = (built: Awaited<ReturnType<typeof build>>) =>
+      built
+        .guardedViews!.flatMap((g) => g.statements)
+        .find((d) => d.startsWith(`CREATE TEMP VIEW "__src`))!;
+
+    it("a view's own SQL filter never fails because of a deleted record's text", async () => {
+      await setFilterSql(`name ILIKE 'acme secret\\'`, ["name"]);
+      const res = await portalSql.runSqlQuery({
+        userId,
+        sql: `SELECT "c_name" FROM parcels_view`,
+        stationId,
+        organizationId: orgId,
+      });
+      expect("rows" in res ? res.rows : null).toEqual([]);
+    });
+
+    it("the records page reads that view with no error", async () => {
+      await setFilterSql(`name ILIKE 'acme secret\\'`, ["name"]);
+      const result = await portalSql.queryCuratedViewRecords(
+        parcelsViewId,
+        orgId,
+        userId,
+        { limit: 10, offset: 0 }
+      );
+      expect(result!.total).toBe(0);
+    });
+
+    it("a SQL filter that can fail on a row runs after the guard", async () => {
+      await setFilterSql("amount / 1 > 0", ["amount"]);
+      expect(sourceDdl(await build())).toContain("security_barrier = true");
+    });
+
+    it("a SQL filter that can't fail on a row runs in the table's own scan, where its text index can serve it", async () => {
+      await setFilterSql("name ILIKE '%near%'", ["name"]);
+      const built = await build();
+      expect(sourceDdl(built)).not.toContain("security_barrier");
+      await PortalSqlReaderRoleService.assertUsable();
+      let plan = "";
+      try {
+        await db.transaction(async (tx) => {
+          await openSqlSession(tx as never, built, {
+            statementTimeoutMs: 10_000,
+            timeZone: null,
+            organizationId: orgId,
+          });
+          const rows = (await tx.execute(
+            sql.raw(`EXPLAIN SELECT "c_name" FROM parcels_view`)
+          )) as unknown as Array<Record<string, string>>;
+          plan = rows.map((r) => Object.values(r).join("")).join("\n");
+          throw new Error("__probe_done__");
+        });
+      } catch (err) {
+        if ((err as Error).message !== "__probe_done__") throw err;
+      }
+      // The filter's condition sits on the wide table's scan, not on a view
+      // scan above it.
+      const lines = plan.split("\n");
+      const tableScan = lines.findIndex((l) =>
+        l.includes(` on "er__${parcelsEntityId}"`)
+      );
+      expect(tableScan).toBeGreaterThan(-1);
+      expect(lines.findIndex((l) => l.includes("~~*"))).toBeGreaterThan(
+        tableScan
+      );
+      expect(
+        (await query(`SELECT "c_name" FROM parcels_view`)).map((r) => r.c_name)
+      ).toEqual(["near"]);
+    });
+
+    it("a pinned view over a base whose SQL filter can fail on a row runs that filter after the guard", async () => {
+      const pinnedViewId = await attachCuratedView(db as Db, {
+        stationId,
+        organizationId: orgId,
+        connectorEntityId: parcelsEntityId,
+        key: "pinned_view",
+        label: "Pinned",
+        createdBy: userId,
+        grantToUserId: userId,
+      });
+      await (db as Db)
+        .update(schema.curatedViews)
+        .set({ filterSql: "amount > 50", filterSqlKeys: ["amount"] } as never)
+        .where(eq(schema.curatedViews.id, pinnedViewId));
+      await setFilterSql("amount / 1 > 0", ["amount"]);
+      const built = await portalSql.resolveViewsForSession(
+        {
+          kind: "source",
+          source: { kind: "curated_view", curatedViewId: pinnedViewId },
+          base: { kind: "curated_view", curatedViewId: parcelsViewId },
+        },
+        orgId,
+        userPrincipal(userId),
+        db
+      );
+      expect(sourceDdl(built)).toContain("security_barrier = true");
+    });
   });
 
   describe("the records table and the identity lookup read the session view", () => {

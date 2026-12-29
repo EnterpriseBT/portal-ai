@@ -22,6 +22,7 @@ import {
   tiebreakTransformWindows,
   rowSafeSelect,
   isWellFormedLikePattern,
+  isRowSafeFilterSql,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -975,5 +976,35 @@ describe("isWellFormedLikePattern (#1469)", () => {
 
   it.each(["\\", "a\\", "a\\\\\\", "%_\\"])("refuses %j", (pattern) => {
     expect(isWellFormedLikePattern(pattern)).toBe(false);
+  });
+});
+
+describe("isRowSafeFilterSql (#1469)", () => {
+  const COLUMNS = new Map([
+    ["name", "text"],
+    ["amount", "numeric"],
+    ["location", "geometry(Geometry, 4326)"],
+  ]);
+
+  it("accepts a filter of comparisons and well-formed LIKEs", () => {
+    expect(
+      isRowSafeFilterSql(
+        "name = 'x' OR (name ILIKE '%a%' AND amount > 1)",
+        COLUMNS
+      )
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "a spatial function",
+      "ST_DWithin(location, ST_SetSRID(ST_MakePoint(0, 0), 4326), 1)",
+    ],
+    ["arithmetic", "amount / 2 > 1"],
+    ["a LIKE ending in a lone escape", "name ILIKE 'a\\'"],
+    ["a column the entity doesn't have", "other = 'x'"],
+    ["text that doesn't parse", "name = ("],
+  ])("refuses %s", (_label, fragment) => {
+    expect(isRowSafeFilterSql(fragment, COLUMNS)).toBe(false);
   });
 });
