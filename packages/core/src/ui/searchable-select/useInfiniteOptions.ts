@@ -16,6 +16,10 @@ export interface UseInfiniteOptionsConfig {
  * The paged options behind the infinite-scroll selects: the first page loads
  * on open, the next when the list's sentinel scrolls into view, and a search
  * change starts again from page 0 after `debounceMs`.
+ *
+ * A search replaces a page load that is still running: every request is
+ * numbered, and only the latest one's answer (or failure) is applied (#1464).
+ * A failed `fetchPage` leaves the list as it was and clears `loading`.
  */
 export function useInfiniteOptions({
   fetchPage,
@@ -31,6 +35,7 @@ export function useInfiniteOptions({
   const pageRef = useRef(0);
   const hasMoreRef = useRef(true);
   const loadingRef = useRef(false);
+  const requestRef = useRef(0);
   const observerRef = useRef<IntersectionObserver | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollTopRef = useRef(0);
@@ -38,19 +43,27 @@ export function useInfiniteOptions({
 
   const doFetch = useCallback(
     async (search: string, pg: number, reset: boolean) => {
-      if (loadingRef.current) return;
+      // A next-page load waits for the running request; a reset replaces it.
+      if (!reset && loadingRef.current) return;
+      const request = ++requestRef.current;
+      const isLatest = () => request === requestRef.current;
       loadingRef.current = true;
       setLoading(true);
       try {
         const result = await fetchPage({ search, page: pg, pageSize });
+        if (!isLatest()) return;
         hasMoreRef.current = result.hasMore;
         setOptions((prev) =>
           reset ? result.options : [...prev, ...result.options]
         );
         pageRef.current = pg;
+      } catch {
+        // The list keeps what it had; the next scroll or search tries again.
       } finally {
-        loadingRef.current = false;
-        setLoading(false);
+        if (isLatest()) {
+          loadingRef.current = false;
+          setLoading(false);
+        }
       }
     },
     [fetchPage, pageSize]

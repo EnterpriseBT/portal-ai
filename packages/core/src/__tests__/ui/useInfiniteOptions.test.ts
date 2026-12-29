@@ -1,0 +1,167 @@
+import { renderHook, act, waitFor } from "@testing-library/react";
+import { jest } from "@jest/globals";
+
+import { useInfiniteOptions } from "../../ui/searchable-select/useInfiniteOptions";
+
+import type {
+  FetchPageParams,
+  FetchPageResult,
+  SelectOption,
+} from "../../ui/searchable-select/types";
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+interface PendingCall {
+  params: FetchPageParams;
+  resolve: (result: FetchPageResult) => void;
+  reject: (err: Error) => void;
+}
+
+/** A fetchPage whose answers the test hands out one by one. */
+function makeControlledFetch() {
+  const calls: PendingCall[] = [];
+  const fetchPage = jest.fn(
+    (params: FetchPageParams) =>
+      new Promise<FetchPageResult>((resolve, reject) => {
+        calls.push({ params, resolve, reject });
+      })
+  );
+  return { fetchPage, calls };
+}
+
+function items(from: number, to: number): SelectOption[] {
+  const out: SelectOption[] = [];
+  for (let i = from; i <= to; i++) {
+    const label = `Item ${String(i).padStart(3, "0")}`;
+    out.push({ value: label, label });
+  }
+  return out;
+}
+
+const MATCHING_19 = [
+  { value: "Item 019", label: "Item 019" },
+  { value: "Item 119", label: "Item 119" },
+];
+
+let observerCallback: IntersectionObserverCallback;
+const realObserver = globalThis.IntersectionObserver;
+
+beforeEach(() => {
+  globalThis.IntersectionObserver = jest.fn(
+    (cb: IntersectionObserverCallback) => {
+      observerCallback = cb;
+      return {
+        observe: jest.fn(),
+        disconnect: jest.fn(),
+        unobserve: jest.fn(),
+      };
+    }
+  ) as unknown as typeof IntersectionObserver;
+});
+
+afterEach(() => {
+  globalThis.IntersectionObserver = realObserver;
+});
+
+function scrollToEnd() {
+  observerCallback(
+    [{ isIntersecting: true } as IntersectionObserverEntry],
+    {} as IntersectionObserver
+  );
+}
+
+/** Opens the list, answers page 0, and starts loading page 1. */
+async function openAndStartNextPage(
+  fetchPage: (p: FetchPageParams) => Promise<FetchPageResult>,
+  calls: PendingCall[]
+) {
+  const hook = renderHook(() =>
+    useInfiniteOptions({ fetchPage, pageSize: 20, debounceMs: 10 })
+  );
+  act(() => hook.result.current.setOpen(true));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => {
+    calls[0]!.resolve({ options: items(1, 20), hasMore: true });
+  });
+  expect(hook.result.current.options).toHaveLength(20);
+
+  act(() => hook.result.current.setSentinelRef(document.createElement("div")));
+  act(() => scrollToEnd());
+  expect(calls).toHaveLength(2);
+  expect(calls[1]!.params).toEqual({ search: "", page: 1, pageSize: 20 });
+  expect(hook.result.current.loading).toBe(true);
+  return hook;
+}
+
+// ── Tests ────────────────────────────────────────────────────────────
+
+describe("useInfiniteOptions", () => {
+  it("runs a search typed while a page loads and shows only matching items", async () => {
+    const { fetchPage, calls } = makeControlledFetch();
+    const { result } = await openAndStartNextPage(fetchPage, calls);
+
+    act(() => result.current.setInputValue("19"));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2]!.params).toEqual({ search: "19", page: 0, pageSize: 20 });
+
+    // The page that was loading answers first, then the search.
+    await act(async () => {
+      calls[1]!.resolve({ options: items(21, 40), hasMore: true });
+    });
+    expect(result.current.loading).toBe(true);
+    await act(async () => {
+      calls[2]!.resolve({ options: MATCHING_19, hasMore: false });
+    });
+
+    expect(result.current.options).toEqual(MATCHING_19);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("ignores a page answer that arrives after the search's answer", async () => {
+    const { fetchPage, calls } = makeControlledFetch();
+    const { result } = await openAndStartNextPage(fetchPage, calls);
+
+    act(() => result.current.setInputValue("19"));
+    await waitFor(() => expect(calls).toHaveLength(3));
+
+    await act(async () => {
+      calls[2]!.resolve({ options: MATCHING_19, hasMore: true });
+    });
+    await act(async () => {
+      calls[1]!.resolve({ options: items(21, 40), hasMore: true });
+    });
+
+    expect(result.current.options).toEqual(MATCHING_19);
+    expect(result.current.loading).toBe(false);
+
+    // The next page continues the search, from page 1.
+    act(() => scrollToEnd());
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.params).toEqual({ search: "19", page: 1, pageSize: 20 });
+  });
+
+  it("stays usable after fetchPage fails", async () => {
+    const { fetchPage, calls } = makeControlledFetch();
+    const { result } = renderHook(() =>
+      useInfiniteOptions({ fetchPage, pageSize: 20, debounceMs: 10 })
+    );
+
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject(new Error("network down"));
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.options).toEqual([]);
+
+    act(() => result.current.setInputValue("19"));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await act(async () => {
+      calls[1]!.resolve({ options: MATCHING_19, hasMore: false });
+    });
+
+    expect(result.current.options).toEqual(MATCHING_19);
+    expect(result.current.loading).toBe(false);
+  });
+});
