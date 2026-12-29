@@ -978,8 +978,7 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
  * concurrency bounds the XLSX/CSV parsers' memory. Exhaustive, so a new job
  * type fails type-check until it's classed.
  */
-export const JobQueueClassEnum = z.enum(["bulk", "pipeline"]);
-export type JobQueueClass = z.infer<typeof JobQueueClassEnum>;
+type JobQueueClass = "bulk" | "pipeline";
 
 export const JOB_QUEUE_CLASS: Record<JobType, JobQueueClass> = {
   bulk_transform: "bulk",
@@ -1002,8 +1001,7 @@ export const JOB_QUEUE_CLASS: Record<JobType, JobQueueClass> = {
  * `sql_query`, which has its own key so an agent turn awaiting a query never
  * waits behind the organization's running bulk transform.
  */
-export const JobCapKeyEnum = z.enum(["bulk", "query", "pipeline"]);
-export type JobCapKey = z.infer<typeof JobCapKeyEnum>;
+export type JobCapKey = "bulk" | "query" | "pipeline";
 
 export const JOB_CAP_KEY: Record<JobType, JobCapKey> = {
   ...JOB_QUEUE_CLASS,
