@@ -13,7 +13,7 @@ Run **§Preflight** once. Sections are independent after it, except that each on
 - [ ] `git checkout fix/1459-org-bulk-jobs-fill-worker && git pull --ff-only`
 - [ ] `npm install && npm run build --workspace=packages/core` (core gained `JOB_QUEUE_CLASS`, `JOB_CAP_KEY`, `jobWaitState` and the waiting copy).
 - [ ] Migration **`0174_job-waiting-reason`**: `npm run worktree:up -- --e2e` in a worktree (or `cd apps/api && npm run db:migrate` in the main checkout). It adds `jobs.waiting_reason` (CHECK `IN ('org_limit')`) and the partial indexes `jobs_org_type_active_idx` and `jobs_org_type_waiting_idx`. A database that applied an earlier draft of 0174/0175 has to be reset first. — backend
-- [ ] `npm run dev:agent` boots cleanly. The API log shows both workers attaching: `async-jobs` (concurrency 2) and `bulk-jobs` (`JOBS_BULK_WORKER_CONCURRENCY`, default 2). — backend
+- [ ] `npm run dev:agent` boots cleanly. The API log shows one "Jobs worker started" line per queue: `queue: "async-jobs"` with `concurrency: 2`, and `queue: "bulk-jobs"` with `JOBS_BULK_WORKER_CONCURRENCY` (default 2). — backend
 - [ ] The caps are at their defaults: `JOBS_PER_ORG_CAP_BULK=1`, `JOBS_PER_ORG_CAP_QUERY=3`, `JOBS_PER_ORG_CAP_PIPELINE=1`, `JOB_ORG_DEFER_MS=5000` (unset in `apps/api/.env`). — backend
 
 ### Fixtures
@@ -68,7 +68,7 @@ Only that entity's rows are locked, so other entities and other organizations ar
 
 ## §3 — The lock alert and the Jobs line: held back vs not picked up
 
-- [ ] **Held back.** Hold A1 and start its delete, then start A2's delete. On **A2**'s page the alert's title reads **"Bulk action is waiting to start"**, its line reads **"Bulk action, waiting to start (queued Ns ago)"**, there is **no** "may be stuck" hint, and record edits are paused.
+- [ ] **Held back.** Hold A1 and start its delete, then start A2's delete. On **A2**'s page the alert's title reads **"Bulk action is waiting to start"**, its line reads **"Bulk action, waiting to start (queued just now)"** (a job queued under a minute ago; older ones read "queued 2m ago" and so on), there is **no** "may be stuck" hint, and record edits are paused.
 - [ ] Backdate the waiting job: `update jobs set created = created - 3600000 where id = '<A2 job>'` and reload A2's page. Still **no** stuck hint: a job held back by its organization's limit starts by itself. — backend
 - [ ] Release A1; A2's job runs and the alert disappears.
 - [ ] **Not picked up (fresh).** Insert a pending bulk job no worker will see, locking A3, created 2 minutes ago (`updated = now()` so the stranded sweep, which reads `COALESCE(updated, created)`, leaves it alone during the walk). — backend
