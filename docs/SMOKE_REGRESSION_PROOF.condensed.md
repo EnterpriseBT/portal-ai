@@ -1,0 +1,120 @@
+# Regression proof in /smoke — Condensed design (#1478)
+
+**Issue:** [EnterpriseBT/portal-ai#1478](https://github.com/EnterpriseBT/portal-ai/issues/1478) · Feature · **small / condensed** (discovery + spec + plan + smoke in one doc).
+
+**Why.** `/plan` says "Run; fail." but nothing keeps the failing run, so a bug fix's test that passes with or without the fix looks like a real regression test. On a bug-fix branch, `/smoke` will run the branch's new and changed tests against the merge-base source and paste the real failure into the smoke doc, for the human confirming smoke. Touches `.claude/skills/{smoke,plan,discovery}`, `scripts/`, the root `CLAUDE.md`, `docs/ISSUE_PR_WORKFLOW.md`, and one Static Checks step. No shipped source, so no release note (`release-notes.lib.mjs:33` `SHIPPED_ROOTS`).
+
+## Current shape
+
+| Piece | Location | Note |
+|---|---|---|
+| "Never a jest suite" rules | `.claude/skills/smoke/SKILL.md:8,85,97` | the rules this ticket carves one exception into |
+| Prerequisite log | `.claude/skills/smoke/SKILL.md:21` | `git log main..HEAD`: wrong for an epic child |
+| Test-first step | `.claude/skills/plan/SKILL.md:78` | "Run; fail." — no evidence kept |
+| Condensed rules | `.claude/skills/discovery/SKILL.md:225` | where the one-line test guidance goes |
+| Scoped-tests hook | `.claude/hooks/scoped-tests-only.mjs:14,53` | denies a Bash `npm … test:unit/test:integration` segment with no `--testPathPattern` |
+| Gate drift guard | `scripts/check-review-chain.mjs:48,135,206` | rule 1 (four phases in "The merge gate"), 2 (five-row checklist), 4 (matrix rows) |
+| Merge-base precedent | `scripts/release-notes.mjs:67` | `git merge-base HEAD origin/main`, fails closed |
+| Test-path precedent | `scripts/release-notes.lib.mjs:41` | `NOT_SHIPPED`: `/__tests__/`, `.test.tsx?` |
+| Script + self-test precedent | `scripts/worktree-stack.{mjs,lib.mjs,self-test.mjs}`, `.github/workflows/unit-test.yml:104` | `lint:worktree-stack` in Static Checks; turbo build at `worktree-stack.mjs:354` |
+| Test globs | `apps/api/jest.config.js:35`, `jest.integration.config.js:31`, `apps/web/jest.config.js:68`, `packages/*/jest.config.js` | api unit `__tests__/**/*.test.ts` minus `__integration__`; api integration `*.integration.test.ts`; web also `*.spec|test.ts(x)` anywhere. Jest 29.7, so `--testPathPattern` |
+| Dist vs src resolution | `apps/api/jest.config.js:30`, `apps/web/jest.config.js:56`, `packages/core/jest.config.js:33` | api/web map `@portalai/core` to src; api reads `@portalai/spreadsheet-parsing` from dist; the CLIs read `cli-env`/`core` from dist |
+| Integration DB | `apps/api/src/__tests__/__integration__/setup.ts` | migrates `INTEGRATION_TEST_DATABASE_URL`; `.env.test` in a worktree |
+
+## Decisions
+
+**1. A script, not skill prose.** Prose would have the agent hand-run revert, build, two jest runs and restore across separate Bash calls, where a timeout or a failed call leaves the tree half-reverted and nothing parses jest output consistently. Chosen: `scripts/regression-proof.mjs` (CLI), `regression-proof.lib.mjs` (pure logic), `regression-proof.self-test.mjs`, run as `npm run regression-proof [-- --base <ref>]`, self-tested by `npm run lint:regression-proof` in Static Checks (the `worktree-stack` pattern). The self-test checks the script itself; nothing in CI checks a branch's proof, as the issue requires. `scripts/*.mjs` is already a Knip entry (`knip.jsonc`), so `lint:unused` covers the new files and their exports.
+
+**2. Base branch and merge base, before any PR exists.** `--base <ref>` wins: the skill passes `origin/<baseRefName>` from `gh pr view --json baseRefName` when a PR exists. Otherwise the script fetches `origin main` and `origin 'epic/*'`. For each candidate it takes `git merge-base HEAD <ref>` and picks the one with the fewest commits from merge base to HEAD, preferring `main` on a tie. An epic child's merge base with its epic sits past main's, and a main branch never comes out closer to an epic than to main. It prints the ref, the merge-base sha and the reason. No merge base: fail closed (exit 3).
+
+**3. Which files count as tests, and how the source is reverted.** `git diff --name-status --no-renames <mb> HEAD`, sorted into four groups:
+- **Run:** test files the branch added or changed, by each package's jest globs. Files under `__tests__/__integration__/` ending `.integration.test.ts` go to `test:integration`; the rest go to `test:unit`.
+- **Keep (branch version):** test support (anything under `__tests__/` or `__mocks__/`, i.e. setup, fixtures, `test-utils`), `jest*.config.js`, sequencers, stories, and everything outside `apps/*` and `packages/*`.
+- **Keep, with a caveat:** `package.json` and `package-lock.json`. The old source runs on the branch's installed dependencies.
+- **Revert:** all other changed paths under `apps/*` and `packages/*` (shipped source, `apps/api/drizzle/`, `apps/api/fixtures/`).
+
+Revert works on the working tree only and never touches the index:
+- modified or deleted files: `git restore --source=<mb> --worktree -- <paths>`;
+- files the branch added: `rm`.
+
+Restore reverses it: `git restore --source=HEAD --worktree -- <modified+added>`, then `rm` the deleted ones. Before reverting, the script writes `.git/regression-proof.json` (base, head, the three path lists). Git never shows that file. The restore runs in `finally` and on SIGINT/SIGTERM. A later run refuses while the file exists. `--restore` replays the restore after a SIGKILL or container suspend, then checks that `git status --porcelain` is empty and HEAD hasn't moved. The script never uses `git stash` or a WIP commit: a stash pops other tickets' entries, and a commit can leak into the branch. A temporary worktree was rejected because it needs a fresh `npm ci`, builds and env files (`worktree:up`), which takes minutes.
+
+**4. Rebuilds.** Every library package with reverted source (its `main` is under `dist/`: core, spreadsheet-parsing, cli-env, admin-cli, devops-cli, demo-toolpack) is rebuilt with `npx turbo run build --filter=<pkg>… --output-logs=errors-only`. That happens before the old run and again after the restore. Rebuilding every changed library is simpler than working out which consumer reads dist and which maps to src, and it is safe. The restore rebuild is usually a turbo cache hit.
+
+**5. Runs and outcomes.** One run per (package, suite): `npm run <suite> --workspace <pkg> -- --testPathPattern '<escaped alternation>' --json --outputFile <tmp>`, old source first, then the fix. The script never spawns a test script with an empty pattern, because an empty pattern would match the whole suite. Each test case is classified from the jest JSON:
+
+| Old source | Fix | Label | Proof? |
+|---|---|---|---|
+| assertion failed | passed | **caught** (failure message pasted, ANSI stripped, ≤ 20 lines) | yes |
+| suite failed to load (`testExecError`, or 0 assertion results: missing import, ts-jest type error) | passed | **could not load on old source** + first error line | no |
+| passed | passed | **not caught** (named) | no |
+| any | failed | **red on the fix**: stop | no |
+| no JSON, globalSetup/DB error, build failure, timeout (`--timeout`, default 15 min) | — | **infrastructure**, re-run | no |
+
+Verdicts and exit codes:
+- **proven** (exit 0): at least one case was caught, nothing is red on the fix, and there was no infrastructure failure.
+- **no proof** (exit 1): with the reason, which covers the "no new or changed tests" case.
+- exit 3: a precondition failed (dirty tree, no base, a leftover state file) or an infrastructure failure.
+- exit 4: the restore failed. The script prints the `--restore` command.
+
+The script prints a paste-ready markdown block. On a branch that adds a migration, the integration verdict notes that the test database already holds the branch's schema.
+
+**6. The hook.** No change. `regression-proof` isn't in `FULL_SUITE_SCRIPTS`, and the script's own spawns never reach a PreToolUse hook, so the script enforces the same rule itself: it always passes a non-empty `--testPathPattern`.
+
+**7. Skills and wording.**
+- `/smoke` gets a new step 2a. It runs only when the issue's type is Bug (`gh issue view --json issueType`), or, with no type set, on a `fix/` branch. Feature branches are unchanged.
+- The step runs the script in the background before writing the doc. It writes `## Regression proof` (or `### Regression proof` inside a condensed doc's `## Smoke`) with one unchecked `- [ ] Proof reviewed — backend` box, so `/smoke-walk` reports it `could-not-automate`.
+- Step 1's `main..HEAD` becomes `<base>..HEAD`.
+- The "not a jest suite" rules (`:8,85,97`) get one exception: the walkthrough never says to run a test file, and the Regression proof is the agent's one recorded run.
+- `/plan :78` and `/discovery :225` each get one line: a bug fix's tests are rerun against the old source, so write them against an interface that exists before the fix, so they fail on an assertion rather than an import.
+- `CLAUDE.md`:
+  - phase table row 7 (`:212`) adds "on a bug fix, a regression proof";
+  - the merge-gate bullet (`:254`) gets one sentence;
+  - Key Scripts gets `npm run regression-proof`.
+
+  The checklist and the coverage matrix stay as they are (no new gate row: `check-review-chain` rules 2 and 4).
+- `ISSUE_PR_WORKFLOW.md:29` (the condensed path) gets the same clause.
+- `EXAMPLE.smoke.md` gets a short `## Regression proof` example.
+
+## Plan — 2 slices
+
+1. **Script.**
+   - Files, new: `scripts/regression-proof.{mjs,lib.mjs,self-test.mjs}`.
+   - Files, edited: root `package.json` (`regression-proof` and `lint:regression-proof`), `.github/workflows/unit-test.yml` (one step after `lint:worktree-stack`).
+   - Tests, written first in the self-test:
+     - path sorting across all four groups, including `apps/web` `*.spec.tsx` and `__integration__`;
+     - choosing the base between main and an epic, including the tie;
+     - jest-JSON fixtures for each row of the outcome table;
+     - an empty pattern is refused;
+     - against a temp git repo: revert and restore of modified, added and deleted files, a throw during the run, and the state-file `--restore`.
+   - Checks: `npm run lint:regression-proof`, `npm run lint:unused`, `npm run lint`, `npm run format:check`.
+2. **Skills and docs.**
+   - Files: `.claude/skills/smoke/SKILL.md`, `EXAMPLE.smoke.md`, `.claude/skills/plan/SKILL.md`, `.claude/skills/discovery/SKILL.md`, `CLAUDE.md`, `docs/ISSUE_PR_WORKFLOW.md`.
+   - Checks: `npm run lint:review-chain`, `npm run lint:doc-pointers`.
+
+## Smoke (manual, against your checkout)
+
+Replay merged fixes on scratch branches, e.g. `git switch -c smoke/1478-a 4b2df67a`, with `--base 4b2df67a~1`. Delete the scratch branches afterwards.
+
+1. **#1457, `4b2df67a`** (web unit). Run `npm run regression-proof -- --base 4b2df67a~1`. Expect: `SettingsRename.test.tsx` labelled caught, with the pasted assertion; passing on the fix; exit 0; `git status` empty.
+2. **#1464, `1de4e837`** (core). Expect a core rebuild before the old-source run and after the restore. `useInfiniteOptions.test.ts` cases are caught; any case that imports a new export shows as could not load, not as proof.
+3. **#1458, `bd0eb19f`** (api integration plus migration 0174). Expect separate unit and integration runs, and a schema caveat on the integration verdict.
+4. **Not caught.** On a scratch branch off main, change a source comment and add `expect(1).toBe(1)` in a new `__tests__` file. Expect no proof, the test named as not caught, and exit 1.
+5. **Could not load.** On a scratch branch, add a new export plus a test that imports it. Expect could not load on old source, and no proof.
+6. **Infrastructure.** Repeat case 3 with `INTEGRATION_TEST_DATABASE_URL` pointed at a closed port. Expect an infrastructure failure, not proof, and a clean tree.
+7. **No tests.** On a branch that changes source only, expect "no new or changed tests".
+8. **Interrupted.** Press Ctrl-C during case 1's old-source run: the tree is restored. `kill -9` during the run: the next run refuses. `npm run regression-proof -- --restore` then leaves `git status` empty. `git stash list` is unchanged throughout.
+9. **The skill.** Run `/smoke` on a recreated `fix/` condensed branch: `### Regression proof` appears inside `## Smoke` with its box unchecked. On a `feat/` branch no section appears, and the doc matches today's shape.
+
+## Open questions
+
+1. The ticket says "no CI … change". The `lint:regression-proof` step tests the script and doesn't check any branch's proof. Is it acceptable? Lean: yes, because an untested restore path is the riskiest part of the change. Adding the script also means the PR isn't docs-only, so code review is required.
+2. Should a branch that adds a migration have its test database reset before the old-source integration run? Lean: no. Note the schema caveat instead, because a reset costs minutes and can wipe a worktree's data.
+3. Is the 20-line cap on pasted failure messages right? This repo is public. Lean: 20 lines, ANSI stripped, and the human trims anything sensitive before confirming.
+4. The issue type and the branch prefix can disagree: a Feature-typed ticket on a `fix/` branch, or the reverse. Lean: the issue type wins. A `--force` run is available on request.
+5. This doc is over the 80-line target because the issue asked for seven decisions. Should it be split into full docs? Lean: no. The change is still one tooling area with no product contract.
+
+## Out of scope
+
+- A CI check of the proof, a merge-gate row, trivial fixes, mutation and property-based testing, and making E2E required (all per the issue).
+- Proofs for Playwright `test:e2e` specs. They need a running stack.
