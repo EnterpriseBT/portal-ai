@@ -485,6 +485,10 @@ export const createJobsWorker = (
     }
   );
 
+  // #1459: one line per queue at boot, so an operator can see which queues
+  // this process serves and with what concurrency.
+  logger.info({ queue: queueName, concurrency }, "Jobs worker started");
+
   // Forward BullMQ progress events
   // #391: BullMQ emits `error` for connection loss and for operations
   // against jobs whose Redis keys vanished (a FLUSHALL mid-run). An

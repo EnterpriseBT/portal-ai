@@ -44,6 +44,19 @@ jest.unstable_mockModule("bullmq", () => ({
   DelayedError: class DelayedError extends Error {},
 }));
 
+// #1459: the worker logs its queue and concurrency when it starts. The
+// rest of the logger module stays real for the worker's other imports.
+const mockWorkerLogInfo = jest.fn();
+const actualLogger = await import("../../utils/logger.util.js");
+jest.unstable_mockModule("../../utils/logger.util.js", () => ({
+  ...actualLogger,
+  createLogger: (context: Record<string, unknown>) => {
+    const real = actualLogger.createLogger(context);
+    if (context.module !== "jobs-worker") return real;
+    return Object.assign(Object.create(real), { info: mockWorkerLogInfo });
+  },
+}));
+
 const mockTransition = jest.fn<
   (
     jobId: string,
@@ -132,6 +145,19 @@ const job = (type: string): BullJob =>
 /** The status the worker transitioned to, ignoring the earlier `active`. */
 const terminalCall = () =>
   mockTransition.mock.calls.filter((c) => c[1] !== "active").at(-1);
+
+describe("jobs worker startup log (#1459)", () => {
+  it("names the queue it serves and its concurrency", () => {
+    mockWorkerLogInfo.mockClear();
+
+    createJobsWorker({} as never, { queueName: "bulk-jobs", concurrency: 4 });
+
+    expect(mockWorkerLogInfo).toHaveBeenCalledWith(
+      { queue: "bulk-jobs", concurrency: 4 },
+      "Jobs worker started"
+    );
+  });
+});
 
 /**
  * #1459: an organization at its cap of running jobs under the job's cap key
