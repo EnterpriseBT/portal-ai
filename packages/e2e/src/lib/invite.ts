@@ -21,7 +21,8 @@ export async function createInvitation(
   await page.getByRole("tab", { name: "Members" }).click();
   await page.getByRole("button", { name: "Invite member" }).click();
   const dialog = page.getByRole("dialog", { name: "Invite a member" });
-  await dialog.getByLabel("Email").fill(opts.email);
+  // By role: where the server can send email, a checkbox is labelled "Email" too.
+  await dialog.getByRole("textbox", { name: "Email" }).fill(opts.email);
   await dialog.getByLabel("Role").click();
   await page.getByRole("option", { name: opts.role, exact: true }).click();
   // #1184: where the server can send email, don't: the spec reads the link
