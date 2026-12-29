@@ -481,6 +481,18 @@ describe("File uploads streaming router", () => {
         });
       });
 
+      it("refuses a CSV holding only a UTF-16 byte-order mark", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "utf16.csv", bytes: Buffer.from([0xff, 0xfe]) },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"utf16.csv" has no data. Add rows to it, or upload a different file.',
+        });
+      });
+
       it("refuses a session with one empty file, naming only that file", async () => {
         const uploadIds = await uploadAndConfirm([
           { fileName: "contacts.csv", bytes: Buffer.from("Name\nAlice\n") },

@@ -21,6 +21,19 @@ function detectDelimiter(sample: string): string {
   return best;
 }
 
+const BYTE_ORDER_MARKS = [
+  Buffer.from([0xef, 0xbb, 0xbf]), // UTF-8
+  Buffer.from([0xff, 0xfe]), // UTF-16 LE
+  Buffer.from([0xfe, 0xff]), // UTF-16 BE
+];
+
+function stripByteOrderMark(buf: Buffer): Buffer {
+  const mark = BYTE_ORDER_MARKS.find((bom) =>
+    buf.subarray(0, bom.length).equals(bom)
+  );
+  return mark ? buf.subarray(mark.length) : buf;
+}
+
 export interface ConfiguredCsvStream {
   parser: AsyncIterable<string[]>;
   delimiter: string;
@@ -53,9 +66,12 @@ export async function configureCsvStream(
     sampleSize += next.value.length;
   }
 
-  const sampleBuf = Buffer.concat(sampleChunks);
+  // #1458: a leading byte-order mark is an encoding marker, not data. Drop
+  // it, so a file holding only one reads as empty and its first header cell
+  // doesn't carry it.
+  const sampleBuf = stripByteOrderMark(Buffer.concat(sampleChunks));
 
-  if (sampleBuf.length === 0) {
+  if (sampleBuf.length === 0 && sourceEnded) {
     const parser = parse({
       delimiter: ",",
       relax_column_count: true,
@@ -76,11 +92,7 @@ export async function configureCsvStream(
     .toString("utf-8");
   const delimiter = explicitDelimiter ?? detectDelimiter(sampleText);
 
-  // #1458: `bom` drops a leading byte-order mark, so a file holding only
-  // one yields no rows (and is refused as empty) and the first header cell
-  // doesn't carry it.
   const parser = parse({
-    bom: true,
     delimiter,
     relax_column_count: true,
     skip_empty_lines: true,

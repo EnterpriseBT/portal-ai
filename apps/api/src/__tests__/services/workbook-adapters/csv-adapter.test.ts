@@ -96,6 +96,24 @@ describe("csvToCache", () => {
     expect(stats).toEqual({ rowCount: 0, colCount: 0 });
   });
 
+  it.each([
+    ["UTF-16 LE", [0xff, 0xfe]],
+    ["UTF-16 BE", [0xfe, 0xff]],
+    ["UTF-8", [0xef, 0xbb, 0xbf]],
+  ])(
+    "yields zero rows + zero cols on a source holding only a %s byte-order mark",
+    async (_label, bytes) => {
+      const { writer, rowsBySheet } = makeRecorder();
+      const stats = await csvToCache(
+        Readable.from(Buffer.from(bytes)),
+        "sheet_0_bom_bytes",
+        writer
+      );
+      expect(stats).toEqual({ rowCount: 0, colCount: 0 });
+      expect(rowsBySheet.get("sheet_0_bom_bytes")).toBeUndefined();
+    }
+  );
+
   it("drops a leading byte-order mark from the first cell", async () => {
     const { writer, rowsBySheet } = makeRecorder();
     const stats = await csvToCache(
