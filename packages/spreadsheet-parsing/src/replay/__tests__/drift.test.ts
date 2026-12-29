@@ -438,6 +438,41 @@ describe("detectRegionDrift — identity column", () => {
   });
 });
 
+// #1458: a header-only region interprets to a rowPosition key (no values to
+// test). When its sheet later gains rows, the key-change checks must not halt
+// the first sync: they run only for a column key.
+describe("detectRegionDrift — header-only rowPosition region gaining rows", () => {
+  it("reports no identity drift, even over blank and repeated key cells", async () => {
+    const wb = makeWorkbook({
+      sheets: [
+        {
+          name: "Sheet1",
+          dimensions: { rows: 4, cols: 3 },
+          cells: [
+            { row: 1, col: 1, value: "email" },
+            { row: 1, col: 2, value: "name" },
+            { row: 1, col: 3, value: "age" },
+            { row: 2, col: 2, value: "alice" },
+            { row: 3, col: 1, value: "b@x.com" },
+            { row: 3, col: 2, value: "bob" },
+            { row: 4, col: 1, value: "b@x.com" },
+            { row: 4, col: 2, value: "bea" },
+          ],
+        },
+      ],
+    });
+    const region = contactsRegion({
+      bounds: { startRow: 1, startCol: 1, endRow: 1, endCol: 3 },
+      identityStrategy: { kind: "rowPosition", confidence: 0.3 },
+      recordAxisTerminator: { kind: "untilBlank", consecutiveBlanks: 2 },
+    });
+    const drift = await detectRegionDrift(region, wb.sheets[0]);
+    expect(rollUpDrift([drift]).identityChanging).toBe(false);
+    expect(drift.kinds).not.toContain("identity-column-has-blanks");
+    expect(drift.kinds).not.toContain("duplicate-identity-values");
+  });
+});
+
 describe("detectRegionDrift — identity row (records-are-columns)", () => {
   // Records-are-columns shape: header column is col 1 (id, name, age),
   // each remaining column is a record. Identity is a row-locator at row 1

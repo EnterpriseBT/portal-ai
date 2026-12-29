@@ -538,6 +538,29 @@ describe("microsoftExcelAdapter.syncInstance", () => {
     expect(reaped.some((r) => r.sourceId === "bob@example.com")).toBe(true);
   });
 
+  // #1458: an emptied sheet's records used to stay, because a region with
+  // no rows produced no entity for the sync to reap.
+  it("removes every record when the sheet has been emptied", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+    });
+    xlsxToWorkbookMock.mockResolvedValueOnce(makeWorkbook([]));
+
+    const result = await microsoftExcelAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.deleted).toBe(2);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => r.deleted === null);
+    expect(live).toHaveLength(0);
+  });
+
   it("updates lastSyncAt + clears lastErrorMessage on success", async () => {
     // rowPosition identity avoids the always-on identity-drift gate
     // firing on a sparse fixture — see sibling gsheets-sync test.

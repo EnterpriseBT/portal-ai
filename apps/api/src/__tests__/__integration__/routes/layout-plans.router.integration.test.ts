@@ -1663,6 +1663,239 @@ describe("Layout Plans Draft Router", () => {
       expect(mapping?.format).toBeNull();
     });
 
+    // #1458: a region whose sheet holds only its header used to produce no
+    // entity, so the commit completed with `connectorEntityIds: []` and an
+    // Active connector that listed nothing.
+    describe("#1458: a region with no data rows", () => {
+      const headerOnlySheet = (name = "Sheet1") => ({
+        name,
+        dimensions: { rows: 1, cols: 2 },
+        cells: [
+          { row: 1, col: 1, value: "email" },
+          { row: 1, col: 2, value: "name" },
+        ],
+      });
+
+      function headerOnlyRegion(
+        plan: LayoutPlan,
+        overrides: Partial<LayoutPlan["regions"][number]> = {}
+      ): LayoutPlan["regions"][number] {
+        return {
+          ...plan.regions[0]!,
+          bounds: { startRow: 1, startCol: 1, endRow: 1, endCol: 2 },
+          identityStrategy: { kind: "rowPosition", confidence: 0.3 },
+          ...overrides,
+        } as LayoutPlan["regions"][number];
+      }
+
+      async function liveRecordCount(entityId: string): Promise<number> {
+        const rows = await (db as Db)
+          .select()
+          .from(entityRecords)
+          .where(eq(entityRecords.connectorEntityId, entityId));
+        return rows.filter((r) => r.deleted === null).length;
+      }
+
+      it("creates the entity with its fields and no records", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const base = makePlan(emailId, nameId);
+        const plan: LayoutPlan = {
+          ...base,
+          workbookFingerprint: {
+            ...base.workbookFingerprint,
+            dimensions: { Sheet1: { rows: 1, cols: 2 } },
+          },
+          regions: [headerOnlyRegion(base)],
+        };
+        const uploadSessionId = await seedUploadSession(
+          db as Db,
+          organizationId,
+          { sheets: [headerOnlySheet()] },
+          userId
+        );
+
+        const result = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Template",
+          plan,
+          uploadSessionId,
+        });
+
+        const entities = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(
+            eq(
+              connectorEntities.connectorInstanceId,
+              result.connectorInstanceId
+            )
+          );
+        expect(entities.map((e) => e.key)).toEqual(["contacts"]);
+        const entity = entities[0]!;
+        expect(result.connectorEntityIds).toEqual([entity.id]);
+        expect(result.recordCounts).toMatchObject({ created: 0 });
+
+        const mappings = await (db as Db)
+          .select()
+          .from(fieldMappings)
+          .where(eq(fieldMappings.connectorEntityId, entity.id));
+        expect(new Set(mappings.map((m) => m.normalizedKey))).toEqual(
+          new Set(["email", "name"])
+        );
+        const [wide] = (await (db as Db).execute(
+          sql`SELECT to_regclass(${`er__${entity.id}`}) IS NOT NULL AS present`
+        )) as unknown as Array<{ present: boolean }>;
+        expect(wide?.present).toBe(true);
+        expect(await liveRecordCount(entity.id)).toBe(0);
+
+        const [instance] = await (db as Db)
+          .select()
+          .from(connectorInstances)
+          .where(eq(connectorInstances.id, result.connectorInstanceId));
+        expect(instance?.status).toBe("active");
+      });
+
+      it("creates every entity when only one region has data", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const base = makePlan(emailId, nameId);
+        const plan: LayoutPlan = {
+          ...base,
+          workbookFingerprint: {
+            ...base.workbookFingerprint,
+            sheetNames: ["Sheet1", "Leads"],
+            dimensions: {
+              Sheet1: { rows: 3, cols: 2 },
+              Leads: { rows: 1, cols: 2 },
+            },
+          },
+          regions: [
+            base.regions[0]!,
+            headerOnlyRegion(base, {
+              id: "r2",
+              sheet: "Leads",
+              targetEntityDefinitionId: "leads",
+            }),
+          ],
+          confidence: { overall: 0.9, perRegion: { r1: 0.9, r2: 0.9 } },
+        };
+        const uploadSessionId = await seedUploadSession(
+          db as Db,
+          organizationId,
+          { sheets: [...makeWorkbook().sheets, headerOnlySheet("Leads")] },
+          userId
+        );
+
+        const result = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Contacts and leads",
+          plan,
+          uploadSessionId,
+        });
+
+        const entities = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(
+            eq(
+              connectorEntities.connectorInstanceId,
+              result.connectorInstanceId
+            )
+          );
+        const byKey = new Map(entities.map((e) => [e.key, e.id]));
+        expect([...byKey.keys()].sort()).toEqual(["contacts", "leads"]);
+        expect(new Set(result.connectorEntityIds)).toEqual(
+          new Set(byKey.values())
+        );
+        expect(await liveRecordCount(byKey.get("contacts")!)).toBe(2);
+        expect(await liveRecordCount(byKey.get("leads")!)).toBe(0);
+      });
+
+      it("a recommit that narrows a region to its header row removes the region's records", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const first = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Contacts",
+          plan: makePlan(emailId, nameId),
+          uploadSessionId: await seedUploadSession(
+            db as Db,
+            organizationId,
+            makeWorkbook(),
+            userId
+          ),
+        });
+        const entityId = first.connectorEntityIds[0]!;
+        expect(await liveRecordCount(entityId)).toBe(2);
+
+        const [planRow] = await (db as Db)
+          .select()
+          .from(connectorInstanceLayoutPlans)
+          .where(
+            eq(
+              connectorInstanceLayoutPlans.connectorInstanceId,
+              first.connectorInstanceId
+            )
+          );
+        const plan = structuredClone(planRow!.plan) as LayoutPlan;
+        plan.regions[0]!.bounds = {
+          startRow: 1,
+          startCol: 1,
+          endRow: 1,
+          endCol: 2,
+        };
+        await (db as Db)
+          .update(connectorInstanceLayoutPlans)
+          .set({ plan })
+          .where(eq(connectorInstanceLayoutPlans.id, planRow!.id));
+
+        const result = await LayoutPlanDraftService.runRecommit({
+          kind: "recommit",
+          organizationId,
+          userId,
+          connectorInstanceId: first.connectorInstanceId,
+          planId: planRow!.id,
+          workbookSource: {
+            kind: "uploadSession",
+            uploadSessionId: await seedUploadSession(
+              db as Db,
+              organizationId,
+              makeWorkbook(),
+              userId
+            ),
+          },
+        });
+
+        expect(result.connectorEntityIds).toEqual([entityId]);
+        expect(await liveRecordCount(entityId)).toBe(0);
+      });
+    });
+
     describe("C1 duplicate-target guard", () => {
       it("returns 400 LAYOUT_PLAN_DUPLICATE_ENTITY when the plan has two regions with the same targetEntityDefinitionId", async () => {
         const emailId = await seedColumnDefinition(

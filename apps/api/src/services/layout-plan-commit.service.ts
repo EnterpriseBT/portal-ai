@@ -241,12 +241,15 @@ export class LayoutPlanCommitService {
     }
 
     const bindingsByTarget = LayoutPlanCommitService.bindingsByTarget(plan);
+    // #1458: every region replay read is reconciled, records or not, so a
+    // header-only region gets its entity and an emptied one is reaped.
+    const targets = LayoutPlanCommitService.readTargets(plan, drift);
 
     // #834: every column definition a reconciled target binds must still be
     // in the org catalog (not another org's, not since deleted). Refused here,
     // before the first target writes, so a commit is never left part-done;
     // reconcile re-checks per target.
-    for (const targetId of recordsByTarget.keys()) {
+    for (const targetId of targets) {
       const missing = (bindingsByTarget.get(targetId) ?? []).find(
         (b) => !b.excluded && !catalogById.has(b.columnDefinitionId)
       );
@@ -261,16 +264,16 @@ export class LayoutPlanCommitService {
 
     // #802: committing soft-deletes each reconciled entity's mappings the
     // plan no longer binds — refuse before any write if a curated view uses
-    // one, so the common case leaves nothing half-written. Only the targets
-    // that produced records are reconciled below, so only those are checked.
-    // Each target's transaction re-checks under the lock (the race backstop).
+    // one, so the common case leaves nothing half-written. Every read target
+    // is reconciled below, so every one is checked. Each target's transaction
+    // re-checks under the lock (the race backstop).
     await DbService.transaction((tx) =>
       LayoutPlanCommitService.assertCommitKeepsViewMappings(
         plan,
         organizationId,
         connectorInstanceId,
         tx,
-        { targets: new Set(recordsByTarget.keys()), catalogById }
+        { targets, catalogById }
       )
     );
 
@@ -298,7 +301,8 @@ export class LayoutPlanCommitService {
       invalid: 0,
     };
 
-    for (const [targetId, groupRecords] of recordsByTarget.entries()) {
+    for (const targetId of targets) {
+      const groupRecords = recordsByTarget.get(targetId) ?? [];
       const bindings = bindingsByTarget.get(targetId) ?? [];
       await DbService.transaction(async (tx) => {
         const entity = await DbService.repository.connectorEntities.upsertByKey(
@@ -433,6 +437,26 @@ export class LayoutPlanCommitService {
   }
 
   // ── Helpers ────────────────────────────────────────────────────────
+
+  /**
+   * #1458: the targets this commit reads: every plan region whose sheet
+   * replay found, in plan order. A region whose sheet is gone (a
+   * `sheet-missing` drift, #1009) is skipped, so its entity and records are
+   * left alone. Every other target is upserted, reconciled and reaped,
+   * whether or not its region produced records.
+   */
+  static readTargets(plan: LayoutPlan, drift: DriftReport): Set<string> {
+    const missing = new Set(
+      drift.regionDrifts
+        .filter((d) => d.kinds.includes("sheet-missing"))
+        .map((d) => d.regionId)
+    );
+    const targets = new Set<string>();
+    for (const region of plan.regions as Region[]) {
+      if (!missing.has(region.id)) targets.add(region.targetEntityDefinitionId);
+    }
+    return targets;
+  }
 
   /**
    * The FieldMapping bindings each plan target produces, keyed by target
