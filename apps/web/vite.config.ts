@@ -17,6 +17,7 @@ import {
   CHART_SANDBOX_HEADER_CSP,
 } from "./scripts/csp-policy.mjs";
 import { inlineScriptHashes, isDocumentRequest } from "./scripts/csp-dev.mjs";
+import { devPorts } from "./scripts/dev-ports.mjs";
 
 /**
  * Dev-only plugin that serves catalog packages from source.
@@ -214,72 +215,80 @@ function cspDevHeaders(): PluginOption {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig({
-  plugins: [
-    versionJson(),
-    serveCatalogs(),
-    chartSandbox(),
-    cspDevHeaders(),
-    svgr({
-      svgrOptions: {
-        exportType: "default",
-        ref: true,
-        svgo: false,
-        titleProp: true,
-      },
-      include: "**/*.svg",
-    }) as PluginOption,
-    tanstackRouter(ROUTER_OPTIONS) as PluginOption,
-    react() as PluginOption,
-  ],
-  // maplibre-gl v6's tile worker is an ES module (`new Worker(url, {type:
-  // "module"})`); bundle app workers as ES so the emitted worker (see
-  // MapWidget's `?worker&url` import) matches. No other app workers exist.
-  worker: {
-    format: "es",
-  },
-  // #1220: the code formatters are reached only through import() on the
-  // first Format, so the dev server would discover them mid-session,
-  // re-optimise, and answer that first import with a 504 ("Outdated
-  // Optimize Dep"). Pre-bundle them at startup. Dev only: a build splits
-  // them into their own chunks either way.
-  optimizeDeps: {
-    include: [
-      "prettier/standalone",
-      "prettier/plugins/graphql",
-      "sql-formatter",
+export default defineConfig(({ mode }) => {
+  const { webPort, apiTarget } = devPorts(
+    loadEnv(mode, __dirname, ["WEB_PORT", "API_PORT"])
+  );
+  return {
+    plugins: [
+      versionJson(),
+      serveCatalogs(),
+      chartSandbox(),
+      cspDevHeaders(),
+      svgr({
+        svgrOptions: {
+          exportType: "default",
+          ref: true,
+          svgo: false,
+          titleProp: true,
+        },
+        include: "**/*.svg",
+      }) as PluginOption,
+      tanstackRouter(ROUTER_OPTIONS) as PluginOption,
+      react() as PluginOption,
     ],
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        // Keep MapLibre GL (~200 KB gzip) out of the main chunk — it is loaded
-        // lazily by MapWidget only when a `geo` block renders (#314). The repo's
-        // first manualChunks entry.
-        manualChunks: {
-          maplibre: ["maplibre-gl"],
+    // maplibre-gl v6's tile worker is an ES module (`new Worker(url, {type:
+    // "module"})`); bundle app workers as ES so the emitted worker (see
+    // MapWidget's `?worker&url` import) matches. No other app workers exist.
+    worker: {
+      format: "es",
+    },
+    // #1220: the code formatters are reached only through import() on the
+    // first Format, so the dev server would discover them mid-session,
+    // re-optimise, and answer that first import with a 504 ("Outdated
+    // Optimize Dep"). Pre-bundle them at startup. Dev only: a build splits
+    // them into their own chunks either way.
+    optimizeDeps: {
+      include: [
+        "prettier/standalone",
+        "prettier/plugins/graphql",
+        "sql-formatter",
+      ],
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          // Keep MapLibre GL (~200 KB gzip) out of the main chunk — it is loaded
+          // lazily by MapWidget only when a `geo` block renders (#314). The repo's
+          // first manualChunks entry.
+          manualChunks: {
+            maplibre: ["maplibre-gl"],
+          },
         },
       },
     },
-  },
-  server: {
-    port: 3000,
-    host: true,
-    // OAuth popup connectors (google-sheets et al.) need to receive the
-    // postMessage from a cross-origin popup, and COOP=same-origin severs the
-    // popup's opener reference. `same-origin-allow-popups` keeps COOP's
-    // protections for everything except popups *we* opened.
-    headers: {
-      "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-    },
-    fs: {
-      allow: ["../.."],
-    },
-    proxy: {
-      "/api": {
-        target: "http://localhost:3001",
-        changeOrigin: true,
+    server: {
+      port: webPort,
+      // Moving to the next free port would leave another checkout answering on
+      // this one (#1237).
+      strictPort: true,
+      host: true,
+      // OAuth popup connectors (google-sheets et al.) need to receive the
+      // postMessage from a cross-origin popup, and COOP=same-origin severs the
+      // popup's opener reference. `same-origin-allow-popups` keeps COOP's
+      // protections for everything except popups *we* opened.
+      headers: {
+        "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+      },
+      fs: {
+        allow: ["../.."],
+      },
+      proxy: {
+        "/api": {
+          target: apiTarget,
+          changeOrigin: true,
+        },
       },
     },
-  },
+  };
 });

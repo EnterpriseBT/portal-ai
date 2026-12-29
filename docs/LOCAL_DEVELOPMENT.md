@@ -115,7 +115,7 @@ npm run webhook:toolpack     # from apps/api — starts the mock toolpack server
 For flows that need a **public** URL hitting your local API — OAuth provider callbacks (Google Sheets / Microsoft Excel connectors) or real webhook delivery from a provider:
 
 ```bash
-npm run tunnel               # from apps/api — dotenv -e .env -- ngrok http 3001
+npm run tunnel               # from apps/api — ngrok to the API's PORT (DEV_TUNNEL=off skips it)
 ```
 Set `NGROK_AUTHTOKEN` in `apps/api/.env`. Point the provider's redirect/webhook URL at the ngrok host (matching `*_OAUTH_REDIRECT_URI`). `npm run dev` already starts a tunnel; `tunnel` is the standalone form.
 
