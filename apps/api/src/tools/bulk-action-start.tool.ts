@@ -20,7 +20,9 @@ import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
+import { JobEventsService } from "../services/job-events.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
+import { withQueuedNote } from "./queued-job.util.js";
 
 const logger = createLogger({ module: "bulk-action-start.tool" });
 
@@ -90,6 +92,9 @@ export interface BulkActionStartToolDeps {
     body: BulkActionStartRequest,
     opts: { portalId: string | null }
   ) => Promise<BulkActionStartResponse>;
+  /** #1459: whether the started job waits behind the organization's running
+   *  bulk jobs. The tool's alone: the route's response doesn't carry it. */
+  isQueued?: (jobId: string) => Promise<boolean>;
 }
 
 /** The route's body: a filter object travels as the list query's base64
@@ -137,7 +142,7 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
   description =
     "Starts a background job applying one action to many rows: delete or edit records (by ids, up to 500, or every record matching a filter), add or remove a role for members, remove members, or revoke or resend invitations. " +
     "Use it for more than 100 records, a filtered set, or several members or invitations; entity_record_update/delete stay for a few named records. " +
-    "Confirm with the user first, stating the action and the count. It returns a jobId and a progress widget at once; rows it may not change are skipped and counted, not failed. Needs the action's own permission (write on the entity; member.role.assign, member.remove or member.invite).";
+    "Confirm with the user first, stating the action and the count. It returns a jobId and a progress widget at once; rows it may not change are skipped and counted, not failed. If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself: say it's queued, not started. Needs the action's own permission (write on the entity; member.role.assign, member.remove or member.invite).";
 
   get schema() {
     return InputSchema;
@@ -160,6 +165,10 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
         b: BulkActionStartRequest,
         o: { portalId: string | null }
       ) => BulkActionService.start(c, b, o));
+    const isQueued =
+      deps.isQueued ??
+      ((jobId: string) =>
+        JobEventsService.atOrgCap(caller.organizationId, "bulk_action", jobId));
 
     return tool({
       description: this.description,
@@ -203,10 +212,14 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
             },
             "bulk_action_start enqueued"
           );
+          const queued = await isQueued(started.jobId);
           return {
             jobId: started.jobId,
             expectedRows: started.expectedRows,
-            message: `Started on ${started.expectedRows} rows.`,
+            queued,
+            message: queued
+              ? withQueuedNote(`It runs on ${started.expectedRows} rows.`, true)
+              : `Started on ${started.expectedRows} rows.`,
             blockKind: "bulk-job-progress",
             blockContent: {
               jobId: started.jobId,

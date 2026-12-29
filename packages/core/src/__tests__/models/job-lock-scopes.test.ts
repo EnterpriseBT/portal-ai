@@ -142,7 +142,25 @@ describe("JOB_LOCK_SCOPES / jobLockScopes (#769)", () => {
         startedAt: null,
         created: 1,
         lockScopes: ["entity:a"],
+        waitingReason: null,
       }).lockScopes
     ).toEqual(["entity:a"]);
+  });
+
+  // #1459: a job held back by its organization's job limit says so.
+  it("RunningJobSummarySchema carries the job's waiting reason", () => {
+    const summary = {
+      id: "j",
+      type: "bulk_transform",
+      status: "pending",
+      startedAt: null,
+      created: 1,
+      lockScopes: ["entity:a"],
+    };
+    expect(
+      RunningJobSummarySchema.parse({ ...summary, waitingReason: "org_limit" })
+        .waitingReason
+    ).toBe("org_limit");
+    expect(RunningJobSummarySchema.safeParse(summary).success).toBe(false);
   });
 });

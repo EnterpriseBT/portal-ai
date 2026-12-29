@@ -335,6 +335,41 @@ describe("JobLockService (#769)", () => {
       expect(summary.lockScopes).toEqual([`entity:${E1}`]);
     });
 
+    // #1459: a job held back by its organization's job limit keeps its
+    // locks, and its summary says why it hasn't started.
+    it("a summary carries the job's waiting reason (#1459)", async () => {
+      const running = await job("revalidation", [`entity:${E1}`]);
+      const waiting = await job("bulk_transform", [`entity:${E1}`], "pending");
+      await db
+        .update(schema.jobs)
+        .set({ waitingReason: "org_limit" })
+        .where(eq(schema.jobs.id, waiting));
+
+      const summaries = await JobLockService.findRunning(
+        [{ kind: "connectorEntity", id: E1 }],
+        orgId
+      );
+      expect(
+        Object.fromEntries(summaries.map((s) => [s.id, s.waitingReason]))
+      ).toEqual({ [running]: null, [waiting]: "org_limit" });
+
+      const err = await JobLockService.withUnlocked(
+        { kind: "record", connectorEntityId: E1 },
+        ctx(),
+        async () => "never"
+      ).catch((e) => e);
+      expect(
+        Object.fromEntries(
+          err.details.runningJobs.map(
+            (s: { id: string; waitingReason: string | null }) => [
+              s.id,
+              s.waitingReason,
+            ]
+          )
+        )
+      ).toEqual({ [running]: null, [waiting]: "org_limit" });
+    });
+
     it("a job in another org never shows up", async () => {
       await job("revalidation", [`entity:${E1}`], "active", otherOrgId);
       expect(

@@ -30,6 +30,13 @@ const logger = createLogger({ module: "job-events" });
 
 const JOB_CHANNEL_PREFIX = "job:events:";
 
+/** Every job type counted under `type`'s cap key (#1459). */
+function typesUnderCapKey(type: JobSelect["type"]): JobSelect["type"][] {
+  return (Object.keys(JOB_CAP_KEY) as JobSelect["type"][]).filter(
+    (t) => JOB_CAP_KEY[t] === JOB_CAP_KEY[type]
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Shared subscriber — one Redis connection for all job event subscriptions
 // ---------------------------------------------------------------------------
@@ -129,6 +136,25 @@ export class JobEventsService {
   }
 
   /**
+   * Whether the organization already runs its cap of jobs under `type`'s cap
+   * key, leaving out `jobId` (#1459). The agent's bulk tools read it after
+   * enqueueing, to say a job will wait rather than that it started. Unlocked
+   * and advisory: {@link activateWithinOrgCap} is what admits or holds a job.
+   */
+  static async atOrgCap(
+    organizationId: string,
+    type: JobSelect["type"],
+    jobId: string
+  ): Promise<boolean> {
+    const running = await DbService.repository.jobs.countActiveForOrg(
+      organizationId,
+      typesUnderCapKey(type),
+      jobId
+    );
+    return running >= orgJobCap(JOB_CAP_KEY[type]);
+  }
+
+  /**
    * Start a job, unless its organization already runs its cap of jobs under
    * the job's cap key (#1459). This is the worker's opening `active`
    * transition, with `patch` as for {@link transition}.
@@ -157,9 +183,7 @@ export class JobEventsService {
       return true;
     }
     const capKey = JOB_CAP_KEY[row.type];
-    const capTypes = (Object.keys(JOB_CAP_KEY) as JobSelect["type"][]).filter(
-      (type) => JOB_CAP_KEY[type] === capKey
-    );
+    const capTypes = typesUnderCapKey(row.type);
     const cap = orgJobCap(capKey);
 
     const now = SystemUtilities.utc.now().getTime();

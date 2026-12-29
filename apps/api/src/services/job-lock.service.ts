@@ -61,6 +61,9 @@ export interface RunningJobSummary {
   startedAt: number | null;
   created: number;
   lockScopes: string[];
+  /** Why a `pending` job hasn't started (#1459): `"org_limit"` while its
+   *  organization runs its limit of jobs of its kind. */
+  waitingReason: JobSelect["waitingReason"];
 }
 
 /**
@@ -78,6 +81,7 @@ function toSummary(row: JobSelect, visible: string[]): RunningJobSummary {
     startedAt: row.startedAt,
     created: row.created,
     lockScopes: row.lockScopes.filter((k) => visible.includes(k)),
+    waitingReason: row.waitingReason,
   };
 }
 

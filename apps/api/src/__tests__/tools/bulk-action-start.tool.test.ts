@@ -37,6 +37,7 @@ function build(
     {
       start,
       assertEntityInScope,
+      isQueued: async () => false,
       ...deps,
     }
   );
@@ -71,6 +72,31 @@ describe("BulkActionStartTool (#1304)", () => {
       blockContent: { jobId: "job-1", expectedRecords: 42 },
     });
   });
+
+  // #1459: a job started while the organization already runs its cap of
+  // bulk jobs waits; the result says so, so the agent doesn't say it started.
+  // The route's response is unchanged: `queued` is the tool's alone.
+  it.each([
+    [false, /^Started on 42 rows\./],
+    [
+      true,
+      /^Queued: it starts by itself when your organization's running bulk job finishes\. It runs on 42 rows\./,
+    ],
+  ])(
+    "reports queued: %s from the organization's running jobs",
+    async (queued, message) => {
+      const isQueued = jest.fn(async () => queued);
+      const { t } = build({ isQueued });
+      const out = await run(t, {
+        actionId: "entity_record.delete",
+        target: records,
+        selection: { kind: "ids", ids: ["r1", "r2"] },
+      });
+      expect(isQueued).toHaveBeenCalledWith("job-1");
+      expect(out).toMatchObject({ jobId: "job-1", queued });
+      expect(out.message).toMatch(message);
+    }
+  );
 
   it("sends a filter object as the records list's base64 filters", async () => {
     const { t, start } = build();

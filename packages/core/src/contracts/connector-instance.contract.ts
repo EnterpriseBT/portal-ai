@@ -241,6 +241,10 @@ export type ConnectorInstanceImpact = z.infer<
  * `lockScopes` (#769) are the `lockScopeKey`s the job holds ("entity:<id>" /
  * "instance:<id>"), so a caller can say whether it holds this entity or the
  * whole connector.
+ *
+ * `waitingReason` (#1459) says why a `pending` job hasn't started:
+ * `"org_limit"` while its organization runs its limit of jobs of its kind,
+ * null otherwise.
  */
 export const RunningJobSummarySchema = z.object({
   id: z.string().min(1),
@@ -249,6 +253,7 @@ export const RunningJobSummarySchema = z.object({
   startedAt: z.number().nullable(),
   created: z.number(),
   lockScopes: z.array(z.string()),
+  waitingReason: z.string().nullable(),
 });
 export type RunningJobSummary = z.infer<typeof RunningJobSummarySchema>;
 

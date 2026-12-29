@@ -201,6 +201,36 @@ describe("per-organization job cap (#1459)", () => {
     });
   });
 
+  // The agent's `queued` result: an unlocked read of the same count, so a
+  // tool can say a job it just queued will wait.
+  describe("JobEventsService.atOrgCap", () => {
+    it("is true while the organization runs its cap of jobs under the job's cap key", async () => {
+      const queued = await seedJob(orgA, "bulk_action");
+      await expect(
+        JobEventsService.atOrgCap(orgA, "bulk_action", queued)
+      ).resolves.toBe(false);
+
+      await seedJob(orgA, "bulk_geocode", "active");
+      await expect(
+        JobEventsService.atOrgCap(orgA, "bulk_action", queued)
+      ).resolves.toBe(true);
+      // Another cap key, and another organization, are unaffected.
+      await expect(
+        JobEventsService.atOrgCap(orgA, "sql_query", queued)
+      ).resolves.toBe(false);
+      await expect(
+        JobEventsService.atOrgCap(orgB, "bulk_action", queued)
+      ).resolves.toBe(false);
+    });
+
+    it("leaves the job itself out once a worker has started it", async () => {
+      const id = await seedJob(orgA, "bulk_transform", "active");
+      await expect(
+        JobEventsService.atOrgCap(orgA, "bulk_transform", id)
+      ).resolves.toBe(false);
+    });
+  });
+
   describe("workers", () => {
     async function enqueue(queue: Queue, id: string) {
       const row = await jobRow(id);

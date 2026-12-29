@@ -496,6 +496,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
       startedAt: number | null;
       created: number;
       lockScopes: string[];
+      waitingReason: string | null;
     }>,
     clearRecordsDialogOpen: false,
     onOpenClearRecordsDialog: jest.fn(),
@@ -537,6 +538,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
             startedAt: Date.now(),
             created: Date.now(),
             lockScopes: ["instance:ci-1"],
+            waitingReason: null,
           },
         ]}
       />
@@ -560,6 +562,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
             startedAt: Date.now(),
             created: Date.now(),
             lockScopes: [`entity:${stubEntity.id}`],
+            waitingReason: null,
           },
         ]}
       />
@@ -836,6 +839,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
               startedAt: Date.now(),
               created: Date.now(),
               lockScopes: ["entity:ent-1"],
+              waitingReason: null,
             },
           ],
         })}

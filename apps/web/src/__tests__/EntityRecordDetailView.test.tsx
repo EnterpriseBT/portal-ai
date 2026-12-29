@@ -449,6 +449,7 @@ describe("EntityRecordDetailViewUI", () => {
             startedAt: Date.now(),
             created: Date.now(),
             lockScopes: ["instance:ci-1"],
+            waitingReason: null,
           },
         ]}
       />
