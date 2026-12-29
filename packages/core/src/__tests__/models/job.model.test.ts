@@ -137,9 +137,9 @@ describe("JobSchema.waitingReason (#1459)", () => {
 });
 
 describe("JOB_QUEUE_CLASS and JOB_CAP_KEY (#1459)", () => {
-  const BULK = ["bulk_transform", "bulk_geocode", "bulk_action", "sql_query"];
+  const BULK = ["bulk_transform", "bulk_geocode", "bulk_action"];
 
-  it("puts the four bulk types in the bulk class and every other type in pipeline", () => {
+  it("puts the three bulk types in the bulk class and every other type in pipeline", () => {
     for (const type of JobTypeEnum.options) {
       expect(JOB_QUEUE_CLASS[type]).toBe(
         BULK.includes(type) ? "bulk" : "pipeline"

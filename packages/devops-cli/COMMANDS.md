@@ -149,7 +149,7 @@ Mutation. Sets the API service's task count through the backend stack's `Desired
 
 ## jobs
 
-The job queues across a Redis replacement (#852). Jobs run on two queues (#1459): bulk transforms, bulk geocodes, bulk actions and SQL queries on `bulk-jobs`, everything else on `async-jobs`. Postgres `jobs` is the record of truth and Redis only holds the queues, so a planned replacement (a node type change, a new cache) loses nothing if it runs in this order:
+The job queues across a Redis replacement (#852). Jobs run on two queues (#1459): bulk transforms, bulk geocodes and bulk actions on `bulk-jobs`, everything else (SQL queries included) on `async-jobs`. Postgres `jobs` is the record of truth and Redis only holds the queues, so a planned replacement (a node type change, a new cache) loses nothing if it runs in this order:
 1. Wait for `jobs status` to show no `active` jobs.
 2. Run `service scale 0`.
 3. Replace the cache.

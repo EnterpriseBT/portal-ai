@@ -50,7 +50,7 @@ Parameters:
     Type: Number
     Default: 2
     MinValue: 1
-    Description: How many bulk-class jobs (bulk transform, geocode, action, query) each API task runs at once, on the worker of their own (#1459). Syncs, imports and system jobs run on a separate worker at 2. app-dev states 1 (half of prod's CPU on one task); prod keeps the default.
+    Description: How many bulk-class jobs (bulk transform, geocode, action) each API task runs at once, on the worker of their own (#1459). Syncs, imports, queries and system jobs run on a separate worker at 2. app-dev states 1 (half of prod's CPU on one task); prod keeps the default.
   JobsPerOrgCapPipeline:
     Type: Number
     Default: 1

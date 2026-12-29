@@ -52,7 +52,6 @@ describe("queueFor (#1459)", () => {
       "bulk_transform",
       "bulk_geocode",
       "bulk_action",
-      "sql_query",
     ] as const) {
       expect((queueFor(type) as unknown as MockQueue).name).toBe(
         BULK_JOBS_QUEUE_NAME
@@ -66,6 +65,9 @@ describe("queueFor (#1459)", () => {
       "file_upload_parse",
       "revalidation",
       "entity_data_delete",
+      // #1459 code review: an agent turn awaits its query, so a query never
+      // queues behind another organization's bulk job.
+      "sql_query",
     ] as const) {
       expect((queueFor(type) as unknown as MockQueue).name).toBe(
         JOBS_QUEUE_NAME

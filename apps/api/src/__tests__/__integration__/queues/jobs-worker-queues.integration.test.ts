@@ -71,7 +71,7 @@ describe("jobs worker on a named queue (#1459)", () => {
     await closeRedis();
   });
 
-  async function seedPendingJob(type: "sql_query" | "system_check") {
+  async function seedPendingJob(type: "bulk_geocode" | "system_check") {
     const id = generateId();
     const now = Date.now();
     await db.insert(schema.jobs).values({
@@ -140,14 +140,19 @@ describe("jobs worker on a named queue (#1459)", () => {
   it("drains a bulk job left on the pipeline queue by an earlier deploy", async () => {
     const queueName = uniqueQueueName("async-jobs-test");
     queue = new Queue(queueName, { connection: connectionOpts });
-    const processor = jest.fn(async () => ({ ok: true }));
+    // An empty geocode batch, which the worker records as `completed`.
+    const processor = jest.fn(async () => ({
+      recordsProcessed: 0,
+      recordsFailed: 0,
+      recordsSucceeded: 0,
+    }));
     worker = createJobsWorker(
-      { sql_query: processor },
+      { bulk_geocode: processor },
       { queueName, concurrency: 2 }
     );
 
     // Queued the pre-split way: a bulk-class type on the pipeline queue.
-    const row = await seedPendingJob("sql_query");
+    const row = await seedPendingJob("bulk_geocode");
     await queue.add(row.type, JobsService.queuePayload(row), {
       jobId: row.id,
       attempts: 1,

@@ -332,9 +332,9 @@ export const environment = {
     process.env.JOB_STRANDED_SWEEP_INTERVAL_MS || String(5 * 60 * 1000),
     10
   ),
-  // How many bulk-class jobs (bulk transform, geocode, action, query) one
-  // API process runs at once, on the worker of their own (#1459). The
-  // pipeline worker (syncs, imports, system jobs) stays at 2. `Number`, not
+  // How many bulk-class jobs (bulk transform, geocode, action) one API
+  // process runs at once, on the worker of their own (#1459). The pipeline
+  // worker (syncs, imports, queries, system jobs) stays at 2. `Number`, not
   // `parseInt`, so "1.5" or a typo reaches the boot guard and refuses.
   JOBS_BULK_WORKER_CONCURRENCY: Number(
     process.env.JOBS_BULK_WORKER_CONCURRENCY || "2"

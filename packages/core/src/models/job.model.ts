@@ -973,10 +973,12 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
 
 /**
  * Which queue and worker a job type runs on. `bulk` work (agent-driven bulk
- * writes and long queries) runs on its own worker, so it can never fill the
- * slots syncs, imports and system jobs need; `pipeline` keeps the worker whose
- * concurrency bounds the XLSX/CSV parsers' memory. Exhaustive, so a new job
- * type fails type-check until it's classed.
+ * writes) runs on its own worker, so it can never fill the slots syncs,
+ * imports and system jobs need; `pipeline` keeps the worker whose concurrency
+ * bounds the XLSX/CSV parsers' memory. `sql_query` runs on `pipeline`: an
+ * agent turn awaits it, and on the bulk worker one organization's long bulk
+ * job would hold every organization's queries. Exhaustive, so a new job type
+ * fails type-check until it's classed.
  */
 type JobQueueClass = "bulk" | "pipeline";
 
@@ -984,7 +986,7 @@ export const JOB_QUEUE_CLASS: Record<JobType, JobQueueClass> = {
   bulk_transform: "bulk",
   bulk_geocode: "bulk",
   bulk_action: "bulk",
-  sql_query: "bulk",
+  sql_query: "pipeline",
   connector_sync: "pipeline",
   file_upload_parse: "pipeline",
   layout_plan_commit: "pipeline",
@@ -999,7 +1001,7 @@ export const JOB_QUEUE_CLASS: Record<JobType, JobQueueClass> = {
  * The count a job type is capped under: an organization may have at most
  * its cap of `active` jobs per key, fleet-wide. A type's class, except
  * `sql_query`, which has its own key so an agent turn awaiting a query never
- * waits behind the organization's running bulk transform.
+ * waits behind the organization's running sync or import.
  */
 export type JobCapKey = "bulk" | "query" | "pipeline";
 
