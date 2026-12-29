@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
+import { Stack } from "@portalai/core/ui";
 import type { SelectOption } from "@portalai/core/ui";
 
+import { HeaderOnlyRegionNoticeUI } from "../HeaderOnlyRegionNotice.component";
 import { ReviewStepUI } from "../ReviewStep.component";
 import {
   PROPOSED_REGIONS,
@@ -115,4 +117,32 @@ export const WithBindingEditor: Story = {
     onCommit: fn(),
     onBack: fn(),
   },
+};
+
+// #1458: a region drawn over only its header row. Slice 5 shows the notice
+// above the review for sign-off; the review card renders it itself once
+// wired.
+const HEADER_ONLY_REGIONS = [
+  {
+    ...PROPOSED_REGIONS[0],
+    bounds: { startRow: 2, endRow: 2, startCol: 0, endCol: 4 },
+  },
+];
+
+export const HeaderOnly: Story = {
+  name: "Header only — region holds just its header row",
+  args: {
+    regions: HEADER_ONLY_REGIONS,
+    overallConfidence: 0.93,
+    onJumpToRegion: fn(),
+    onEditBinding: fn(),
+    onCommit: fn(),
+    onBack: fn(),
+  },
+  render: (args) => (
+    <Stack spacing={2}>
+      <HeaderOnlyRegionNoticeUI />
+      <ReviewStepUI {...args} />
+    </Stack>
+  ),
 };
