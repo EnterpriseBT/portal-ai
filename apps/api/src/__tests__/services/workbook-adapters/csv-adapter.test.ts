@@ -114,6 +114,54 @@ describe("csvToCache", () => {
     }
   );
 
+  // #1458: a UTF-16 file with data decodes as UTF-16, its mark dropped.
+  it.each([
+    [
+      "LE",
+      Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from("name,city\nAda,London\n", "utf16le"),
+      ]),
+    ],
+    [
+      "BE",
+      Buffer.concat([
+        Buffer.from([0xfe, 0xff]),
+        Buffer.from("name,city\nAda,London\n", "utf16le").swap16(),
+      ]),
+    ],
+  ])("reads a UTF-16 %s file with data", async (_label, bytes) => {
+    const { writer, rowsBySheet } = makeRecorder();
+    const stats = await csvToCache(
+      Readable.from(bytes),
+      "sheet_0_utf16",
+      writer
+    );
+    expect(stats).toEqual({ rowCount: 2, colCount: 2 });
+    expect(rowsBySheet.get("sheet_0_utf16")).toEqual([
+      ["name", "city"],
+      ["Ada", "London"],
+    ]);
+  });
+
+  it("reads a UTF-16 BE file whose bytes arrive in odd-sized chunks", async () => {
+    const bytes = Buffer.concat([
+      Buffer.from([0xfe, 0xff]),
+      Buffer.from("name,city\nAda,London\n", "utf16le").swap16(),
+    ]);
+    const chunks = [
+      bytes.subarray(0, 3),
+      bytes.subarray(3, 10),
+      bytes.subarray(10),
+    ];
+    const { writer, rowsBySheet } = makeRecorder();
+    await csvToCache(Readable.from(chunks), "sheet_0_utf16_chunks", writer);
+    expect(rowsBySheet.get("sheet_0_utf16_chunks")).toEqual([
+      ["name", "city"],
+      ["Ada", "London"],
+    ]);
+  });
+
   it("drops a leading byte-order mark from the first cell", async () => {
     const { writer, rowsBySheet } = makeRecorder();
     const stats = await csvToCache(
