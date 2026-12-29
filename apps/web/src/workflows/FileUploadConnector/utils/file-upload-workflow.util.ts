@@ -25,6 +25,7 @@ import type {
   UploadPhase,
 } from "./file-upload-fixtures.util";
 import { useSingleFlight } from "../../../utils/use-single-flight.util";
+import type { ServerError } from "../../../utils/api.util";
 
 /**
  * Per-file upload progress shape rendered by the UploadStep.
@@ -150,15 +151,23 @@ interface FileUploadStageState {
   fileProgress: Record<string, FileUploadProgress>;
   uploadSessionId: string | null;
   uploadErrors: { files?: string };
+  /**
+   * #1458: the listed files the last upload's parse refused as empty. The
+   * refusal stands until they're all taken off the list.
+   */
+  refusedFileNames: string[];
 }
 
-/** A changed file list leaves a failed upload's "error" phase. */
-function afterRefusal(
-  prev: FileUploadStageState
-): Pick<FileUploadStageState, "uploadPhase"> {
-  return {
-    uploadPhase: prev.uploadPhase === "error" ? "idle" : prev.uploadPhase,
-  };
+/**
+ * The files an empty-file refusal names. Its message quotes each one
+ * (`emptyUploadMessage`); if none can be matched, every sent file counts.
+ */
+function refusedAsEmpty(error: ServerError, sent: File[]): string[] {
+  if (error.code !== "FILE_UPLOAD_PARSE_EMPTY") return [];
+  const named = sent
+    .map((f) => f.name)
+    .filter((name) => error.message.includes(`"${name}"`));
+  return named.length > 0 ? named : sent.map((f) => f.name);
 }
 
 const EMPTY_FILE_UPLOAD_STAGE: FileUploadStageState = {
@@ -169,6 +178,7 @@ const EMPTY_FILE_UPLOAD_STAGE: FileUploadStageState = {
   fileProgress: {},
   uploadSessionId: null,
   uploadErrors: {},
+  refusedFileNames: [],
 };
 
 /**
@@ -194,60 +204,62 @@ export function useFileUploadWorkflow(
   const step: 0 | 1 | 2 =
     core.phase === "review" ? 2 : core.phase === "draw" ? 1 : 0;
 
-  const addFiles = useCallback(
-    (next: File[]) => {
-      const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
-      // #1458: a zero-byte file has nothing to import.
-      const empty = next.filter((f) => f.size === 0);
-      const accepted = next.filter(
-        (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
-      );
-      setStage((prev) => {
-        const nextErrors: { files?: string } = {};
-        const sentences: string[] = [];
-        if (oversize.length > 0) {
-          const names = oversize.map((f) => `"${f.name}"`).join(", ");
-          sentences.push(
-            `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
-          );
-        }
-        if (empty.length > 0) {
-          sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
-        }
-        if (sentences.length > 0) nextErrors.files = sentences.join(" ");
-        return {
-          ...prev,
-          ...afterRefusal(prev),
-          files: mergeFilesByName(prev.files, accepted),
-          uploadErrors: nextErrors,
-        };
-      });
-      core.setServerError(null);
-    },
-    [core]
-  );
+  const addFiles = useCallback((next: File[]) => {
+    const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
+    // #1458: a zero-byte file has nothing to import.
+    const empty = next.filter((f) => f.size === 0);
+    const accepted = next.filter(
+      (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
+    );
+    setStage((prev) => {
+      const nextErrors: { files?: string } = {};
+      const sentences: string[] = [];
+      if (oversize.length > 0) {
+        const names = oversize.map((f) => `"${f.name}"`).join(", ");
+        sentences.push(
+          `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
+        );
+      }
+      if (empty.length > 0) {
+        sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
+      }
+      if (sentences.length > 0) nextErrors.files = sentences.join(" ");
+      return {
+        ...prev,
+        files: mergeFilesByName(prev.files, accepted),
+        uploadErrors: nextErrors,
+      };
+    });
+  }, []);
 
-  // #1458: after a refused upload, the user takes the file off the list
-  // and goes on in the same dialog; the refusal no longer applies.
+  // #1458: after a refused upload, the user takes the refused file off the
+  // list and goes on in the same dialog. The refusal stands until every
+  // file it named is gone, so Upload can't send one of them again.
   const removeFile = useCallback(
     (filename: string) => {
-      setStage((prev) => {
-        const fileProgress = Object.fromEntries(
+      const stillRefused = stage.refusedFileNames.filter(
+        (name) => name !== filename
+      );
+      const refusalCleared =
+        stage.refusedFileNames.length > 0 && stillRefused.length === 0;
+      setStage((prev) => ({
+        ...prev,
+        files: prev.files.filter((f) => f.name !== filename),
+        fileProgress: Object.fromEntries(
           Object.entries(prev.fileProgress).filter(
             ([name]) => name !== filename
           )
-        );
-        return {
-          ...prev,
-          ...afterRefusal(prev),
-          files: prev.files.filter((f) => f.name !== filename),
-          fileProgress,
-          uploadErrors: {},
-        };
-      });
-      core.setServerError(null);
+        ),
+        uploadErrors: {},
+        refusedFileNames: stillRefused,
+        uploadPhase:
+          refusalCleared && prev.uploadPhase === "error"
+            ? "idle"
+            : prev.uploadPhase,
+      }));
+      if (refusalCleared) core.setServerError(null);
     },
-    [core]
+    [core, stage.refusedFileNames]
   );
 
   const runStartParse = useCallback(async () => {
@@ -270,6 +282,7 @@ export function useFileUploadWorkflow(
       overallUploadPercent: 0,
       parsePercent: 0,
       fileProgress: seededProgress,
+      refusedFileNames: [],
     }));
     core.setServerError(null);
 
@@ -346,8 +359,13 @@ export function useFileUploadWorkflow(
       core.setWorkbook(workbook, uploadSessionId);
     } catch (err) {
       if (token !== core.currentRunToken()) return;
-      setStage((prev) => ({ ...prev, uploadPhase: "error" }));
-      core.setServerError(toServerErrorFromUnknown(err));
+      const serverError = toServerErrorFromUnknown(err);
+      setStage((prev) => ({
+        ...prev,
+        uploadPhase: "error",
+        refusedFileNames: refusedAsEmpty(serverError, currentFiles),
+      }));
+      core.setServerError(serverError);
     }
   }, [callbacks, core, stage.files]);
   // #751: a double-click on Upload joins the running upload and parse.

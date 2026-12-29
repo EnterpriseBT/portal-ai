@@ -239,7 +239,10 @@ export const UploadStep: React.FC<UploadStepUIProps> = ({
                     {formatBytes(progress?.loaded ?? 0)} /{" "}
                     {formatBytes(file.size)}
                   </Typography>
-                  {onRemoveFile && (
+                  {/* #1458: once a parse succeeds, the workbook and its
+                      regions use every listed file's sheets, so Remove
+                      isn't offered. */}
+                  {onRemoveFile && uploadPhase !== "parsed" && (
                     <IconButton
                       type="button"
                       size="small"

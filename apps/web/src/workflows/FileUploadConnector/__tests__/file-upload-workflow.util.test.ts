@@ -180,19 +180,19 @@ describe("useFileUploadWorkflow — startParse", () => {
   // #1458: a refused file used to stay listed and be re-sent with the next
   // one; only Cancel recovered.
   describe("after a parse refusal", () => {
-    async function refused() {
+    async function refused(listed: File[] = [SAMPLE_FILE]) {
       const parseFile = jest
         .fn<FileUploadWorkflowCallbacks["parseFile"]>()
         .mockRejectedValueOnce(
           new ApiError(
-            '"contacts.csv" has no data. Add rows to it, or upload a different file.',
+            `"${SAMPLE_FILE.name}" has no data. Add rows to it, or upload a different file.`,
             "FILE_UPLOAD_PARSE_EMPTY"
           )
         );
       const hook = renderHook(() =>
         useFileUploadWorkflow(makeCallbacks({ parseFile }))
       );
-      act(() => hook.result.current.addFiles([SAMPLE_FILE]));
+      act(() => hook.result.current.addFiles(listed));
       await act(async () => {
         await hook.result.current.startParse();
       });
@@ -209,11 +209,30 @@ describe("useFileUploadWorkflow — startParse", () => {
       expect(result.current.fileProgressMap.has(SAMPLE_FILE.name)).toBe(false);
     });
 
-    test("choosing another file clears the alert", async () => {
-      const { result } = await refused();
+    test("choosing another file keeps the alert until the refused file is removed", async () => {
+      const { result, parseFile } = await refused();
       act(() => result.current.addFiles([SAMPLE_FILE, SECOND_FILE]));
+      expect(result.current.serverError?.code).toBe("FILE_UPLOAD_PARSE_EMPTY");
+      expect(result.current.uploadPhase).toBe("error");
+
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
       expect(result.current.serverError).toBeNull();
       expect(result.current.uploadPhase).toBe("idle");
+      await act(async () => {
+        await result.current.startParse();
+      });
+      expect(parseFile).toHaveBeenLastCalledWith(
+        [SECOND_FILE],
+        expect.anything()
+      );
+    });
+
+    test("removing a file the refusal didn't name keeps the alert", async () => {
+      const { result } = await refused([SAMPLE_FILE, SECOND_FILE]);
+      act(() => result.current.removeFile(SECOND_FILE.name));
+      expect(result.current.files).toEqual([SAMPLE_FILE]);
+      expect(result.current.serverError?.code).toBe("FILE_UPLOAD_PARSE_EMPTY");
+      expect(result.current.uploadPhase).toBe("error");
     });
 
     test("the next upload sends only the files still listed", async () => {

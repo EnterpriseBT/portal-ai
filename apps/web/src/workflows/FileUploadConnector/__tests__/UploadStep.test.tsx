@@ -182,6 +182,23 @@ describe("UploadStep — removing a file", () => {
     ).toBeEnabled();
   });
 
+  // After Back from the draw step, the workbook and its regions still use
+  // every listed file's sheets.
+  test("isn't offered once the upload has parsed", () => {
+    render(
+      <UploadStep
+        {...makeProps({
+          files: [SAMPLE_A],
+          uploadPhase: "parsed",
+          onRemoveFile: jest.fn(),
+        })}
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: `Remove ${SAMPLE_A.name}` })
+    ).not.toBeInTheDocument();
+  });
+
   test.each(["uploading", "parsing"] as const)(
     "is disabled while %s",
     (uploadPhase) => {
