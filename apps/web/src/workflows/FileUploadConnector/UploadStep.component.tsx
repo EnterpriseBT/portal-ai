@@ -2,7 +2,15 @@ import React, { useCallback, useRef, useState } from "react";
 
 import ButtonBase from "@mui/material/ButtonBase";
 
-import { Box, Stack, Typography, Progress, Button } from "@portalai/core/ui";
+import {
+  Box,
+  Stack,
+  Typography,
+  Progress,
+  Button,
+  IconButton,
+  IconName,
+} from "@portalai/core/ui";
 
 import { FormAlert } from "../../components/FormAlert.component";
 import type { ServerError } from "../../utils/api.util";
@@ -17,6 +25,8 @@ import { SampleFiles } from "./SampleFiles.component";
 export interface UploadStepUIProps {
   files: File[];
   onFilesChange: (files: File[]) => void;
+  /** #1458: takes a file off the list, e.g. one the parse refused. */
+  onRemoveFile?: (fileName: string) => void;
   uploadPhase: UploadPhase;
   fileProgress: Map<string, FileUploadProgress>;
   overallUploadPercent: number;
@@ -56,6 +66,7 @@ function mergeUnique(existing: File[], incoming: File[]): File[] {
 export const UploadStep: React.FC<UploadStepUIProps> = ({
   files,
   onFilesChange,
+  onRemoveFile,
   uploadPhase,
   fileProgress,
   overallUploadPercent,
@@ -228,6 +239,16 @@ export const UploadStep: React.FC<UploadStepUIProps> = ({
                     {formatBytes(progress?.loaded ?? 0)} /{" "}
                     {formatBytes(file.size)}
                   </Typography>
+                  {onRemoveFile && (
+                    <IconButton
+                      type="button"
+                      size="small"
+                      icon={IconName.Close}
+                      onClick={() => onRemoveFile(file.name)}
+                      disabled={isBusy}
+                      aria-label={`Remove ${file.name}`}
+                    />
+                  )}
                 </Stack>
                 <Progress
                   value={progress?.percent ?? 0}

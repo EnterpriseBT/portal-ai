@@ -31,6 +31,7 @@ function makeProps(
 
     files: [],
     onFilesChange: jest.fn(),
+    onRemoveFile: jest.fn(),
     uploadPhase: "idle",
     fileProgress: new Map<string, FileUploadProgress>(),
     overallUploadPercent: 0,
@@ -154,6 +155,22 @@ describe("FileUploadConnectorWorkflowUI — step routing", () => {
       />
     );
     expect(screen.getByText("Review interpretation")).toBeInTheDocument();
+  });
+});
+
+describe("FileUploadConnectorWorkflowUI — removing a file (#1458)", () => {
+  test("the upload step's remove control calls onRemoveFile", async () => {
+    const user = userEvent.setup();
+    const onRemoveFile = jest.fn();
+    render(
+      <FileUploadConnectorWorkflowUI
+        {...makeProps({ files: [SAMPLE_FILE], onRemoveFile })}
+      />
+    );
+    await user.click(
+      screen.getByRole("button", { name: `Remove ${SAMPLE_FILE.name}` })
+    );
+    expect(onRemoveFile).toHaveBeenCalledWith(SAMPLE_FILE.name);
   });
 });
 

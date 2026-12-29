@@ -142,6 +142,65 @@ describe("UploadStep — disabled states", () => {
   });
 });
 
+// #1458: a file the parse refused can be taken off the list, so the next
+// one uploads on its own.
+describe("UploadStep — removing a file", () => {
+  test("each listed file has a remove control named by the file", async () => {
+    const user = userEvent.setup();
+    const onRemoveFile = jest.fn();
+    render(
+      <UploadStep
+        {...makeProps({ files: [SAMPLE_A, SAMPLE_B], onRemoveFile })}
+      />
+    );
+    await user.click(
+      screen.getByRole("button", { name: `Remove ${SAMPLE_B.name}` })
+    );
+    expect(onRemoveFile).toHaveBeenCalledWith(SAMPLE_B.name);
+    expect(
+      screen.getByRole("button", { name: `Remove ${SAMPLE_A.name}` })
+    ).toBeInTheDocument();
+  });
+
+  test("is offered after a refusal", () => {
+    render(
+      <UploadStep
+        {...makeProps({
+          files: [SAMPLE_A],
+          uploadPhase: "error",
+          onRemoveFile: jest.fn(),
+          serverError: {
+            message:
+              '"contacts.csv" has no data. Add rows to it, or upload a different file.',
+            code: "FILE_UPLOAD_PARSE_EMPTY",
+          },
+        })}
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: `Remove ${SAMPLE_A.name}` })
+    ).toBeEnabled();
+  });
+
+  test.each(["uploading", "parsing"] as const)(
+    "is disabled while %s",
+    (uploadPhase) => {
+      render(
+        <UploadStep
+          {...makeProps({
+            files: [SAMPLE_A],
+            uploadPhase,
+            onRemoveFile: jest.fn(),
+          })}
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: `Remove ${SAMPLE_A.name}` })
+      ).toBeDisabled();
+    }
+  );
+});
+
 describe("UploadStep — server error", () => {
   test("renders FormAlert when serverError is set", () => {
     render(

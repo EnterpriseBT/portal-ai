@@ -283,7 +283,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "A file upload says the file has no data",
     cause:
       "The file is empty, or holds only blank lines, so there is nothing to import. A workbook counts as empty when none of its sheets has any cells.",
-    fix: "Add rows to the file and upload it again, or upload a different file. A file with only its header row is accepted: the entity is created with its fields and no records.",
+    fix: "Remove the file from the upload list, then add rows to it and upload it again, or upload a different file. A file with only its header row is accepted: the entity is created with its fields and no records.",
     related: [
       { surface: "faq", title: "How do I connect my first data source?" },
     ],

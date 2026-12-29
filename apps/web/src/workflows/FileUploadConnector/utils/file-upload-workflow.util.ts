@@ -152,6 +152,15 @@ interface FileUploadStageState {
   uploadErrors: { files?: string };
 }
 
+/** A changed file list leaves a failed upload's "error" phase. */
+function afterRefusal(
+  prev: FileUploadStageState
+): Pick<FileUploadStageState, "uploadPhase"> {
+  return {
+    uploadPhase: prev.uploadPhase === "error" ? "idle" : prev.uploadPhase,
+  };
+}
+
 const EMPTY_FILE_UPLOAD_STAGE: FileUploadStageState = {
   files: [],
   uploadPhase: "idle",
@@ -185,41 +194,61 @@ export function useFileUploadWorkflow(
   const step: 0 | 1 | 2 =
     core.phase === "review" ? 2 : core.phase === "draw" ? 1 : 0;
 
-  const addFiles = useCallback((next: File[]) => {
-    const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
-    // #1458: a zero-byte file has nothing to import.
-    const empty = next.filter((f) => f.size === 0);
-    const accepted = next.filter(
-      (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
-    );
-    setStage((prev) => {
-      const nextErrors: { files?: string } = {};
-      const sentences: string[] = [];
-      if (oversize.length > 0) {
-        const names = oversize.map((f) => `"${f.name}"`).join(", ");
-        sentences.push(
-          `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
-        );
-      }
-      if (empty.length > 0) {
-        sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
-      }
-      if (sentences.length > 0) nextErrors.files = sentences.join(" ");
-      return {
-        ...prev,
-        files: mergeFilesByName(prev.files, accepted),
-        uploadErrors: nextErrors,
-      };
-    });
-  }, []);
+  const addFiles = useCallback(
+    (next: File[]) => {
+      const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
+      // #1458: a zero-byte file has nothing to import.
+      const empty = next.filter((f) => f.size === 0);
+      const accepted = next.filter(
+        (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
+      );
+      setStage((prev) => {
+        const nextErrors: { files?: string } = {};
+        const sentences: string[] = [];
+        if (oversize.length > 0) {
+          const names = oversize.map((f) => `"${f.name}"`).join(", ");
+          sentences.push(
+            `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
+          );
+        }
+        if (empty.length > 0) {
+          sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
+        }
+        if (sentences.length > 0) nextErrors.files = sentences.join(" ");
+        return {
+          ...prev,
+          ...afterRefusal(prev),
+          files: mergeFilesByName(prev.files, accepted),
+          uploadErrors: nextErrors,
+        };
+      });
+      core.setServerError(null);
+    },
+    [core]
+  );
 
-  const removeFile = useCallback((filename: string) => {
-    setStage((prev) => ({
-      ...prev,
-      files: prev.files.filter((f) => f.name !== filename),
-      uploadErrors: {},
-    }));
-  }, []);
+  // #1458: after a refused upload, the user takes the file off the list
+  // and goes on in the same dialog; the refusal no longer applies.
+  const removeFile = useCallback(
+    (filename: string) => {
+      setStage((prev) => {
+        const fileProgress = Object.fromEntries(
+          Object.entries(prev.fileProgress).filter(
+            ([name]) => name !== filename
+          )
+        );
+        return {
+          ...prev,
+          ...afterRefusal(prev),
+          files: prev.files.filter((f) => f.name !== filename),
+          fileProgress,
+          uploadErrors: {},
+        };
+      });
+      core.setServerError(null);
+    },
+    [core]
+  );
 
   const runStartParse = useCallback(async () => {
     const currentFiles = stage.files;

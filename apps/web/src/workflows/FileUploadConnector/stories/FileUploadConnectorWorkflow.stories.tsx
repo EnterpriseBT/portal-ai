@@ -50,6 +50,7 @@ const BASE_ARGS: FileUploadConnectorWorkflowUIProps = {
 
   files: [],
   onFilesChange: fn(),
+  onRemoveFile: fn(),
   uploadPhase: "idle",
   fileProgress: new Map(),
   overallUploadPercent: 0,
@@ -291,6 +292,7 @@ const InteractiveContent: React.FC = () => {
         stepConfigs={FILE_UPLOAD_WORKFLOW_STEPS}
         files={workflow.files}
         onFilesChange={workflow.addFiles}
+        onRemoveFile={workflow.removeFile}
         uploadPhase={workflow.uploadPhase}
         fileProgress={workflow.fileProgressMap}
         overallUploadPercent={workflow.overallUploadPercent}

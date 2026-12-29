@@ -177,6 +177,59 @@ describe("useFileUploadWorkflow — startParse", () => {
     expect(result.current.serverError?.message).toBe("Malformed workbook");
   });
 
+  // #1458: a refused file used to stay listed and be re-sent with the next
+  // one; only Cancel recovered.
+  describe("after a parse refusal", () => {
+    async function refused() {
+      const parseFile = jest
+        .fn<FileUploadWorkflowCallbacks["parseFile"]>()
+        .mockRejectedValueOnce(
+          new ApiError(
+            '"contacts.csv" has no data. Add rows to it, or upload a different file.',
+            "FILE_UPLOAD_PARSE_EMPTY"
+          )
+        );
+      const hook = renderHook(() =>
+        useFileUploadWorkflow(makeCallbacks({ parseFile }))
+      );
+      act(() => hook.result.current.addFiles([SAMPLE_FILE]));
+      await act(async () => {
+        await hook.result.current.startParse();
+      });
+      expect(hook.result.current.serverError).not.toBeNull();
+      return { ...hook, parseFile };
+    }
+
+    test("removing the refused file clears the alert and its progress", async () => {
+      const { result } = await refused();
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.files).toEqual([]);
+      expect(result.current.serverError).toBeNull();
+      expect(result.current.uploadPhase).toBe("idle");
+      expect(result.current.fileProgressMap.has(SAMPLE_FILE.name)).toBe(false);
+    });
+
+    test("choosing another file clears the alert", async () => {
+      const { result } = await refused();
+      act(() => result.current.addFiles([SAMPLE_FILE, SECOND_FILE]));
+      expect(result.current.serverError).toBeNull();
+      expect(result.current.uploadPhase).toBe("idle");
+    });
+
+    test("the next upload sends only the files still listed", async () => {
+      const { result, parseFile } = await refused();
+      act(() => result.current.addFiles([SAMPLE_FILE, SECOND_FILE]));
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      await act(async () => {
+        await result.current.startParse();
+      });
+      expect(parseFile).toHaveBeenLastCalledWith(
+        [SECOND_FILE],
+        expect.anything()
+      );
+    });
+  });
+
   test("startParse is a no-op when no files are selected", async () => {
     const callbacks = makeCallbacks();
     const { result } = renderHook(() => useFileUploadWorkflow(callbacks));

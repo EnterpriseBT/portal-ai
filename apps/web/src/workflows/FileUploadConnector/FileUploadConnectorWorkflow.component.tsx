@@ -128,6 +128,7 @@ export interface FileUploadConnectorWorkflowUIProps {
   // Upload step
   files: File[];
   onFilesChange: (files: File[]) => void;
+  onRemoveFile: (fileName: string) => void;
   uploadPhase: UploadPhase;
   fileProgress: Map<string, FileUploadProgress>;
   overallUploadPercent: number;
@@ -223,6 +224,7 @@ export const FileUploadConnectorWorkflowUI: React.FC<
   stepConfigs,
   files,
   onFilesChange,
+  onRemoveFile,
   uploadPhase,
   fileProgress,
   overallUploadPercent,
@@ -295,6 +297,7 @@ export const FileUploadConnectorWorkflowUI: React.FC<
             <UploadStep
               files={files}
               onFilesChange={onFilesChange}
+              onRemoveFile={onRemoveFile}
               uploadPhase={uploadPhase}
               fileProgress={fileProgress}
               overallUploadPercent={overallUploadPercent}
@@ -705,6 +708,7 @@ export const FileUploadConnectorWorkflow: React.FC<
       stepConfigs={FILE_UPLOAD_WORKFLOW_STEPS}
       files={workflow.files}
       onFilesChange={workflow.addFiles}
+      onRemoveFile={workflow.removeFile}
       uploadPhase={workflow.uploadPhase}
       fileProgress={workflow.fileProgressMap}
       overallUploadPercent={workflow.overallUploadPercent}
