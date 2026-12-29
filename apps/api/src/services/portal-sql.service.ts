@@ -580,8 +580,8 @@ export function barriersSafeToLift(
 
 /**
  * #644: a curated view with a SQL row filter, as the session creates it. A
- * server-built source view (`__src_<n>`: the wide table under the org
- * guard, with no user text) and the curated view over it,
+ * server-built source view (`__src_<n>`: the wide table's columns, with no
+ * user text) and the curated view over it,
  * declared `security_invoker` so its body — the author's fragment included —
  * runs with the reader role's privileges. The reader gets column-level SELECT
  * on the source view's columns (`sourceGrants`) and nothing else, so even a
@@ -1556,8 +1556,8 @@ export class PortalSqlServiceImpl {
 
   /**
    * The rows of ONE curated view for the detail records table (#599): the
-   * view's projection (∩ field grants) + its `filter`, under the org
-   * guard, offset-paginated. Returns `null` when the caller
+   * view's projection (∩ field grants) + its `filter`, offset-paginated.
+   * Returns `null` when the caller
    * cannot read the view (→ 404). Column names come from the statement cache
    * (safe idents) and every filter literal is escaped by `renderFilterGroup-
    * ToSql`, so the raw SQL carries no un-escaped input.
