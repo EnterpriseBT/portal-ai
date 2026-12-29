@@ -144,6 +144,43 @@ describe("csvToCache", () => {
     ]);
   });
 
+  // #1458: 'л' is 3B 04 in UTF-16 LE, so a sample read as UTF-8 would
+  // count each one as a ';'.
+  it.each([
+    [
+      "LE",
+      (text: string) =>
+        Buffer.concat([
+          Buffer.from([0xff, 0xfe]),
+          Buffer.from(text, "utf16le"),
+        ]),
+    ],
+    [
+      "BE",
+      (text: string) =>
+        Buffer.concat([
+          Buffer.from([0xfe, 0xff]),
+          Buffer.from(text, "utf16le").swap16(),
+        ]),
+    ],
+  ])(
+    "detects the delimiter of a UTF-16 %s file from its decoded text",
+    async (_label, encode) => {
+      const text = "имя,город\nлллллл,Тула\n";
+      const { writer, rowsBySheet } = makeRecorder();
+      const stats = await csvToCache(
+        Readable.from(encode(text)),
+        "sheet_0_utf16_delimiter",
+        writer
+      );
+      expect(stats).toEqual({ rowCount: 2, colCount: 2 });
+      expect(rowsBySheet.get("sheet_0_utf16_delimiter")).toEqual([
+        ["имя", "город"],
+        ["лллллл", "Тула"],
+      ]);
+    }
+  );
+
   it("reads a UTF-16 BE file whose bytes arrive in odd-sized chunks", async () => {
     const bytes = Buffer.concat([
       Buffer.from([0xfe, 0xff]),
