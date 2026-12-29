@@ -1,3 +1,4 @@
+import { checkoutInfo } from "../../scripts/checkout-info.mjs";
 import { devPorts } from "../../scripts/dev-ports.mjs";
 
 /**
@@ -26,5 +27,17 @@ describe("devPorts", () => {
   it("refuses a value that isn't a port, naming the key", () => {
     expect(() => devPorts({ WEB_PORT: "abc" })).toThrow(/WEB_PORT/);
     expect(() => devPorts({ API_PORT: "70000" })).toThrow(/API_PORT/);
+  });
+});
+
+describe("checkoutInfo", () => {
+  it("runs only in the dev server, so no build carries the checkout's path", () => {
+    const plugin = checkoutInfo("/workspace");
+    expect(plugin.apply).toBe("serve");
+    expect(Object.keys(plugin).sort()).toEqual([
+      "apply",
+      "configureServer",
+      "name",
+    ]);
   });
 });

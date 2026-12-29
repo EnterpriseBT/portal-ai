@@ -264,3 +264,44 @@ export async function downSlot({ dir, cwdRoot, slot, deps }) {
   releaseSlot(dir, n);
   return n;
 }
+
+// ── Which checkout serves a stack ───────────────────────────────────────────
+
+/**
+ * The web URL of `root`'s own stack. Throws unless both servers on its ports
+ * run from `root`. `readCheckout(url)` returns what a server reports: null when
+ * it isn't running, undefined when it doesn't say.
+ */
+export async function checkStack({ cfg, root, readCheckout }) {
+  const webUrl = `http://localhost:${cfg.webPort}`;
+  const servers = await Promise.all(
+    [
+      ["API", `http://localhost:${cfg.apiPort}/api/health`, cfg.apiPort],
+      ["web", `${webUrl}/__checkout`, cfg.webPort],
+    ].map(async ([name, url, port]) => ({ name, port, checkout: await readCheckout(url) }))
+  );
+  const down = servers.filter((s) => s.checkout === null);
+  if (down.length) {
+    const names = down.map((s) => s.name).join(" and ");
+    const ports = down.map((s) => s.port).join(", ");
+    throw new StackError(
+      `${names} (port ${ports}) ${down.length > 1 ? "aren't" : "isn't"} running`,
+      `start this checkout's stack: npm run dev:agent in ${root}`
+    );
+  }
+  for (const { name, port, checkout } of servers) {
+    if (!checkout) {
+      throw new StackError(
+        `the ${name} server on port ${port} doesn't say which checkout it serves`,
+        "stop it and start this checkout's own: npm run dev:agent"
+      );
+    }
+    if (checkout.path !== root) {
+      throw new StackError(
+        `the ${name} server on port ${port} serves ${checkout.path} (${checkout.branch ?? "detached HEAD"}), not ${root}`,
+        "in a worktree, run npm run worktree:up, then npm run dev:agent"
+      );
+    }
+  }
+  return webUrl;
+}

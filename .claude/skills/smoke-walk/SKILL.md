@@ -13,7 +13,7 @@ You are the **execution** counterpart to `/smoke` and `/adversarial-review`. Tho
 
 This skill drives the browser through the **Playwright MCP** server (`mcp__playwright__*` tools, wired in repo-root `.mcp.json`). It depends on the `@portalai/e2e` harness (#304):
 
-- the dev stack is running (`npm run dev` — web on `:3000`, API on `:3001`), ideally as `npm run dev:agent`, which also writes its output to `/tmp/portalai-dev.log`: read the log for startup, restarts and API errors. Turbo builds core before the servers start but doesn't watch it, so a core change made after the stack started needs a core rebuild first;
+- this checkout's own dev stack is running (`:3000`/`:3001` in the main checkout, its slot's ports in a worktree: `docs/LOCAL_DEVELOPMENT.md` → "Worktree stacks"), ideally as `npm run dev:agent`, which also writes its output to a log (`node scripts/worktree-stack.mjs log-path` names it): read the log for startup, restarts and API errors. Turbo builds core before the servers start but doesn't watch it, so a core change made after the stack started needs a core rebuild first;
 - a reusable session exists (`packages/e2e/.auth/storageState.json`, from `npm run --workspace @portalai/e2e e2e:auth`);
 - the fixture org is seeded (`npm run --workspace @portalai/e2e e2e:seed`).
 
@@ -37,8 +37,9 @@ Read the target checklist (`docs/<SLUG>.smoke.md` or `docs/<SLUG>.adversarial.md
 
 Before walking any step, confirm the environment. Each check has an exact remediation and, if it fails, you **stop the walk** and report the preflight failure (a walk against a broken environment produces fiction, not evidence):
 
-- **Stack reachable** — `mcp__playwright__browser_navigate` to `http://localhost:3000`. If it errors or the page is unreachable: report `app not reachable at :3000 — run npm run dev` and stop.
-- **Authenticated** — the navigation lands on an authed view, not the login screen. If it lands on login (storageState missing/expired): report `not authenticated — run npm run --workspace @portalai/e2e e2e:auth` and stop.
+- **Right stack** — run `npm run -s worktree:check` in the checkout whose branch you are walking. If it fails, report its message (it names what is down, or the other checkout serving these ports) and stop: evidence from another branch's stack is worthless. On success it prints the web URL; use that URL, never a hard-coded port, for the whole walk.
+- **Stack reachable** — `mcp__playwright__browser_navigate` to that URL. If it errors: report `app not reachable at <URL>` and stop.
+- **Authenticated** — the navigation lands on an authed view, not the login screen. If it lands on login (storageState missing/expired): report `not authenticated — run npm run --workspace @portalai/e2e e2e:auth` and stop. If `packages/e2e/.auth/storageState.json` already exists for this checkout, the Playwright server started without it (it loads a sign-in only when it starts, from the folder the session started in): say to restart it from `/mcp`, or to start the session in this checkout.
 - **Fixture present** — the seeded `e2e-fixture` org is reachable (switch into it if the walk needs it). If absent: report `fixture org missing — run npm run --workspace @portalai/e2e e2e:seed` and stop.
 
 Record the preflight outcome (`stack ✓ · auth ✓ · fixture ✓`) at the top of the report.

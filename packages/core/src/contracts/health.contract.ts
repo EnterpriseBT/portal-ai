@@ -4,6 +4,11 @@ export const HealthGetResponseSchema = z.object({
   timestamp: z.string(),
   version: z.string(),
   sha: z.string(),
+  /** The git checkout a dev server runs from (#1237). Never sent by a deployed
+   *  API. `branch` is null on a detached HEAD. */
+  checkout: z
+    .object({ path: z.string(), branch: z.string().nullable() })
+    .optional(),
 });
 
 export type HealthGetResponse = z.infer<typeof HealthGetResponseSchema>;

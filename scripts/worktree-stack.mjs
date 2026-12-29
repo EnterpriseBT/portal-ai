@@ -7,6 +7,8 @@
  *   npm run worktree:up                 set it up, or bring it up to date
  *   npm run worktree:status             every slot and who holds it
  *   npm run worktree:down [-- <slot>]   remove its data and free the slot
+ *   npm run worktree:check              fail unless this checkout serves its own
+ *                                       ports; prints the web URL (main too)
  *
  * `log-path` prints where this checkout's `dev:agent` log goes.
  *
@@ -26,6 +28,7 @@ import {
   SLOTS,
   StackError,
   assertSlotTarget,
+  checkStack,
   claimSlot,
   downSlot,
   envFilesFor,
@@ -339,18 +342,38 @@ async function down(arg) {
   say(removed ? `slot ${removed} is free` : "this worktree has no slot; nothing to remove");
 }
 
-function logPath() {
+/** This checkout's slot, or the main ports when it has none. */
+function ownConfig() {
   const slot = root === mainRoot ? undefined : slotOf(slotDir, root);
-  console.log((slot ? slotConfig(slot) : MAIN_CONFIG).logPath);
+  return slot ? slotConfig(slot) : MAIN_CONFIG;
 }
 
-const COMMANDS = { up: [up, 0], status: [status, 0], down: [down, 1], "log-path": [logPath, 0] };
+const logPath = () => console.log(ownConfig().logPath);
+
+async function readCheckout(url) {
+  let res;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  } catch {
+    return null;
+  }
+  // A dev server without the route answers with the app's page.
+  const body = await res.json().catch(() => ({}));
+  const checkout = body.payload ? body.payload.checkout : body;
+  return checkout?.path ? checkout : undefined;
+}
+
+async function check() {
+  console.log(await checkStack({ cfg: ownConfig(), root, readCheckout }));
+}
+
+const COMMANDS = { up: [up, 0], status: [status, 0], down: [down, 1], check: [check, 0], "log-path": [logPath, 0] };
 
 const [name, ...args] = process.argv.slice(2);
 const [command, maxArgs] = COMMANDS[name] ?? [];
 const badSlot = name === "down" && args.length > 0 && !SLOTS.includes(Number(args[0]));
 if (!command || args.length > maxArgs || badSlot) {
-  console.error("usage: npm run worktree:up | worktree:status | worktree:down [-- <slot 1-8>]");
+  console.error("usage: npm run worktree:up | worktree:status | worktree:down [-- <slot 1-8>] | worktree:check");
   process.exit(2);
 }
 try {

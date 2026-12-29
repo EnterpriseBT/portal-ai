@@ -36,6 +36,8 @@ npm run dev                # or dev:agent, which logs to /tmp/portalai-dev-w<slo
 - **How many at once:** an idle stack uses about 1.6 GB. Three ran together in a 23 GB container beside an editor; check `free -m` before adding more.
 - **Editing an env file:** change any line `worktree:up` doesn't set. A change to the main checkout's file isn't copied again; to pick it up, make the same edit in the worktree.
 
+**Checking which stack you're looking at.** `npm run worktree:check` prints this checkout's web URL if both its servers run from this checkout. Otherwise it names what is down, or the checkout and branch it found. `/smoke-walk` runs it first. By hand, open `/__checkout` on any web port.
+
 **Removing one.** Stop the stack, then:
 
 ```bash

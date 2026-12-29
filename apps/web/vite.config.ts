@@ -18,6 +18,7 @@ import {
 } from "./scripts/csp-policy.mjs";
 import { inlineScriptHashes, isDocumentRequest } from "./scripts/csp-dev.mjs";
 import { devPorts } from "./scripts/dev-ports.mjs";
+import { checkoutInfo } from "./scripts/checkout-info.mjs";
 
 /**
  * Dev-only plugin that serves catalog packages from source.
@@ -222,6 +223,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       versionJson(),
+      checkoutInfo(__dirname),
       serveCatalogs(),
       chartSandbox(),
       cspDevHeaders(),

@@ -59,4 +59,17 @@ describe("HealthGetResponseSchema (liveness, unchanged)", () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it("accepts the dev server's checkout, on a branch or a detached HEAD", () => {
+    for (const branch of ["feat/1-x", null]) {
+      const checkout = { path: "/workspace", branch };
+      const result = HealthGetResponseSchema.parse({
+        timestamp: new Date().toISOString(),
+        version: "dev",
+        sha: "local",
+        checkout,
+      });
+      expect(result.checkout).toEqual(checkout);
+    }
+  });
 });

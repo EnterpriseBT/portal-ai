@@ -9,6 +9,7 @@
 		"worktree:up": "node scripts/worktree-stack.mjs up",
 		"worktree:status": "node scripts/worktree-stack.mjs status",
 		"worktree:down": "node scripts/worktree-stack.mjs down",
+		"worktree:check": "node scripts/worktree-stack.mjs check",
 		"storybook": "turbo run storybook",
 		"lint": "turbo run lint",
 		"lint:fix": "turbo run lint:fix",

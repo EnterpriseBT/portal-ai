@@ -16,6 +16,7 @@ import {
   SLOTS,
   StackError,
   assertSlotTarget,
+  checkStack,
   claimSlot,
   downSlot,
   envFilesFor,
@@ -47,6 +48,15 @@ function fakeDeps(over = {}) {
 }
 
 const down = (dir, cwdRoot, slot, deps) => downSlot({ dir, cwdRoot, slot, deps });
+
+/** `checkStack` for slot 1 in /mine, with what the API and web report. */
+const check = (api, web) =>
+  checkStack({
+    cfg: slotConfig(1),
+    root: "/mine",
+    readCheckout: async (url) => (url.includes("3011") ? api : web),
+  });
+const at = (root) => ({ path: root, branch: "feat/1-x" });
 
 const CASES = {
   "slots 1 and 8 have the documented values": () => {
@@ -219,6 +229,25 @@ const CASES = {
     assert.equal(await down(dir, "/elsewhere", 1, deps), 1);
     assert.deepEqual(calls, ["drop dev portal_ai_w1", "drop test portal_ai_test_w1", "clear 8"]);
     assert.equal(readSlots(dir).length, 0);
+  },
+
+  "check passes when both servers run from this checkout": async () => {
+    assert.equal(await check(at("/mine"), at("/mine")), "http://localhost:3010");
+  },
+
+  "check names another checkout serving these ports": async () => {
+    await assert.rejects(check(at("/theirs"), at("/theirs")), /\/theirs.*feat\/1-x/);
+  },
+
+  "check catches a web server and API from different checkouts": async () => {
+    await assert.rejects(check(at("/theirs"), at("/mine")), /API.*\/theirs/);
+    await assert.rejects(check(at("/mine"), at("/theirs")), /web.*\/theirs/);
+  },
+
+  "check fails when a server is down or doesn't say": async () => {
+    await assert.rejects(check(null, null), /API and web .*aren't running/);
+    await assert.rejects(check(at("/mine"), null), /web .*isn't running/);
+    await assert.rejects(check(undefined, at("/mine")), /API.*doesn't say/);
   },
 };
 
