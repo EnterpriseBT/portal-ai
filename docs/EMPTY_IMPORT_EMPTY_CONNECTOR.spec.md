@@ -156,7 +156,7 @@ export function isHeaderOnlyRegion(draft: RegionDraft): boolean
 
 **Notice:** new pure UI component `HeaderOnlyRegionNotice.component.tsx` exporting `HeaderOnlyRegionNoticeUI` (no props). It renders an MUI `<Alert severity="warning" role="region" aria-label="Header only">`, matching the #1009 overhang alert (`RegionConfigurationPanel.component.tsx:743`), with exactly this text:
 
-> This region holds only its header, so it has no records. Rows added to the source later won't be read unless you draw the region larger or set its Extent to grow. Change it in the layout plan before syncing.
+> This region holds only its header, so it has no records. Rows added to the source later won't be read unless you draw the region larger or set its Extent to grow.
 
 Severity and colours come from the theme's Alert, so no ad hoc `sx`.
 
@@ -174,7 +174,7 @@ Severity and colours come from the theme's Alert, so no ad hoc `sx`.
   - fix: "Add rows to the file and upload it again, or upload a different file. A file with only its header row is accepted: the entity is created with its fields and no records."
   - aliases: `["file has no data", "empty file", "blank file", "upload refused"]`
 - Same file, entry at :264: the cause gains "or the file held only its header row, so the entity was created with its fields and no records". The fix gains: "A region drawn over the header row alone won't read rows added later: open Modify Layout Plan, then draw the region larger or set its Extent to grow, before syncing. If the source has since been emptied, a sync removes its records."
-- `release-notes/unreleased/1458-empty-imports.md`, `kind: fix`: "Importing a file with only a header row now creates its entity with no records, and an empty file is refused with a message naming it. A region drawn over only its header now warns that rows added later won't be read until the region is made larger. A sync that finds a sheet emptied now removes its old records."
+- `release-notes/unreleased/1458-empty-imports.md`, `kind: fix`: "A file with only a header row now imports as an entity with no records, and an empty file is refused by name. A region drawn over only its header warns that later rows won't be read. A sync of an emptied sheet now removes its old records." (238 characters, under the 300 cap.)
 
 ## Migration / Seed
 
