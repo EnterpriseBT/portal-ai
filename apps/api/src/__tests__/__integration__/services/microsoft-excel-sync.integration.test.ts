@@ -521,6 +521,10 @@ describe("microsoftExcelAdapter.syncInstance", () => {
     expect(result.recordCounts.created).toBe(1); // dan
     expect(result.recordCounts.deleted).toBe(1); // bob
     expect(result.recordCounts.updated + result.recordCounts.unchanged).toBe(1); // alice
+    // #1458: the region lost a record but read two, so it isn't emptied.
+    expect(result.replayWarnings ?? []).not.toContainEqual(
+      expect.objectContaining({ kind: "records-emptied" })
+    );
 
     expect(headWorkbookMock).toHaveBeenCalled();
     expect(downloadWorkbookMock).toHaveBeenCalled();
@@ -536,6 +540,36 @@ describe("microsoftExcelAdapter.syncInstance", () => {
     expect(liveEmails.has("alice@example.com")).toBe(true);
     expect(liveEmails.has("dan@example.com")).toBe(true);
     expect(reaped.some((r) => r.sourceId === "bob@example.com")).toBe(true);
+  });
+
+  // #1458: an emptied sheet's records used to stay, because a region with
+  // no rows produced no entity for the sync to reap.
+  it("removes every record when the sheet has been emptied", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+    });
+    xlsxToWorkbookMock.mockResolvedValueOnce(makeWorkbook([]));
+
+    const result = await microsoftExcelAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.deleted).toBe(2);
+    expect(result.replayWarnings).toEqual([
+      expect.objectContaining({
+        kind: "records-emptied",
+        regionId: "r1",
+        recordsRemoved: 2,
+      }),
+    ]);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => r.deleted === null);
+    expect(live).toHaveLength(0);
   });
 
   it("updates lastSyncAt + clears lastErrorMessage on success", async () => {

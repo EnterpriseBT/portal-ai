@@ -215,6 +215,58 @@ describe("jobs worker — retry-aware terminal state (#441)", () => {
     expect(lastNonActive()![2]?.error).toContain("1 curated view uses it");
   });
 
+  // #1458: an upload with no data is refused the same way on every attempt.
+  it("#1458: fails at once on FILE_UPLOAD_PARSE_EMPTY, keeping its message", async () => {
+    const { ApiError } = await import("../../services/http.service.js");
+    const { ApiCode } = await import("../../constants/api-codes.constants.js");
+    build(async () => {
+      throw new ApiError(
+        400,
+        ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+        '"template.csv" has no data. Add rows to it, or upload a different file.'
+      );
+    });
+
+    const thrown = await captured!(job(0)).catch((e: unknown) => e);
+
+    expect(thrown).toBeInstanceOf(UnrecoverableError);
+    expect(lastNonActive()![1]).toBe("failed");
+    expect(lastNonActive()![2]?.error).toContain('"template.csv" has no data');
+  });
+
+  // #1458: the refused files travel as their own field, so the browser
+  // needn't read them back out of the message.
+  it("#1458: keeps a refusal's details as the job's error details", async () => {
+    const { ApiError } = await import("../../services/http.service.js");
+    const { ApiCode } = await import("../../constants/api-codes.constants.js");
+    build(async () => {
+      throw new ApiError(
+        400,
+        ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+        '"a.csv", "b.csv" have no data. Add rows to them, or upload different files.',
+        { fileNames: ["a.csv", "b.csv"] }
+      );
+    });
+
+    await captured!(job(0)).catch(() => undefined);
+
+    expect(lastNonActive()![2]?.errorDetails).toEqual({
+      fileNames: ["a.csv", "b.csv"],
+    });
+  });
+
+  it("#1458: an attempt's opening transition clears earlier error details", async () => {
+    build(async () => {
+      throw boom;
+    });
+
+    await captured!(job(0)).catch(() => undefined);
+
+    const patch = openingCall()![2] as Record<string, unknown>;
+    expect("errorDetails" in patch).toBe(true);
+    expect(patch.errorDetails).toBeNull();
+  });
+
   it("#802: other API errors still retry", async () => {
     const { ApiError } = await import("../../services/http.service.js");
     const { ApiCode } = await import("../../constants/api-codes.constants.js");

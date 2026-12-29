@@ -422,6 +422,138 @@ describe("File uploads streaming router", () => {
       });
     });
 
+    // #1458: a file with no data used to parse into a 0x0 sheet, leaving the
+    // region step blank. The parse refuses it, naming the file.
+    describe("#1458: a file with no data", () => {
+      const XLSX_TYPE =
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+      async function refusal(uploadIds: string[]) {
+        const uploadSessionId = generateId();
+        const err = await runParseInline(uploadIds, uploadSessionId).catch(
+          (e: unknown) => e
+        );
+        // The failed session's cache is deleted in the background.
+        await new Promise((resolve) => setImmediate(resolve));
+        const left = [...redisStore.keys()].filter((k) =>
+          k.startsWith(`upload-session:${uploadSessionId}:`)
+        );
+        return { err, left };
+      }
+
+      it("refuses a zero-byte CSV by name and deletes the session's cache", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "template.csv", bytes: Buffer.alloc(0) },
+        ]);
+        const { err, left } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          status: 400,
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"template.csv" has no data. Add rows to it, or upload a different file.',
+        });
+        expect(left).toEqual([]);
+        const row = await DbService.repository.fileUploads.findById(
+          uploadIds[0]!
+        );
+        expect(row?.status).toBe("uploaded");
+      });
+
+      it("refuses CSVs of blank lines, naming each", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "unix.csv", bytes: Buffer.from("\n\n\n") },
+          { fileName: "windows.csv", bytes: Buffer.from("\r\n\r\n\r\n") },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"unix.csv", "windows.csv" have no data. Add rows to them, or upload different files.',
+        });
+      });
+
+      it("names the refused files in the error's details", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: 'say "hi".csv', bytes: Buffer.alloc(0) },
+          { fileName: "contacts.csv", bytes: Buffer.from("Name\nAlice\n") },
+          { fileName: "blank.csv", bytes: Buffer.from("\n\n") },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          details: { fileNames: ['say "hi".csv', "blank.csv"] },
+        });
+      });
+
+      it("refuses a CSV holding only a byte-order mark", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "bom.csv", bytes: Buffer.from([0xef, 0xbb, 0xbf]) },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"bom.csv" has no data. Add rows to it, or upload a different file.',
+        });
+      });
+
+      it("refuses a CSV holding only a UTF-16 byte-order mark", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "utf16.csv", bytes: Buffer.from([0xff, 0xfe]) },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"utf16.csv" has no data. Add rows to it, or upload a different file.',
+        });
+      });
+
+      it("refuses a session with one empty file, naming only that file", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "contacts.csv", bytes: Buffer.from("Name\nAlice\n") },
+          { fileName: "empty.csv", bytes: Buffer.alloc(0) },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"empty.csv" has no data. Add rows to it, or upload a different file.',
+        });
+      });
+
+      it("refuses an XLSX whose sheets are all empty", async () => {
+        const uploadIds = await uploadAndConfirm([
+          {
+            fileName: "book.xlsx",
+            bytes: await buildMultiSheetXlsx({ One: [], Two: [] }),
+            contentType: XLSX_TYPE,
+          },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"book.xlsx" has no data. Add rows to it, or upload a different file.',
+        });
+      });
+
+      it("parses an XLSX with one empty tab, keeping the tab", async () => {
+        const uploadIds = await uploadAndConfirm([
+          {
+            fileName: "book.xlsx",
+            bytes: await buildMultiSheetXlsx({
+              Contacts: [["Name"], ["Alice"]],
+              Notes: [],
+            }),
+            contentType: XLSX_TYPE,
+          },
+        ]);
+        const result = await runParseInline(uploadIds);
+        expect(result.sheets.map((s) => s.name)).toEqual(["Contacts", "Notes"]);
+      });
+    });
+
     it("returns 202 with { uploadSessionId, jobId, status: pending } and persists a pending job", async () => {
       const uploadIds = await uploadAndConfirm([
         { fileName: "a.csv", bytes: Buffer.from("h\nv\n") },

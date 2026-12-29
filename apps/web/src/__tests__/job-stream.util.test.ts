@@ -624,6 +624,28 @@ describe("awaitJobCompletion", () => {
     }
   );
 
+  // #1458: the refused files travel as their own field.
+  it.each(["update", "snapshot"] as const)(
+    "a failed job's %s event hands its error details to the JobFailedError",
+    async (eventName) => {
+      const promise = awaitJobCompletion(
+        mockConnect as unknown as (path: string) => Promise<EventSource>,
+        "job-1"
+      );
+      const es = await waitForConnection();
+      es.__emit(eventName, {
+        jobId: "job-1",
+        status: "failed",
+        error: "refused | code: FILE_UPLOAD_PARSE_EMPTY",
+        errorDetails: { fileNames: ['say "hi".csv'] },
+      });
+      const err = await promise.catch((e: unknown) => e);
+      expect((err as InstanceType<typeof JobFailedError>).details).toEqual({
+        fileNames: ['say "hi".csv'],
+      });
+    }
+  );
+
   it("resolves with the job result when an update event reports `completed`", async () => {
     const promise = awaitJobCompletion(
       mockConnect as unknown as (path: string) => Promise<EventSource>,

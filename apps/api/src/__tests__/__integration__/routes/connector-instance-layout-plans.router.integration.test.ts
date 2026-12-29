@@ -1198,6 +1198,39 @@ describe("Connector Instance Layout Plans Router", () => {
         expect(res.status).toBe(202);
       });
 
+      // #1458: a region left with only its header is still reconciled, so
+      // the view check covers it rather than skipping it for having no rows.
+      it("refuses when the re-commit also empties the region", async () => {
+        const { entityId, nameMapping, secondPlanId } =
+          await committedThenDropName();
+        await viewProjecting(entityId, nameMapping.id);
+        const [row] = await (db as Db)
+          .select()
+          .from(connectorInstanceLayoutPlans)
+          .where(eq(connectorInstanceLayoutPlans.id, secondPlanId));
+        const headerOnly = structuredClone(row!.plan) as LayoutPlan;
+        headerOnly.regions[0]!.bounds = {
+          startRow: 1,
+          startCol: 1,
+          endRow: 1,
+          endCol: 2,
+        };
+        await (db as Db)
+          .update(connectorInstanceLayoutPlans)
+          .set({ plan: headerOnly })
+          .where(eq(connectorInstanceLayoutPlans.id, secondPlanId));
+
+        await expect(
+          commitInline(secondPlanId, contactsWorkbook())
+        ).rejects.toMatchObject({ code: ApiCode.FIELD_MAPPING_DELETE_IN_VIEW });
+
+        const [stillLive] = await (db as Db)
+          .select()
+          .from(schema.fieldMappings)
+          .where(eq(schema.fieldMappings.id, nameMapping.id));
+        expect(stillLive.deleted).toBeNull();
+      });
+
       it("the commit itself refuses too, before writing (a view made after enqueue)", async () => {
         const { entityId, nameMapping, secondPlanId } =
           await committedThenDropName();

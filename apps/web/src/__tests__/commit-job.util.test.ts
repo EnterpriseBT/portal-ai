@@ -16,7 +16,8 @@ const awaitJobCompletionMock =
 class JobFailedError extends Error {
   constructor(
     message: string,
-    readonly status: "failed" | "cancelled"
+    readonly status: "failed" | "cancelled",
+    readonly details: Record<string, unknown> | null = null
   ) {
     super(message);
   }
@@ -27,8 +28,12 @@ jest.unstable_mockModule("../utils/job-stream.util", () => ({
   JobFailedError,
 }));
 
-const { commitAndAwait, COMMIT_FAILED_CODE, splitJobError } =
-  await import("../utils/commit-job.util");
+const {
+  commitAndAwait,
+  COMMIT_FAILED_CODE,
+  jobFailureAsApiError,
+  splitJobError,
+} = await import("../utils/commit-job.util");
 const { ApiError } = await import("../utils/api.util");
 
 const DRIFT = "Drift at 'warn' severity — region drift knobs require halt.";
@@ -76,6 +81,71 @@ describe("splitJobError (#887)", () => {
   ])("splits %p", (text, message, code) => {
     expect(splitJobError(text)).toEqual({ message, code });
     expect(COMMIT_FAILED_CODE).toBe("LAYOUT_PLAN_COMMIT_FAILED");
+  });
+});
+
+describe("splitJobError with a fallback code (#1458)", () => {
+  it("uses the fallback when the text carries no code", () => {
+    expect(splitJobError("Parse failed", "FILE_UPLOAD_PARSE_FAILED")).toEqual({
+      message: "Parse failed",
+      code: "FILE_UPLOAD_PARSE_FAILED",
+    });
+  });
+
+  it("still prefers the text's own code", () => {
+    expect(
+      splitJobError(
+        '"a.csv" has no data. | code: FILE_UPLOAD_PARSE_EMPTY',
+        "FILE_UPLOAD_PARSE_FAILED"
+      )
+    ).toEqual({
+      message: '"a.csv" has no data.',
+      code: "FILE_UPLOAD_PARSE_EMPTY",
+    });
+  });
+});
+
+describe("jobFailureAsApiError (#1458)", () => {
+  const EMPTY =
+    '"template.csv" has no data. Add rows to it, or upload a different file.';
+
+  it("turns a failed job into an ApiError under the job's own code", () => {
+    const err = jobFailureAsApiError(
+      new JobFailedError(`${EMPTY} | code: FILE_UPLOAD_PARSE_EMPTY`, "failed"),
+      "FILE_UPLOAD_PARSE_FAILED"
+    );
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({
+      message: EMPTY,
+      code: "FILE_UPLOAD_PARSE_EMPTY",
+    });
+  });
+
+  it("keeps the failed job's error details", () => {
+    const err = jobFailureAsApiError(
+      new JobFailedError(`${EMPTY} | code: FILE_UPLOAD_PARSE_EMPTY`, "failed", {
+        fileNames: ["template.csv"],
+      }),
+      "FILE_UPLOAD_PARSE_FAILED"
+    );
+    expect(err).toMatchObject({ details: { fileNames: ["template.csv"] } });
+  });
+
+  it("labels a failure without a code with the fallback", () => {
+    expect(
+      jobFailureAsApiError(
+        new JobFailedError("Job cancelled", "cancelled"),
+        "FILE_UPLOAD_PARSE_FAILED"
+      )
+    ).toMatchObject({
+      message: "Job cancelled",
+      code: "FILE_UPLOAD_PARSE_FAILED",
+    });
+  });
+
+  it("passes any other error through unchanged", () => {
+    const other = new Error("Job wait aborted");
+    expect(jobFailureAsApiError(other, "FILE_UPLOAD_PARSE_FAILED")).toBe(other);
   });
 });
 

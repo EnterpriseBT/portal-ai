@@ -1,5 +1,5 @@
 {
-  "id": "8731777c-4727-4651-8897-4761cdb4f5a7",
+  "id": "01b72415-35d1-4966-9101-9258ad12641c",
   "prevId": "df87bfd5-5efc-45b3-a5e8-1de948a42a42",
   "version": "7",
   "dialect": "postgresql",
@@ -3775,6 +3775,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "error_details": {
+          "name": "error_details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "started_at": {
           "name": "started_at",
           "type": "bigint",
@@ -3820,12 +3826,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::text[]"
-        },
-        "waiting_reason": {
-          "name": "waiting_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3844,68 +3844,13 @@
           "concurrently": false,
           "method": "gin",
           "with": {}
-        },
-        "jobs_org_type_active_idx": {
-          "name": "jobs_org_type_active_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"jobs\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "jobs_org_type_waiting_idx": {
-          "name": "jobs_org_type_waiting_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"jobs\".\"status\" = 'pending' AND \"jobs\".\"waiting_reason\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "jobs_waiting_reason_check": {
-          "name": "jobs_waiting_reason_check",
-          "value": "\"jobs\".\"waiting_reason\" IN ('org_limit')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.map_dissolve_geometries": {

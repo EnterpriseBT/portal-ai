@@ -22,6 +22,7 @@ import type {
 
 import { BoundsInputsUI } from "./RegionBoundsInputs.component";
 import { CellPositionInputUI } from "./CellPositionInput.component";
+import { HeaderOnlyRegionNoticeUI } from "./HeaderOnlyRegionNotice.component";
 import { NewEntityDialogUI } from "./NewEntityDialog.component";
 import { RecordAxisTerminatorPopoverUI } from "./RecordAxisTerminatorPopover.component";
 import { RecordsPreviewDialogUI } from "./RecordsPreviewDialog.component";
@@ -33,6 +34,7 @@ import { SkipAndTerminatorEditorUI } from "./SkipAndTerminatorEditor.component";
 import { colIndexToLetter, formatBounds } from "./utils/a1-notation.util";
 import { withPivotSync } from "./utils/pivot-sync.util";
 import { regionOverhang } from "./utils/region-overhang.util";
+import { isHeaderOnlyRegion } from "./utils/header-only-region.util";
 import { buildPreviewRecords } from "./utils/preview-records.util";
 import { resizeSegment } from "./utils/segment-ops.util";
 import { entitySlot, confidenceBand } from "./utils/region-editor-colors.util";
@@ -796,6 +798,10 @@ export const RegionConfigurationPanelUI: React.FC<
             )}
           </Alert>
         )}
+
+        {/* #1458: derived live from the draft, so it clears as soon as the
+            region is drawn larger or its Extent set to grow. */}
+        {isHeaderOnlyRegion(region) && <HeaderOnlyRegionNoticeUI />}
 
         {driftFlagged && (
           <Box

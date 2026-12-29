@@ -621,6 +621,7 @@ export enum ApiCode {
   FILE_UPLOAD_PARSE_INVALID_PAYLOAD = "FILE_UPLOAD_PARSE_INVALID_PAYLOAD",
   /** #745: a file-upload query (sheet-slice) that fails its schema. */
   FILE_UPLOAD_PARSE_INVALID_QUERY = "FILE_UPLOAD_PARSE_INVALID_QUERY",
+  /** #1458: an upload with no sheet holding rows and columns; names each file. */
   FILE_UPLOAD_PARSE_EMPTY = "FILE_UPLOAD_PARSE_EMPTY",
   FILE_UPLOAD_PARSE_UNSUPPORTED = "FILE_UPLOAD_PARSE_UNSUPPORTED",
   FILE_UPLOAD_PARSE_TOO_LARGE = "FILE_UPLOAD_PARSE_TOO_LARGE",

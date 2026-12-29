@@ -232,6 +232,7 @@ jobEventsRouter.get(
         progress: current.progress,
         progressDetail: current.progressDetail,
         error: current.error,
+        errorDetails: current.errorDetails ?? null,
         result: seePayload
           ? (current.result as Record<string, unknown> | null)
           : null,

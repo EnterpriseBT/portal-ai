@@ -93,6 +93,32 @@ describe("useFileUploadWorkflow — file management", () => {
     expect(result.current.step).toBe(0);
   });
 
+  // #1458: a zero-byte file has nothing to import; it's refused on intake.
+  test("addFiles keeps a zero-byte file out, naming it", () => {
+    const empty = new File([], "template.csv", { type: "text/csv" });
+    const { result } = renderHook(() => useFileUploadWorkflow(makeCallbacks()));
+    act(() => result.current.addFiles([SAMPLE_FILE, empty]));
+    expect(result.current.files).toEqual([SAMPLE_FILE]);
+    expect(result.current.uploadErrors.files).toBe(
+      '"template.csv" has no data. Add rows to it, or upload a different file.'
+    );
+  });
+
+  test("addFiles names oversize and empty files together, oversize first", () => {
+    const huge = new File([new Uint8Array([1])], "huge.csv", {
+      type: "text/csv",
+    });
+    Object.defineProperty(huge, "size", { value: 300 * 1024 * 1024 });
+    const empty = new File([], "empty.csv", { type: "text/csv" });
+    const { result } = renderHook(() => useFileUploadWorkflow(makeCallbacks()));
+    act(() => result.current.addFiles([huge, empty]));
+    expect(result.current.files).toEqual([]);
+    expect(result.current.uploadErrors.files).toBe(
+      '"huge.csv" exceeds the 250 MB per-file upload limit. ' +
+        '"empty.csv" has no data. Add rows to it, or upload a different file.'
+    );
+  });
+
   test("addFiles dedupes by filename", () => {
     const { result } = renderHook(() => useFileUploadWorkflow(makeCallbacks()));
     act(() => result.current.addFiles([SAMPLE_FILE]));
@@ -149,6 +175,163 @@ describe("useFileUploadWorkflow — startParse", () => {
     expect(result.current.step).toBe(0);
     expect(result.current.workbook).toBeNull();
     expect(result.current.serverError?.message).toBe("Malformed workbook");
+  });
+
+  // #1458: a refused file used to stay listed and be re-sent with the next
+  // one; only Cancel recovered.
+  describe("after a parse refusal", () => {
+    async function refused(
+      listed: File[] = [SAMPLE_FILE],
+      refusal: ApiError = new ApiError(
+        `"${SAMPLE_FILE.name}" has no data. Add rows to it, or upload a different file.`,
+        "FILE_UPLOAD_PARSE_EMPTY",
+        0,
+        { fileNames: [SAMPLE_FILE.name] }
+      )
+    ) {
+      const parseFile = jest
+        .fn<FileUploadWorkflowCallbacks["parseFile"]>()
+        .mockRejectedValueOnce(refusal);
+      const hook = renderHook(() =>
+        useFileUploadWorkflow(makeCallbacks({ parseFile }))
+      );
+      act(() => hook.result.current.addFiles(listed));
+      await act(async () => {
+        await hook.result.current.startParse();
+      });
+      expect(hook.result.current.serverError).not.toBeNull();
+      return { ...hook, parseFile };
+    }
+
+    test("removing the refused file clears the alert and its progress", async () => {
+      const { result } = await refused();
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.files).toEqual([]);
+      expect(result.current.serverError).toBeNull();
+      expect(result.current.uploadPhase).toBe("idle");
+      expect(result.current.fileProgressMap.has(SAMPLE_FILE.name)).toBe(false);
+    });
+
+    test("choosing another file keeps the alert until the refused file is removed", async () => {
+      const { result, parseFile } = await refused();
+      act(() => result.current.addFiles([SAMPLE_FILE, SECOND_FILE]));
+      expect(result.current.serverError?.code).toBe("FILE_UPLOAD_PARSE_EMPTY");
+      expect(result.current.uploadPhase).toBe("error");
+
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.serverError).toBeNull();
+      expect(result.current.uploadPhase).toBe("idle");
+      await act(async () => {
+        await result.current.startParse();
+      });
+      expect(parseFile).toHaveBeenLastCalledWith(
+        [SECOND_FILE],
+        expect.anything()
+      );
+    });
+
+    // #1458: the refused files come from the error's details, never its
+    // wording, so a quote in a name or reworded copy changes nothing.
+    test.each([
+      // Read from the message, `"hi"` inside the quoted name would also
+      // count "hi" as refused.
+      [
+        "a name holding a double quote",
+        'say "hi".csv',
+        "hi",
+        '"say "hi".csv" has no data.',
+      ],
+      // Read from the message, no name matches, so every file would count.
+      [
+        "a message that doesn't quote names",
+        "contacts.csv",
+        "sales.csv",
+        "One of your files has no data.",
+      ],
+    ])(
+      "with %s, removing the named file alone clears the alert",
+      async (_label, name, otherName, message) => {
+        const named = new File([new Uint8Array([1])], name, {
+          type: "text/csv",
+        });
+        const other = new File([new Uint8Array([1])], otherName, {
+          type: "text/csv",
+        });
+        const { result, parseFile } = await refused(
+          [named, other],
+          new ApiError(message, "FILE_UPLOAD_PARSE_EMPTY", 0, {
+            fileNames: [name],
+          })
+        );
+        act(() => result.current.removeFile(name));
+        expect(result.current.serverError).toBeNull();
+        expect(result.current.uploadPhase).toBe("idle");
+        await act(async () => {
+          await result.current.startParse();
+        });
+        expect(parseFile).toHaveBeenLastCalledWith([other], expect.anything());
+      }
+    );
+
+    test("exposes the refused files still listed", async () => {
+      const { result } = await refused([SAMPLE_FILE, SECOND_FILE]);
+      expect(result.current.refusedFileNames).toEqual([SAMPLE_FILE.name]);
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.refusedFileNames).toEqual([]);
+    });
+
+    // A failure that names no file (a corrupt file, the network, a 500)
+    // stands only until the list changes.
+    type ListChange = (
+      workflow: ReturnType<typeof useFileUploadWorkflow>
+    ) => void;
+    describe.each<[string, ListChange]>([
+      ["removing", (w) => w.removeFile(SAMPLE_FILE.name)],
+      ["adding", (w) => w.addFiles([SECOND_FILE])],
+    ])("after a failure that names no file, %s a file", (_label, change) => {
+      test("clears the alert and the error phase", async () => {
+        const { result } = await refused(
+          [SAMPLE_FILE],
+          new ApiError("Malformed workbook", "FILE_UPLOAD_PARSE_FAILED")
+        );
+        expect(result.current.refusedFileNames).toEqual([]);
+        act(() => change(result.current));
+        expect(result.current.serverError).toBeNull();
+        expect(result.current.uploadPhase).toBe("idle");
+      });
+    });
+
+    test("without the names, every file sent counts as refused", async () => {
+      const { result } = await refused(
+        [SAMPLE_FILE, SECOND_FILE],
+        new ApiError("No data.", "FILE_UPLOAD_PARSE_EMPTY")
+      );
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.serverError).not.toBeNull();
+      act(() => result.current.removeFile(SECOND_FILE.name));
+      expect(result.current.serverError).toBeNull();
+    });
+
+    test("removing a file the refusal didn't name keeps the alert", async () => {
+      const { result } = await refused([SAMPLE_FILE, SECOND_FILE]);
+      act(() => result.current.removeFile(SECOND_FILE.name));
+      expect(result.current.files).toEqual([SAMPLE_FILE]);
+      expect(result.current.serverError?.code).toBe("FILE_UPLOAD_PARSE_EMPTY");
+      expect(result.current.uploadPhase).toBe("error");
+    });
+
+    test("the next upload sends only the files still listed", async () => {
+      const { result, parseFile } = await refused();
+      act(() => result.current.addFiles([SAMPLE_FILE, SECOND_FILE]));
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      await act(async () => {
+        await result.current.startParse();
+      });
+      expect(parseFile).toHaveBeenLastCalledWith(
+        [SECOND_FILE],
+        expect.anything()
+      );
+    });
   });
 
   test("startParse is a no-op when no files are selected", async () => {

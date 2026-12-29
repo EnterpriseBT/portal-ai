@@ -129,6 +129,23 @@ describe("JobEventsService.transition — DB patch (#441)", () => {
     expect(event.status).toBe("active");
   });
 
+  // #1458
+  it("persists and publishes error details on a failure transition", async () => {
+    await JobEventsService.transition("job-1", "failed", {
+      error: "refused",
+      errorDetails: { fileNames: ["a.csv"] },
+    });
+
+    expect(patchFor().errorDetails).toEqual({ fileNames: ["a.csv"] });
+    expect(eventFor().errorDetails).toEqual({ fileNames: ["a.csv"] });
+  });
+
+  it("publishes error details as null when none are given", async () => {
+    await JobEventsService.transition("job-1", "failed", { error: "boom" });
+
+    expect(eventFor().errorDetails).toBeNull();
+  });
+
   it("publishes the error text on a failure transition", async () => {
     await JobEventsService.transition("job-1", "pending", {
       error: "Fetch failed",

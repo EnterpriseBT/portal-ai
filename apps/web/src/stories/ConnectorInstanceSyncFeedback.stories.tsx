@@ -52,6 +52,26 @@ export const WithReplayWarnings: Story = {
   },
 };
 
+/** #1458: the source was emptied, so the region's records were removed. */
+export const WithEmptiedRegion: Story = {
+  name: "Sync complete, a region found no records (#1458)",
+  args: {
+    replayWarnings: [
+      {
+        kind: "records-emptied" as const,
+        regionId: "r1",
+        sheet: "Q3",
+        targetEntityDefinitionId: "contacts",
+        targetEntityLabel: "Contacts",
+        bounds: { startRow: 2, startCol: 2, endRow: 100, endCol: 6 },
+        recordsAxis: "row" as const,
+        recordsRemoved: 98,
+      },
+    ],
+    editLayoutPlanLink: { connectorInstanceId: "ci-1" },
+  },
+};
+
 /** #1009: the same, for a caller who can't modify the plan (no link). */
 export const WithReplayWarningsNoLink: Story = {
   name: "Replay warnings, no edit access (#1009)",

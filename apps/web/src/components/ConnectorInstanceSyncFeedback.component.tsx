@@ -59,7 +59,8 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
   /** Reconnect popup in flight. */
   isReconnecting?: boolean;
   /** #1009: regions the sync read past their sheet or skipped (a missing
-   *  sheet). When present, the success renders as a warning naming them. */
+   *  sheet); #1458: or that found no records and lost the ones they had.
+   *  When present, the success renders as a warning naming them. */
   replayWarnings?: ReplayWarning[] | null;
   /** #1009: warnings past the result's cap, counted into "+N more". */
   replayWarningsOmitted?: number;
@@ -182,7 +183,9 @@ export const ConnectorInstanceSyncFeedbackUI = ({
       >
         <Stack spacing={0.5}>
           <Typography variant="subtitle2" component="p">
-            Synced, but part of the layout plan no longer fits the source
+            {replayWarnings.every((w) => w.kind === "records-emptied")
+              ? "Synced, but some regions found no records"
+              : "Synced, but part of the layout plan no longer fits the source"}
           </Typography>
           {shown.map((w) => (
             <Typography key={w.regionId} variant="body2">

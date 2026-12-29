@@ -78,6 +78,138 @@ describe("csvToCache", () => {
     expect(rowsBySheet.get("sheet_0_empty")).toBeUndefined();
   });
 
+  // #1458: a byte-order mark is an encoding marker, not data.
+  it("yields zero rows + zero cols on a source holding only a byte-order mark", async () => {
+    const { writer, rowsBySheet } = makeRecorder();
+    const stats = await csvToCache(toStream("\ufeff"), "sheet_0_bom", writer);
+    expect(stats).toEqual({ rowCount: 0, colCount: 0 });
+    expect(rowsBySheet.get("sheet_0_bom")).toBeUndefined();
+  });
+
+  it("yields zero rows + zero cols on a byte-order mark followed by blank lines", async () => {
+    const { writer } = makeRecorder();
+    const stats = await csvToCache(
+      toStream("\ufeff\r\n\r\n"),
+      "sheet_0_bom_blank",
+      writer
+    );
+    expect(stats).toEqual({ rowCount: 0, colCount: 0 });
+  });
+
+  it.each([
+    ["UTF-16 LE", [0xff, 0xfe]],
+    ["UTF-16 BE", [0xfe, 0xff]],
+    ["UTF-8", [0xef, 0xbb, 0xbf]],
+  ])(
+    "yields zero rows + zero cols on a source holding only a %s byte-order mark",
+    async (_label, bytes) => {
+      const { writer, rowsBySheet } = makeRecorder();
+      const stats = await csvToCache(
+        Readable.from(Buffer.from(bytes)),
+        "sheet_0_bom_bytes",
+        writer
+      );
+      expect(stats).toEqual({ rowCount: 0, colCount: 0 });
+      expect(rowsBySheet.get("sheet_0_bom_bytes")).toBeUndefined();
+    }
+  );
+
+  // #1458: a UTF-16 file with data decodes as UTF-16, its mark dropped.
+  it.each([
+    [
+      "LE",
+      Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from("name,city\nAda,London\n", "utf16le"),
+      ]),
+    ],
+    [
+      "BE",
+      Buffer.concat([
+        Buffer.from([0xfe, 0xff]),
+        Buffer.from("name,city\nAda,London\n", "utf16le").swap16(),
+      ]),
+    ],
+  ])("reads a UTF-16 %s file with data", async (_label, bytes) => {
+    const { writer, rowsBySheet } = makeRecorder();
+    const stats = await csvToCache(
+      Readable.from(bytes),
+      "sheet_0_utf16",
+      writer
+    );
+    expect(stats).toEqual({ rowCount: 2, colCount: 2 });
+    expect(rowsBySheet.get("sheet_0_utf16")).toEqual([
+      ["name", "city"],
+      ["Ada", "London"],
+    ]);
+  });
+
+  // #1458: 'л' is 3B 04 in UTF-16 LE, so a sample read as UTF-8 would
+  // count each one as a ';'.
+  it.each([
+    [
+      "LE",
+      (text: string) =>
+        Buffer.concat([
+          Buffer.from([0xff, 0xfe]),
+          Buffer.from(text, "utf16le"),
+        ]),
+    ],
+    [
+      "BE",
+      (text: string) =>
+        Buffer.concat([
+          Buffer.from([0xfe, 0xff]),
+          Buffer.from(text, "utf16le").swap16(),
+        ]),
+    ],
+  ])(
+    "detects the delimiter of a UTF-16 %s file from its decoded text",
+    async (_label, encode) => {
+      const text = "имя,город\nлллллл,Тула\n";
+      const { writer, rowsBySheet } = makeRecorder();
+      const stats = await csvToCache(
+        Readable.from(encode(text)),
+        "sheet_0_utf16_delimiter",
+        writer
+      );
+      expect(stats).toEqual({ rowCount: 2, colCount: 2 });
+      expect(rowsBySheet.get("sheet_0_utf16_delimiter")).toEqual([
+        ["имя", "город"],
+        ["лллллл", "Тула"],
+      ]);
+    }
+  );
+
+  it("reads a UTF-16 BE file whose bytes arrive in odd-sized chunks", async () => {
+    const bytes = Buffer.concat([
+      Buffer.from([0xfe, 0xff]),
+      Buffer.from("name,city\nAda,London\n", "utf16le").swap16(),
+    ]);
+    const chunks = [
+      bytes.subarray(0, 3),
+      bytes.subarray(3, 10),
+      bytes.subarray(10),
+    ];
+    const { writer, rowsBySheet } = makeRecorder();
+    await csvToCache(Readable.from(chunks), "sheet_0_utf16_chunks", writer);
+    expect(rowsBySheet.get("sheet_0_utf16_chunks")).toEqual([
+      ["name", "city"],
+      ["Ada", "London"],
+    ]);
+  });
+
+  it("drops a leading byte-order mark from the first cell", async () => {
+    const { writer, rowsBySheet } = makeRecorder();
+    const stats = await csvToCache(
+      toStream("\ufeffname,city\nAda,London\n"),
+      "sheet_0_bom_header",
+      writer
+    );
+    expect(stats).toEqual({ rowCount: 2, colCount: 2 });
+    expect(rowsBySheet.get("sheet_0_bom_header")![0]).toEqual(["name", "city"]);
+  });
+
   it("auto-detects tab delimiter", async () => {
     const csv = "a\tb\tc\n1\t2\t3\n";
     const { writer, rowsBySheet } = makeRecorder();

@@ -11,7 +11,10 @@ import { jest } from "@jest/globals";
 import { SearchableSelect } from "../../ui/searchable-select/SearchableSelect";
 import { AsyncSearchableSelect } from "../../ui/searchable-select/AsyncSearchableSelect";
 import { InfiniteScrollSelect } from "../../ui/searchable-select/InfiniteScrollSelect";
-import type { SelectOption } from "../../ui/searchable-select/types";
+import type {
+  FetchPageParams,
+  SelectOption,
+} from "../../ui/searchable-select/types";
 import { expectNoAxeViolations } from "../axe.util";
 
 const OPTIONS: SelectOption[] = [
@@ -819,6 +822,75 @@ describe("InfiniteScrollSelect", () => {
     });
 
     expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  // #1464: callers pass an inline fetchPage, so every parent render brings a
+  // new function. A failed load must not retry on its own across renders.
+  it("doesn't retry a failed load on re-render; reopening tries once more", async () => {
+    const attempts = jest.fn();
+    const failing = () => async (params: unknown) => {
+      attempts(params);
+      throw new Error("network down");
+    };
+    const renderSelect = () => (
+      <InfiniteScrollSelect
+        label="Fruit"
+        value={null}
+        onChange={() => {}}
+        fetchPage={failing()}
+        debounceMs={10}
+      />
+    );
+
+    const { rerender } = render(renderSelect());
+    await userEvent.click(screen.getByRole("combobox"));
+    await waitFor(() => expect(attempts).toHaveBeenCalledTimes(1));
+
+    for (let i = 0; i < 3; i++) {
+      rerender(renderSelect());
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+    }
+    expect(attempts).toHaveBeenCalledTimes(1);
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("combobox"));
+    await waitFor(() => expect(attempts).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(attempts).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers on reopen after the first load fails", async () => {
+    const fetchPage = jest
+      .fn<
+        (
+          params: FetchPageParams
+        ) => Promise<{ options: SelectOption[]; hasMore: boolean }>
+      >()
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({ options: OPTIONS, hasMore: false });
+
+    render(
+      <InfiniteScrollSelect
+        label="Fruit"
+        value={null}
+        onChange={() => {}}
+        fetchPage={(params) => fetchPage(params)}
+        debounceMs={10}
+      />
+    );
+
+    await userEvent.click(screen.getByRole("combobox"));
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Apple")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("combobox"));
+    expect(await screen.findByText("Apple")).toBeInTheDocument();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 });
 

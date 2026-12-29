@@ -141,4 +141,22 @@ describe("parseRange (#795)", () => {
       });
     }
   );
+
+  // #1458: a 0x0 sheet has no last cell, so "Outside the sheet" read A1:@0.
+  test.each([
+    { rowCount: 0, colCount: 0 },
+    { rowCount: 3, colCount: 0 },
+  ])("on an empty sheet %j, says the sheet is empty", (empty) => {
+    expect(parseRange("A1", empty)).toEqual({
+      ok: false,
+      error: "This sheet is empty. Pick a sheet with data.",
+    });
+  });
+
+  test("on an empty sheet, a malformed range still gets the format hint", () => {
+    expect(parseRange("A1:", { rowCount: 0, colCount: 0 })).toEqual({
+      ok: false,
+      error: "Enter a range like A1:D20",
+    });
+  });
 });

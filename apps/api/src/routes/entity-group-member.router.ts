@@ -855,7 +855,8 @@ entityGroupMemberRouter.get(
 
       // Get target entity's distinct link field values via the
       // hydrated repo — `normalizedData` is rebuilt from the wide
-      // table. The key here is the column definition's `key`.
+      // table, keyed by each mapping's `normalizedKey` (#1461: not the
+      // column definition's `key`, which can differ).
       // #433: unlimited read of a whole entity, and only `normalizedData` is
       // used — the raw `data` blob per row is pure OOM risk here.
       // #829: records are parts of their entity; the target entity is
@@ -865,7 +866,7 @@ entityGroupMemberRouter.get(
           targetConnectorEntityId,
           { includeData: false }
         );
-      const targetFieldKey = targetColDef.key;
+      const targetFieldKey = targetMapping.normalizedKey;
       const targetSet = new Set(
         targetValues
           .map((r) =>
@@ -890,7 +891,7 @@ entityGroupMemberRouter.get(
       const sourceValueSet = new Set<string>();
 
       for (const member of enrichedMembers) {
-        const sourceFieldKey = member.columnDefinition!.key;
+        const sourceFieldKey = member.fieldMapping!.normalizedKey;
         const records =
           await DbService.repository.entityRecords.findHydratedMany(
             member.connectorEntityId,

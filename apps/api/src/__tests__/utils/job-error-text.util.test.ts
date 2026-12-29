@@ -3,6 +3,7 @@ import { UnrecoverableError } from "bullmq";
 
 import {
   databaseErrorText,
+  jobErrorDetails,
   jobErrorText,
 } from "../../utils/job-error-text.util.js";
 import { ApiError } from "../../services/http.service.js";
@@ -145,5 +146,65 @@ describe("jobErrorText (#719)", () => {
 
   it("databaseErrorText is null for a non-database failure", () => {
     expect(databaseErrorText(new Error("provider timed out"))).toBeNull();
+  });
+});
+
+// #1458: a job's error details are served to every job viewer, so only an
+// allowlisted refusal's known fields reach them.
+describe("jobErrorDetails", () => {
+  it("keeps an empty-file refusal's file names, and nothing else", () => {
+    const err = new ApiError(400, ApiCode.FILE_UPLOAD_PARSE_EMPTY, "refused", {
+      fileNames: ["a.csv", 'say "hi".csv'],
+      uploadIds: ["u1"],
+    });
+    expect(jobErrorDetails(err)).toEqual({
+      fileNames: ["a.csv", 'say "hi".csv'],
+    });
+  });
+
+  it("finds the refusal through a wrapping error's cause", () => {
+    const cause = new ApiError(400, ApiCode.FILE_UPLOAD_PARSE_EMPTY, "x", {
+      fileNames: ["a.csv"],
+    });
+    const wrapped = new UnrecoverableError("final");
+    (wrapped as Error & { cause?: unknown }).cause = cause;
+    expect(jobErrorDetails(wrapped)).toEqual({ fileNames: ["a.csv"] });
+  });
+
+  it.each([
+    [
+      "an empty-file refusal whose fileNames aren't all strings",
+      new ApiError(400, ApiCode.FILE_UPLOAD_PARSE_EMPTY, "x", {
+        fileNames: ["a.csv", 3],
+      }),
+    ],
+    [
+      "a 500 with details",
+      new ApiError(500, ApiCode.FILE_UPLOAD_PARSE_FAILED, "x", {
+        query: "select 1",
+      }),
+    ],
+    [
+      "a REST refusal carrying the request",
+      new ApiError(502, ApiCode.REST_API_INVALID_JSON, "x", {
+        url: "https://api.example.com/v1?key=secret",
+        headers: { Authorization: "Bearer secret" },
+      }),
+    ],
+    [
+      "a credentials error",
+      new ApiError(409, ApiCode.REST_API_MISSING_CREDENTIALS, "x", {
+        credentialId: "cred-1",
+      }),
+    ],
+    [
+      "an empty-file code on a 500",
+      new ApiError(500, ApiCode.FILE_UPLOAD_PARSE_EMPTY, "x", {
+        fileNames: ["a.csv"],
+      }),
+    ],
+    ["a plain error", new Error("boom")],
+  ])("stores nothing for %s", (_label, err) => {
+    expect(jobErrorDetails(err)).toBeNull();
   });
 });
