@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { StepConfig } from "@portalai/core/ui";
 import type { LayoutPlan } from "@portalai/core/contracts";
 import type { AiModelAttribution } from "@portalai/core/registries";
+import { emptyUploadMessage } from "@portalai/core/utils";
 
 import type {
   CellBounds,
@@ -186,13 +187,24 @@ export function useFileUploadWorkflow(
 
   const addFiles = useCallback((next: File[]) => {
     const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
-    const accepted = next.filter((f) => f.size <= MAX_UPLOAD_FILE_SIZE_BYTES);
+    // #1458: a zero-byte file has nothing to import.
+    const empty = next.filter((f) => f.size === 0);
+    const accepted = next.filter(
+      (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
+    );
     setStage((prev) => {
       const nextErrors: { files?: string } = {};
+      const sentences: string[] = [];
       if (oversize.length > 0) {
         const names = oversize.map((f) => `"${f.name}"`).join(", ");
-        nextErrors.files = `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`;
+        sentences.push(
+          `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
+        );
       }
+      if (empty.length > 0) {
+        sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
+      }
+      if (sentences.length > 0) nextErrors.files = sentences.join(" ");
       return {
         ...prev,
         files: mergeFilesByName(prev.files, accepted),

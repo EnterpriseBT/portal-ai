@@ -29,13 +29,30 @@ export const COMMIT_FAILED_CODE = "LAYOUT_PLAN_COMMIT_FAILED";
  * A job's error text is `message[ | detail: …][ | code: X]` (#719's
  * `jobErrorText`). Split off the trailing code so the alert reads "message
  * (X)" rather than carrying two codes. A code that isn't API-shaped stays in
- * the message.
+ * the message, and the alert takes `fallbackCode`.
  */
-export function splitJobError(text: string): { message: string; code: string } {
+export function splitJobError(
+  text: string,
+  fallbackCode: string = COMMIT_FAILED_CODE
+): { message: string; code: string } {
   const match = / \| code: ([A-Z][A-Z0-9_]*)$/.exec(text);
   return match
     ? { message: text.slice(0, match.index), code: match[1] }
-    : { message: text, code: COMMIT_FAILED_CODE };
+    : { message: text, code: fallbackCode };
+}
+
+/**
+ * #1458: a job that failed, as the `ApiError` its alert shows: the job's
+ * message under its own code, or `fallbackCode` when it carries none. Any
+ * other error (an aborted wait, a dropped stream) passes through.
+ */
+export function jobFailureAsApiError(
+  err: unknown,
+  fallbackCode: string
+): unknown {
+  if (!(err instanceof JobFailedError)) return err;
+  const { message, code } = splitJobError(err.message, fallbackCode);
+  return new ApiError(message, code);
 }
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);

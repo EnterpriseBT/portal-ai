@@ -44,7 +44,10 @@ import { useBindingEditorResolvers } from "../_shared/spreadsheet/use-binding-ed
 import { putToS3 } from "../../api/file-uploads.api";
 import { sse } from "../../api/sse.api";
 import { awaitJobCompletion } from "../../utils/job-stream.util";
-import { commitAndAwait } from "../../utils/commit-job.util";
+import {
+  commitAndAwait,
+  jobFailureAsApiError,
+} from "../../utils/commit-job.util";
 import { generatedConnectorName } from "../../utils/connector-instance-name.util";
 import type {
   CellBounds,
@@ -510,6 +513,8 @@ export const FileUploadConnectorWorkflow: React.FC<
       //    returned inline (`FileUploadParseJobResult`). Intermediate
       //    active/pending events feed `onParseProgress` so the bar
       //    ticks through the parse-job's `progress` field.
+      // #1458: a failed parse shows its own message and code, not the job's
+      // raw text under UNKNOWN_ERROR.
       const completion = await awaitJobCompletion(
         connectSse,
         parseEnqueue.jobId,
@@ -517,7 +522,9 @@ export const FileUploadConnectorWorkflow: React.FC<
           signal: options?.signal,
           onProgress: options?.onParseProgress,
         }
-      );
+      ).catch((err: unknown) => {
+        throw jobFailureAsApiError(err, "FILE_UPLOAD_PARSE_FAILED");
+      });
       const parseResult = completion.result as FileUploadParseJobResult | null;
       if (!parseResult) {
         throw new Error("Parse job completed without a result payload");

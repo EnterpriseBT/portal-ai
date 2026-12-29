@@ -93,6 +93,32 @@ describe("useFileUploadWorkflow — file management", () => {
     expect(result.current.step).toBe(0);
   });
 
+  // #1458: a zero-byte file has nothing to import; it's refused on intake.
+  test("addFiles keeps a zero-byte file out, naming it", () => {
+    const empty = new File([], "template.csv", { type: "text/csv" });
+    const { result } = renderHook(() => useFileUploadWorkflow(makeCallbacks()));
+    act(() => result.current.addFiles([SAMPLE_FILE, empty]));
+    expect(result.current.files).toEqual([SAMPLE_FILE]);
+    expect(result.current.uploadErrors.files).toBe(
+      '"template.csv" has no data. Add rows to it, or upload a different file.'
+    );
+  });
+
+  test("addFiles names oversize and empty files together, oversize first", () => {
+    const huge = new File([new Uint8Array([1])], "huge.csv", {
+      type: "text/csv",
+    });
+    Object.defineProperty(huge, "size", { value: 300 * 1024 * 1024 });
+    const empty = new File([], "empty.csv", { type: "text/csv" });
+    const { result } = renderHook(() => useFileUploadWorkflow(makeCallbacks()));
+    act(() => result.current.addFiles([huge, empty]));
+    expect(result.current.files).toEqual([]);
+    expect(result.current.uploadErrors.files).toBe(
+      '"huge.csv" exceeds the 250 MB per-file upload limit. ' +
+        '"empty.csv" has no data. Add rows to it, or upload a different file.'
+    );
+  });
+
   test("addFiles dedupes by filename", () => {
     const { result } = renderHook(() => useFileUploadWorkflow(makeCallbacks()));
     act(() => result.current.addFiles([SAMPLE_FILE]));
