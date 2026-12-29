@@ -34,6 +34,8 @@ const meta = {
   component: JobCard,
   parameters: { layout: "padded" },
   tags: ["autodocs"],
+  // JobCard takes the zone its created time is shown in (#1407).
+  args: { zone: { timeZone: "America/New_York", fallback: false } },
   argTypes: {
     status: {
       control: "select",
