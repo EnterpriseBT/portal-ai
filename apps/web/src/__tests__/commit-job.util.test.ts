@@ -16,7 +16,8 @@ const awaitJobCompletionMock =
 class JobFailedError extends Error {
   constructor(
     message: string,
-    readonly status: "failed" | "cancelled"
+    readonly status: "failed" | "cancelled",
+    readonly details: Record<string, unknown> | null = null
   ) {
     super(message);
   }
@@ -118,6 +119,16 @@ describe("jobFailureAsApiError (#1458)", () => {
       message: EMPTY,
       code: "FILE_UPLOAD_PARSE_EMPTY",
     });
+  });
+
+  it("keeps the failed job's error details", () => {
+    const err = jobFailureAsApiError(
+      new JobFailedError(`${EMPTY} | code: FILE_UPLOAD_PARSE_EMPTY`, "failed", {
+        fileNames: ["template.csv"],
+      }),
+      "FILE_UPLOAD_PARSE_FAILED"
+    );
+    expect(err).toMatchObject({ details: { fileNames: ["template.csv"] } });
   });
 
   it("labels a failure without a code with the fallback", () => {

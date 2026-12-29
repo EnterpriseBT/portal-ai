@@ -52,7 +52,7 @@ export function jobFailureAsApiError(
 ): unknown {
   if (!(err instanceof JobFailedError)) return err;
   const { message, code } = splitJobError(err.message, fallbackCode);
-  return new ApiError(message, code);
+  return new ApiError(message, code, 0, err.details ?? undefined);
 }
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);

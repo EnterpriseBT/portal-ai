@@ -15,6 +15,8 @@
  * error, the stall reason (#468).
  */
 
+import { ApiError } from "../services/http.service.js";
+
 /** SQLSTATE → a category a reader can act on. Anything else is generic. */
 const SQLSTATE_CATEGORIES: Record<string, string> = {
   "23505": "unique violation",
@@ -120,4 +122,17 @@ export function jobErrorText(err: unknown): string {
   )
     parts.push(`code: ${root.code}`);
   return parts.join(" | ");
+}
+
+/**
+ * #1458: the structured details of the API error that failed a job, so a
+ * client reads them as a field rather than out of the message. The first
+ * `ApiError` in the cause chain that carries `details`; null otherwise.
+ */
+export function jobErrorDetails(err: unknown): Record<string, unknown> | null {
+  if (!(err instanceof Error)) return null;
+  for (const e of causeChain(err)) {
+    if (e instanceof ApiError && e.details) return e.details;
+  }
+  return null;
 }

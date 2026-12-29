@@ -558,7 +558,9 @@ export const FileUploadSessionService = {
         throw new ApiError(
           400,
           ApiCode.FILE_UPLOAD_PARSE_EMPTY,
-          emptyUploadMessage(emptyFiles)
+          emptyUploadMessage(emptyFiles),
+          // The browser takes the refused files from here, not the message.
+          { fileNames: emptyFiles }
         );
       }
       await writer.finalize("ready");

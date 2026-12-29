@@ -107,6 +107,8 @@ export const JobSnapshotEventSchema = z.object({
   /** Structured progress (#458) — null for jobs that never reported one. */
   progressDetail: JobProgressDetailSchema.nullable(),
   error: z.string().nullable(),
+  /** #1458: the structured details of the error that failed the job. */
+  errorDetails: z.record(z.string(), z.unknown()).nullable().optional(),
   result: z.record(z.string(), z.unknown()).nullable(),
   startedAt: z.number().nullable(),
   completedAt: z.number().nullable(),
@@ -126,6 +128,8 @@ export const JobUpdateEventSchema = z.object({
   /** Structured progress (#458) — optional: custom events omit it. */
   progressDetail: JobProgressDetailSchema.nullable().optional(),
   error: z.string().nullable().optional(),
+  /** #1458: the structured details of the error that failed the job. */
+  errorDetails: z.record(z.string(), z.unknown()).nullable().optional(),
   result: z.record(z.string(), z.unknown()).nullable().optional(),
   timestamp: z.number(),
   /** #1422: a bulk transform cancelled while it ran writes its result when it

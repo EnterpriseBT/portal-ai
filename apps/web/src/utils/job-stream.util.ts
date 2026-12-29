@@ -274,7 +274,9 @@ export interface JobCompletionResult {
 export class JobFailedError extends Error {
   constructor(
     message: string,
-    readonly status: "failed" | "cancelled"
+    readonly status: "failed" | "cancelled",
+    /** #1458: the structured details of the error, e.g. the refused files. */
+    readonly details: Record<string, unknown> | null = null
   ) {
     super(message);
     this.name = "JobFailedError";
@@ -346,6 +348,7 @@ export async function awaitJobCompletion(
         progress?: number;
         result?: Record<string, unknown> | null;
         error?: string | null;
+        errorDetails?: Record<string, unknown> | null;
       };
       try {
         data = JSON.parse(e.data);
@@ -363,7 +366,8 @@ export async function awaitJobCompletion(
           new JobFailedError(
             data.error ??
               (data.status === "cancelled" ? "Job cancelled" : "Job failed"),
-            data.status
+            data.status,
+            data.errorDetails ?? null
           )
         );
       } else if (onProgress && typeof data.progress === "number") {

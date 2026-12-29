@@ -313,6 +313,33 @@ describe("Jobs SSE — GET /api/sse/jobs/:id/events snapshot (#458)", () => {
     });
   });
 
+  // #1458: a failed job's error details reach a stream that opens after it
+  // failed.
+  it("includes a failed job's error details", async () => {
+    const { organizationId } = await seedUserAndOrg(
+      db as ReturnType<typeof drizzle>,
+      AUTH0_ID
+    );
+    const row = createJob(organizationId, {
+      status: "failed",
+      error: "refused",
+      errorDetails: { fileNames: ["a.csv"] },
+      completedAt: now,
+    });
+    await (db as ReturnType<typeof drizzle>)
+      .insert(jobs)
+      .values([row] as never);
+
+    const res = await request(app).get(
+      `/api/sse/jobs/${row.id}/events?token=test-token`
+    );
+
+    expect(res.status).toBe(200);
+    expect(snapshotFrom(res.text).errorDetails).toEqual({
+      fileNames: ["a.csv"],
+    });
+  });
+
   it("includes a null progressDetail for a job that never reported one", async () => {
     const { organizationId } = await seedUserAndOrg(
       db as ReturnType<typeof drizzle>,

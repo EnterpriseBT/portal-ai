@@ -25,7 +25,7 @@ import type {
   UploadPhase,
 } from "./file-upload-fixtures.util";
 import { useSingleFlight } from "../../../utils/use-single-flight.util";
-import type { ServerError } from "../../../utils/api.util";
+import { ApiError } from "../../../utils/api.util";
 
 /**
  * Per-file upload progress shape rendered by the UploadStep.
@@ -159,15 +159,18 @@ interface FileUploadStageState {
 }
 
 /**
- * The files an empty-file refusal names. Its message quotes each one
- * (`emptyUploadMessage`); if none can be matched, every sent file counts.
+ * The files an empty-file refusal names: its `details.fileNames`, never read
+ * out of the message. Without them, every file sent counts as refused.
  */
-function refusedAsEmpty(error: ServerError, sent: File[]): string[] {
-  if (error.code !== "FILE_UPLOAD_PARSE_EMPTY") return [];
-  const named = sent
-    .map((f) => f.name)
-    .filter((name) => error.message.includes(`"${name}"`));
-  return named.length > 0 ? named : sent.map((f) => f.name);
+function refusedAsEmpty(err: unknown, sent: File[]): string[] {
+  if (!(err instanceof ApiError) || err.code !== "FILE_UPLOAD_PARSE_EMPTY") {
+    return [];
+  }
+  const named = err.details?.fileNames;
+  return Array.isArray(named) &&
+    named.every((name): name is string => typeof name === "string")
+    ? named
+    : sent.map((f) => f.name);
 }
 
 const EMPTY_FILE_UPLOAD_STAGE: FileUploadStageState = {
@@ -363,7 +366,7 @@ export function useFileUploadWorkflow(
       setStage((prev) => ({
         ...prev,
         uploadPhase: "error",
-        refusedFileNames: refusedAsEmpty(serverError, currentFiles),
+        refusedFileNames: refusedAsEmpty(err, currentFiles),
       }));
       core.setServerError(serverError);
     }

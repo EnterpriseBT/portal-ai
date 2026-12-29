@@ -469,6 +469,19 @@ describe("File uploads streaming router", () => {
         });
       });
 
+      it("names the refused files in the error's details", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: 'say "hi".csv', bytes: Buffer.alloc(0) },
+          { fileName: "contacts.csv", bytes: Buffer.from("Name\nAlice\n") },
+          { fileName: "blank.csv", bytes: Buffer.from("\n\n") },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          details: { fileNames: ['say "hi".csv', "blank.csv"] },
+        });
+      });
+
       it("refuses a CSV holding only a byte-order mark", async () => {
         const uploadIds = await uploadAndConfirm([
           { fileName: "bom.csv", bytes: Buffer.from([0xef, 0xbb, 0xbf]) },

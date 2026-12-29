@@ -1099,6 +1099,10 @@ export const JobSchema = CoreSchema.extend({
   metadata: z.record(z.string(), z.unknown()),
   result: z.record(z.string(), z.unknown()).nullable(),
   error: z.string().nullable(),
+  // #1458: the structured details of the error that failed the job (e.g. the
+  // files a parse refused). No Zod default, like `progressDetail`: the column
+  // is nullable and the creation site sets it.
+  errorDetails: z.record(z.string(), z.unknown()).nullable(),
   startedAt: z.number().nullable(),
   completedAt: z.number().nullable(),
   bullJobId: z.string().nullable(),

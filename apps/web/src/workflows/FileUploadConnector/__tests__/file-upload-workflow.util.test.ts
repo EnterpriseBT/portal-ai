@@ -180,15 +180,18 @@ describe("useFileUploadWorkflow — startParse", () => {
   // #1458: a refused file used to stay listed and be re-sent with the next
   // one; only Cancel recovered.
   describe("after a parse refusal", () => {
-    async function refused(listed: File[] = [SAMPLE_FILE]) {
+    async function refused(
+      listed: File[] = [SAMPLE_FILE],
+      refusal: ApiError = new ApiError(
+        `"${SAMPLE_FILE.name}" has no data. Add rows to it, or upload a different file.`,
+        "FILE_UPLOAD_PARSE_EMPTY",
+        0,
+        { fileNames: [SAMPLE_FILE.name] }
+      )
+    ) {
       const parseFile = jest
         .fn<FileUploadWorkflowCallbacks["parseFile"]>()
-        .mockRejectedValueOnce(
-          new ApiError(
-            `"${SAMPLE_FILE.name}" has no data. Add rows to it, or upload a different file.`,
-            "FILE_UPLOAD_PARSE_EMPTY"
-          )
-        );
+        .mockRejectedValueOnce(refusal);
       const hook = renderHook(() =>
         useFileUploadWorkflow(makeCallbacks({ parseFile }))
       );
@@ -225,6 +228,60 @@ describe("useFileUploadWorkflow — startParse", () => {
         [SECOND_FILE],
         expect.anything()
       );
+    });
+
+    // #1458: the refused files come from the error's details, never its
+    // wording, so a quote in a name or reworded copy changes nothing.
+    test.each([
+      // Read from the message, `"hi"` inside the quoted name would also
+      // count "hi" as refused.
+      [
+        "a name holding a double quote",
+        'say "hi".csv',
+        "hi",
+        '"say "hi".csv" has no data.',
+      ],
+      // Read from the message, no name matches, so every file would count.
+      [
+        "a message that doesn't quote names",
+        "contacts.csv",
+        "sales.csv",
+        "One of your files has no data.",
+      ],
+    ])(
+      "with %s, removing the named file alone clears the alert",
+      async (_label, name, otherName, message) => {
+        const named = new File([new Uint8Array([1])], name, {
+          type: "text/csv",
+        });
+        const other = new File([new Uint8Array([1])], otherName, {
+          type: "text/csv",
+        });
+        const { result, parseFile } = await refused(
+          [named, other],
+          new ApiError(message, "FILE_UPLOAD_PARSE_EMPTY", 0, {
+            fileNames: [name],
+          })
+        );
+        act(() => result.current.removeFile(name));
+        expect(result.current.serverError).toBeNull();
+        expect(result.current.uploadPhase).toBe("idle");
+        await act(async () => {
+          await result.current.startParse();
+        });
+        expect(parseFile).toHaveBeenLastCalledWith([other], expect.anything());
+      }
+    );
+
+    test("without the names, every file sent counts as refused", async () => {
+      const { result } = await refused(
+        [SAMPLE_FILE, SECOND_FILE],
+        new ApiError("No data.", "FILE_UPLOAD_PARSE_EMPTY")
+      );
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.serverError).not.toBeNull();
+      act(() => result.current.removeFile(SECOND_FILE.name));
+      expect(result.current.serverError).toBeNull();
     });
 
     test("removing a file the refusal didn't name keeps the alert", async () => {
