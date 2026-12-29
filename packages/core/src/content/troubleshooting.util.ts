@@ -935,6 +935,19 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "A record's map shape won't save",
+    cause:
+      "A map shape is entered as a GeoJSON geometry. The record form refuses a value that doesn't parse as one, or that has a coordinate that isn't a finite number (such as 1e999), which would otherwise be saved in the wrong place.",
+    fix: "Enter a GeoJSON geometry whose coordinates are ordinary numbers, or correct the value at its source. Editing a record needs permission to edit the entity's records.",
+    related: [{ surface: "glossary", title: "Geometry" }],
+    aliases: [
+      "geometry can't be stored",
+      "coordinates must be finite numbers",
+      "invalid geojson",
+      "shape refused",
+    ],
+  },
+  {
     symptom: "An invitation email didn't arrive",
     cause:
       "The email may be in the person's spam or junk folder, held by their organization's mail filter, or still on its way. If Settings → Members shows Not delivered, the send failed. If the invitation was made without email, none was sent.",

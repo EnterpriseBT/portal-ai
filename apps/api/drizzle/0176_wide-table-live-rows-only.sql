@@ -1,7 +1,9 @@
 -- #1470: a deleted record's er__<entity> wide row is now deleted with it, so
--- a wide table holds live rows only and needs no `deleted` column; and each
+-- a wide table holds live rows only and needs no `deleted` column; each
 -- table holds its entity's organization only, as a CHECK, so a read of the
--- table needs no organization condition. New tables get this shape from
+-- table needs no organization condition; and each geometry column holds
+-- shapes whose coordinates are all finite numbers, since a spatial condition
+-- can fail on any other. New tables get this shape from
 -- WideTableReconcilerService.ensureTable; this brings every existing table to
 -- it.
 --
@@ -14,6 +16,13 @@
 --      "organization_id" to the entity's organization (deleted entities
 --      included). A table with no entity row is left without it, with a
 --      notice.
+--   4. Each geometry column without its er__<entity>__<hash>_finite CHECK
+--      has any shape with an infinite or NaN coordinate set to NULL, then
+--      gets the CHECK, NOT VALID since the column was just made to satisfy
+--      it. The expression and the name are the ones
+--      WideTableReconcilerService writes (finiteGeometrySql,
+--      finiteCheckName). A blanked value stays in its record's data, and the
+--      next revalidation reports it as a geometry that can't be stored.
 --
 -- A second run changes nothing, and a table ensureTable already brought to
 -- shape gets only what it lacks. Two live rows for one key, or a row under
@@ -25,8 +34,10 @@
 -- commits, and adding the CHECK takes the same lock on every other wide table.
 -- Every wide table therefore refuses reads and writes from the moment it is
 -- reached until the last table is done; with 0173 in the same deploy, from
--- 0173's first DROP INDEX. The DELETEs, the index build and the CHECK's scan
--- each read a table once; the run takes seconds at current sizes. Old API
+-- 0173's first DROP INDEX. The DELETEs, the index build and the organization
+-- CHECK's scan each read a table once, and step 4's UPDATE reads it once more
+-- per geometry column (its CHECK reads nothing); the run takes seconds at
+-- current sizes. Old API
 -- tasks still name `deleted` until they drain, and those reads and writes fail
 -- in that window; a table an old task creates is brought to shape by
 -- ensureTable at the next boot reconcile or that entity's next sync.
@@ -34,6 +45,9 @@ DO $$
 DECLARE
   t text;
   org text;
+  col text;
+  chk text;
+  finite text;
 BEGIN
   FOR t IN
     SELECT c.table_name
@@ -90,5 +104,40 @@ BEGIN
         );
       END IF;
     END IF;
+
+    FOR col IN
+      SELECT a.attname
+      FROM pg_attribute a
+      WHERE a.attrelid = format('%I', t)::regclass
+        AND a.attnum > 0
+        AND NOT a.attisdropped
+        AND a.atttypid = 'geometry'::regtype
+      ORDER BY a.attnum
+    LOOP
+      chk := t || '__' || left(md5(col), 14) || '_finite';
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint c
+        JOIN pg_attribute a
+          ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.conrelid = format('%I', t)::regclass
+          AND c.contype = 'c'
+          AND c.conname LIKE '%\_finite'
+          AND a.attname = col
+      ) THEN
+        finite := format(
+          'ST_Length(ST_MakeLine(ARRAY[ST_Points(ST_Scale(%1$I, 1e-160, 1e-160)), '
+            || 'ST_Points(ST_Scale(%1$I, 1e-160, 1e-160))])) < ''Infinity''::float8',
+          col
+        );
+        EXECUTE format('UPDATE %I SET %I = NULL WHERE NOT (%s)', t, col, finite);
+        EXECUTE format(
+          'ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID',
+          t,
+          chk,
+          finite
+        );
+      END IF;
+    END LOOP;
   END LOOP;
 END $$;

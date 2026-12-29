@@ -1,8 +1,9 @@
 /**
  * The wide-table migration of #1470: every existing wide table loses its
  * deleted rows and its `deleted` column, keeps a key index over every row,
- * and holds its entity's organization only.
+ * holds its entity's organization only, and holds finite shapes only.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,8 +90,12 @@ describe("wide-table-live-rows-only migration (#1470)", () => {
     });
   }
 
-  /** An entity with `loan` (string), `noi` and `payment` (number) columns. */
-  async function seedEntity(organizationId: string) {
+  /** An entity with `loan` (string), `noi` and `payment` (number) columns,
+   *  and a `shape` (geometry) column when asked. */
+  async function seedEntity(
+    organizationId: string,
+    opts: { shape?: boolean } = {}
+  ) {
     const defId = generateId();
     await db.insert(connectorDefinitions).values({
       id: defId,
@@ -131,6 +136,7 @@ describe("wide-table-live-rows-only migration (#1470)", () => {
       ["loan", "string"],
       ["noi", "number"],
       ["payment", "number"],
+      ...(opts.shape ? ([["shape", "geometry"]] as const) : []),
     ] as const) {
       const colId = generateId();
       await db.insert(columnDefinitions).values({
@@ -177,6 +183,7 @@ describe("wide-table-live-rows-only migration (#1470)", () => {
       loan: col("loan"),
       noi: col("noi"),
       payment: col("payment"),
+      shape: opts.shape ? col("shape") : undefined,
     };
   }
 
@@ -415,5 +422,85 @@ describe("wide-table-live-rows-only migration (#1470)", () => {
     } finally {
       await db.execute(sql.raw(`DROP TABLE IF EXISTS "${table}"`));
     }
+  });
+
+  describe("shapes with a coordinate that isn't a finite number", () => {
+    const finiteCheck = (table: string, column: string) =>
+      `${table}__${createHash("md5").update(column).digest("hex").slice(0, 14)}_finite`;
+
+    /** A table whose `shape` column predates the finite check: a finite
+     *  shape under `k-1` and a NaN one under `k-2`. */
+    async function seedShapes(organizationId: string, userId: string) {
+      const e = await seedEntity(organizationId, { shape: true });
+      const check = finiteCheck(e.table, e.shape!);
+      const def = await checkDef(e.table, check);
+      await db.execute(
+        sql.raw(`ALTER TABLE "${e.table}" DROP CONSTRAINT "${check}"`)
+      );
+      await BulkTransformService.upsertSuccesses({
+        targetConnectorEntityId: e.entityId,
+        organizationId,
+        jobId: generateId(),
+        successes: [
+          { sourceKey: "k-1", value: { [e.shape!]: "SRID=4326;POINT(1 2)" } },
+          { sourceKey: "k-2", value: { [e.shape!]: "SRID=4326;POINT(3 4)" } },
+        ],
+        userId,
+        sourcePortalId: null,
+      });
+      await db.execute(
+        sql.raw(
+          `UPDATE "${e.table}" SET "${e.shape!}" = 'SRID=4326;LINESTRING(0 0, NaN 0)'::geometry WHERE "source_id" = 'k-2'`
+        )
+      );
+      return { ...e, check, def };
+    }
+
+    async function shapes(table: string, column: string) {
+      return (await db.execute(
+        sql.raw(
+          `SELECT "source_id", ST_AsText("${column}") AS shape FROM "${table}" ORDER BY "source_id"`
+        )
+      )) as unknown as Array<{ source_id: string; shape: string | null }>;
+    }
+
+    it("blanks a non-finite shape and holds the column to finite shapes, as ensureTable does", async () => {
+      const { userId, organizationId } = await seedOrg("g");
+      const t = await seedShapes(organizationId, userId);
+      expect(t.def).toBeDefined();
+
+      await runMigration();
+
+      expect(await shapes(t.table, t.shape!)).toEqual([
+        { source_id: "k-1", shape: "POINT(1 2)" },
+        { source_id: "k-2", shape: null },
+      ]);
+      expect(await checkDef(t.table, t.check)).toBe(t.def);
+    });
+
+    it("changes nothing on a second run", async () => {
+      const { userId, organizationId } = await seedOrg("h");
+      const t = await seedShapes(organizationId, userId);
+      await runMigration();
+      const before = await shapes(t.table, t.shape!);
+
+      await runMigration();
+
+      expect(await shapes(t.table, t.shape!)).toEqual(before);
+      expect(await checkDef(t.table, t.check)).toBe(t.def);
+    });
+
+    it("holds a table that still has its deleted column to finite shapes too", async () => {
+      const { userId, organizationId } = await seedOrg("i");
+      const t = await seedShapes(organizationId, userId);
+      await db.execute(
+        sql.raw(`ALTER TABLE "${t.table}" ADD COLUMN "deleted" bigint`)
+      );
+
+      await runMigration();
+
+      expect(await columns(t.table)).not.toContain("deleted");
+      expect(await checkDef(t.table, t.check)).toBe(t.def);
+    });
   });
 });

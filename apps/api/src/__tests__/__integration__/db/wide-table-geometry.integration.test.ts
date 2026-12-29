@@ -8,6 +8,7 @@
  * spatial predicate is planned as an index scan.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -22,6 +23,7 @@ import {
 } from "../../../services/wide-table-reconciler.service.js";
 import { WideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import { WideTableRepository } from "../../../db/repositories/wide-table.repository.js";
+import { BulkTransformService } from "../../../services/bulk-transform.service.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import * as schema from "../../../db/schema/index.js";
 import {
@@ -981,6 +983,188 @@ describe("Wide-table geometry storage (#316)", () => {
         await runMigration();
         expect(await gistIndexes()).toEqual(once);
       });
+    });
+  });
+
+  // #1470: a spatial condition can fail on a shape with a coordinate that
+  // isn't a finite number, so no wide table ever holds one.
+  describe("a shape with a coordinate that isn't a finite number (#1470)", () => {
+    const table = () => `er__${entityId}`;
+    const COLUMN = "c_boundary";
+    const checkName = (column: string) =>
+      `er__${entityId}__${createHash("md5").update(column).digest("hex").slice(0, 14)}_finite`;
+
+    const NON_FINITE: Array<[string, string]> = [
+      [
+        "an infinite coordinate",
+        `ST_SetSRID(ST_MakeLine(ST_MakePoint(0, 0), ST_MakePoint('Infinity'::float8, 0)), 4326)`,
+      ],
+      [
+        "a negative infinite coordinate",
+        `ST_SetSRID(ST_MakePoint(0, '-Infinity'::float8), 4326)`,
+      ],
+      [
+        "a NaN coordinate",
+        `ST_SetSRID(ST_MakeLine(ARRAY[ST_MakePoint('NaN'::float8, 0), ST_MakePoint(0, 0), ST_MakePoint(1, 0)]), 4326)`,
+      ],
+      [
+        "a NaN coordinate in a hole",
+        `ST_MakePolygon(ST_SetSRID(ST_MakeLine(ARRAY[ST_MakePoint(0,0), ST_MakePoint(4,0), ST_MakePoint(4,4), ST_MakePoint(0,0)]), 4326), ARRAY[ST_SetSRID(ST_MakeLine(ARRAY[ST_MakePoint(1,1), ST_MakePoint('NaN'::float8,1), ST_MakePoint(2,2), ST_MakePoint(1,1)]), 4326)])`,
+      ],
+      [
+        "a NaN coordinate in a collection member",
+        `ST_Collect(ARRAY['SRID=4326;POLYGON((0 0,1 0,1 1,0 0))'::geometry, ST_SetSRID(ST_MakePoint('NaN'::float8, 0), 4326)])`,
+      ],
+    ];
+
+    async function finiteChecks() {
+      return (await db.execute(sql`
+        SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conrelid = to_regclass(${`"${table()}"`})
+          AND conname LIKE ${"%\\_finite"}
+        ORDER BY conname
+      `)) as unknown as Array<{ conname: string; def: string }>;
+    }
+
+    /** A record and its wide row, with `geomSql` as the shape. */
+    async function insertRow(sourceId: string, geomSql: string) {
+      const now = Date.now();
+      const id = `er-${sourceId}-${generateId().slice(0, 8)}`;
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.entityRecords)
+        .values({
+          id,
+          organizationId: orgId,
+          connectorEntityId: entityId,
+          data: {},
+          sourceId,
+          checksum: "chk",
+          syncedAt: now,
+          origin: "sync",
+          validationErrors: null,
+          isValid: true,
+          created: now,
+          createdBy: "test-system",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+      await db.execute(
+        sql.raw(
+          `INSERT INTO "${table()}" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "${COLUMN}") ` +
+            `VALUES ('${id}', '${orgId}', ${now}, true, '${sourceId}', ${geomSql})`
+        )
+      );
+      return id;
+    }
+
+    async function shapes() {
+      return (await db.execute(
+        sql.raw(
+          `SELECT "source_id", ST_AsText("${COLUMN}") AS shape FROM "${table()}" ORDER BY "source_id"`
+        )
+      )) as unknown as Array<{ source_id: string; shape: string | null }>;
+    }
+
+    beforeEach(async () => {
+      await reconciler.reconcileEntity(entityId, db);
+    });
+
+    it("a geometry column holds finite shapes from when it's added", async () => {
+      expect((await finiteChecks()).map((c) => c.conname)).toEqual([
+        checkName(COLUMN),
+      ]);
+    });
+
+    it.each(NON_FINITE)("refuses a shape with %s", async (_label, geomSql) => {
+      await expect(insertRow("bad", geomSql)).rejects.toMatchObject({
+        cause: expect.objectContaining({ code: "23514" }),
+      });
+    });
+
+    it.each([
+      [
+        "far outside the map's range",
+        `'SRID=4326;LINESTRING(1e300 1e300, -1e300 -1e300)'::geometry`,
+      ],
+      ["tiny", `'SRID=4326;POINT(1e-300 5)'::geometry`],
+      ["empty", `'SRID=4326;GEOMETRYCOLLECTION EMPTY'::geometry`],
+      ["curved", `'SRID=4326;CIRCULARSTRING(0 0, 1 1, 2 0)'::geometry`],
+    ])("keeps a finite shape that is %s", async (_label, geomSql) => {
+      await insertRow("ok", geomSql);
+      expect((await shapes()).map((r) => r.source_id)).toEqual(["ok"]);
+    });
+
+    it("ensureTable blanks a non-finite shape, then holds the column to finite shapes", async () => {
+      const [{ def }] = await finiteChecks();
+      await db.execute(
+        sql.raw(
+          `ALTER TABLE "${table()}" DROP CONSTRAINT "${checkName(COLUMN)}"`
+        )
+      );
+      await insertRow("a-fine", `'SRID=4326;POINT(1 2)'::geometry`);
+      await insertRow("b-bad", NON_FINITE[2]![1]);
+
+      await reconciler.ensureTable(entityId, db);
+      await reconciler.ensureTable(entityId, db);
+
+      expect(await shapes()).toEqual([
+        { source_id: "a-fine", shape: "POINT(1 2)" },
+        { source_id: "b-bad", shape: null },
+      ]);
+      expect(await finiteChecks()).toEqual([
+        { conname: checkName(COLUMN), def },
+      ]);
+    });
+
+    it("converting to json drops the check, and converting back restores it", async () => {
+      const [{ def }] = await finiteChecks();
+      const [col] = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(schema.wideTableColumns)
+        .where(eq(schema.wideTableColumns.connectorEntityId, entityId));
+      const convert = (toGeometry: boolean) =>
+        reconciler.convertGeometryColumnType(
+          entityId,
+          { id: col!.id, columnName: col!.columnName },
+          toGeometry,
+          "test-system",
+          db
+        );
+      await insertRow("a", `'SRID=4326;POINT(1 2)'::geometry`);
+
+      await convert(false);
+      expect(await finiteChecks()).toEqual([]);
+
+      await convert(true);
+      expect(await finiteChecks()).toEqual([
+        { conname: checkName(COLUMN), def },
+      ]);
+      expect(await shapes()).toEqual([{ source_id: "a", shape: "POINT(1 2)" }]);
+    });
+
+    it("a transform writing a shape with a NaN coordinate writes nothing for its batch", async () => {
+      await expect(
+        BulkTransformService.upsertSuccesses({
+          targetConnectorEntityId: entityId,
+          organizationId: orgId,
+          jobId: generateId(),
+          successes: [
+            {
+              sourceKey: "a-fine",
+              value: { [COLUMN]: "SRID=4326;POINT(1 2)" },
+            },
+            {
+              sourceKey: "b-bad",
+              value: { [COLUMN]: "SRID=4326;LINESTRING(0 0, NaN 0)" },
+            },
+          ],
+          userId: "test-system",
+          sourcePortalId: null,
+        })
+      ).rejects.toThrow();
+      expect(await shapes()).toEqual([]);
     });
   });
 });

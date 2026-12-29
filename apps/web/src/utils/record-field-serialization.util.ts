@@ -32,7 +32,30 @@ export function geoJsonGeometryError(value: unknown): string | null {
   if (!Array.isArray((value as Record<string, unknown>)[member])) {
     return `A GeoJSON ${type} needs a "${member}" array`;
   }
+  // #1470: JSON.parse reads 1e999 as Infinity, which would be sent as null
+  // and stored as 0.
+  if (!hasFiniteCoordinates(value)) {
+    return "GeoJSON coordinates must be finite numbers";
+  }
   return null;
+}
+
+/** Every number under `coordinates`, and under each member of a
+ *  `geometries` list, is finite. */
+function hasFiniteCoordinates(geometry: unknown): boolean {
+  if (geometry === null || typeof geometry !== "object") return true;
+  const { coordinates, geometries } = geometry as {
+    coordinates?: unknown;
+    geometries?: unknown;
+  };
+  const finite = (node: unknown): boolean =>
+    Array.isArray(node)
+      ? node.every(finite)
+      : typeof node === "number" && Number.isFinite(node);
+  if (coordinates !== undefined && !finite(coordinates)) return false;
+  return Array.isArray(geometries)
+    ? geometries.every(hasFiniteCoordinates)
+    : true;
 }
 
 /**
