@@ -118,7 +118,10 @@ describe("JobReconciliationService.sweepStrandedJobs (#391)", () => {
     // Stale-but-present = a legitimately long-running job (possibly a
     // non-heartbeating type). Existence is the veto.
     mockFindStrandedCandidates.mockResolvedValue([row()]);
-    mockGetJob.mockResolvedValue({ id: "bull-1" });
+    mockGetJob.mockResolvedValue({
+      id: "bull-1",
+      getState: async () => "active",
+    });
 
     const summary = await JobReconciliationService.sweepStrandedJobs();
 
@@ -175,7 +178,7 @@ describe("JobReconciliationService.sweepStrandedJobs (#391)", () => {
       void bullId;
       const call = mockGetJob.mock.calls.length;
       if (call === 1) return undefined; // gone → reap
-      if (call === 2) return { id: "x" }; // alive → leave
+      if (call === 2) return { id: "x", getState: async () => "active" }; // alive → leave
       if (call === 3) throw new Error("flap"); // flaky → skip
       return undefined; // raced → conditional write loses below
     });
