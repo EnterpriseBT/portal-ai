@@ -154,7 +154,7 @@ No table, migration or seed changes.
 
 Run with `npm run test:unit` or `npm run test:integration` in each package. Root scripts have no Jest, so they self-test as the other `scripts/` do: `npm run lint:worktree-stack`, added to `unit-test.yml`.
 
-### `scripts/worktree-stack.mjs --self-test` (18)
+### `scripts/worktree-stack.self-test.mjs` (18)
 
 - Slots: values for 1 and 8; 0 and 9 refused; no value shared between slots or with the main checkout.
 - Claims, in a temporary folder: lowest free; same path gets the same slot; an existing file means the next slot; a double claim keeps the lower; none free lists the holders.

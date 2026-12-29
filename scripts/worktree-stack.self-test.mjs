@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+/**
+ * Tests for scripts/worktree-stack.lib.mjs (#1237). They touch only a temporary
+ * folder: databases, Redis and ports are passed in as fakes.
+ *
+ * Usage: npm run lint:worktree-stack
+ */
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import {
+  MAIN_CONFIG,
+  SLOTS,
+  StackError,
+  assertSlotTarget,
+  claimSlot,
+  downSlot,
+  envFilesFor,
+  readSlots,
+  releaseSlot,
+  slotConfig,
+  writeEnvFile,
+} from "./worktree-stack.lib.mjs";
+
+const MAIN_ENVS = {
+  databaseUrl: "postgresql://me:p%40ss@db-host:5432/portal_ai?sslmode=disable",
+  testDatabaseUrl: "postgresql://me:pw@test-host:5432/portal_ai_test",
+  redisUrl: "redis://:secret@cache:6379",
+};
+
+/** Fakes for `downSlot`, recording what it did, in order. */
+function fakeDeps(over = {}) {
+  const calls = [];
+  return {
+    calls,
+    deps: {
+      portsInUse: async () => [],
+      dropDatabase: async (kind, name) => void calls.push(`drop ${kind} ${name}`),
+      clearRedis: async (n) => void calls.push(`clear ${n}`),
+      removeEnvFiles: (root) => void calls.push(`env ${root}`),
+      ...over,
+    },
+  };
+}
+
+const down = (dir, cwdRoot, slot, deps) => downSlot({ dir, cwdRoot, slot, deps });
+
+const CASES = {
+  "slots 1 and 8 have the documented values": () => {
+    assert.deepEqual(slotConfig(1), {
+      slot: 1,
+      webPort: 3010,
+      apiPort: 3011,
+      sitePort: 3012,
+      coreStorybookPort: 7016,
+      webStorybookPort: 7017,
+      database: "portal_ai_w1",
+      testDatabase: "portal_ai_test_w1",
+      redisDb: 8,
+      logPath: "/tmp/portalai-dev-w1.log",
+    });
+    assert.equal(slotConfig(8).apiPort, 3081);
+    assert.equal(slotConfig(8).redisDb, 15);
+  },
+
+  "a slot outside 1-8 is refused": () => {
+    for (const n of [0, 9, 1.5, "1", undefined]) {
+      assert.throws(() => slotConfig(n), StackError);
+    }
+  },
+
+  "no two checkouts share a value": () => {
+    const all = [MAIN_CONFIG, ...SLOTS.map(slotConfig)].flatMap((c) =>
+      Object.entries(c)
+        .filter(([key]) => key !== "slot")
+        // Ports share one number space; the rest are each their own kind.
+        .map(([key, value]) => (key.endsWith("Port") ? `port ${value}` : `${key} ${value}`))
+    );
+    assert.equal(new Set(all).size, all.length);
+    // The e2e stack's Redis (packages/e2e/scripts/e2e-stack.sh).
+    assert.ok(!SLOTS.some((n) => slotConfig(n).redisDb === 5));
+  },
+
+  "a claim takes the lowest free slot": (dir) => {
+    assert.deepEqual(claimSlot(dir, "/a"), { slot: 1, isNew: true });
+    assert.deepEqual(claimSlot(dir, "/b"), { slot: 2, isNew: true });
+    releaseSlot(dir, 1);
+    assert.deepEqual(claimSlot(dir, "/c"), { slot: 1, isNew: true });
+  },
+
+  "the same path keeps its slot": (dir) => {
+    claimSlot(dir, "/a");
+    claimSlot(dir, "/b");
+    assert.deepEqual(claimSlot(dir, "/b"), { slot: 2, isNew: false });
+  },
+
+  "a slot file that can't be read is held, not taken": (dir) => {
+    fs.writeFileSync(path.join(dir, "1.json"), "");
+    assert.equal(claimSlot(dir, "/a").slot, 2);
+    assert.equal(readSlots(dir)[0].path, null);
+  },
+
+  "two claims for one path keep the lower slot": (dir) => {
+    const mine = JSON.stringify({ slot: 1, path: "/a", createdAt: "x" });
+    // Another run for /a claims slot 1 between this one's read and its write.
+    const got = claimSlot(dir, "/a", {
+      beforeWrite: (n) => n === 1 && fs.writeFileSync(path.join(dir, "1.json"), mine),
+    });
+    assert.deepEqual(got, { slot: 1, isNew: false });
+    assert.deepEqual(readSlots(dir).map((s) => s.slot), [1]);
+  },
+
+  "with every slot taken, the error lists who holds them": (dir) => {
+    for (const n of SLOTS) claimSlot(dir, `/w${n}`);
+    assert.throws(() => claimSlot(dir, "/late"), /\/w1[\s\S]*\/w8/);
+  },
+
+  "env values keep the main host and password, and change only the name": () => {
+    const files = Object.fromEntries(
+      envFilesFor(slotConfig(2), MAIN_ENVS).map((f) => [f.file, f.keys])
+    );
+    const api = files["apps/api/.env"];
+    assert.equal(
+      api.DATABASE_URL,
+      "postgresql://me:p%40ss@db-host:5432/portal_ai_w2?sslmode=disable"
+    );
+    assert.equal(api.REDIS_URL, "redis://:secret@cache:6379/9");
+    assert.equal(api.WEB_APP_URL, "http://localhost:3020");
+    assert.equal(api.DEV_TUNNEL, "off");
+    assert.equal(
+      files["apps/api/.env.test"].INTEGRATION_TEST_DATABASE_URL,
+      "postgresql://me:pw@test-host:5432/portal_ai_test_w2"
+    );
+    for (const f of ["packages/devops-cli/.env", "packages/admin-cli/.env"]) {
+      assert.equal(files[f].DATABASE_URL, api.DATABASE_URL);
+    }
+    assert.equal(files["packages/e2e/.env"].E2E_BASE_URL, "http://localhost:3020");
+  },
+
+  "writing an env file sets its keys, keeps other lines, and settles": (dir) => {
+    const source = path.join(dir, "main.env");
+    const target = path.join(dir, "sub", ".env");
+    fs.writeFileSync(
+      source,
+      '# comment\nPORT=3001\nSECRET="a b"\n#WEB_APP_URL=no\nPORT = 9\n'
+    );
+    const keys = { PORT: "3011", WEB_APP_URL: "http://localhost:3010" };
+    assert.equal(writeEnvFile({ source, target, keys }), true);
+    const text = fs.readFileSync(target, "utf8");
+    assert.equal(
+      text,
+      '# comment\nPORT=3011\nSECRET="a b"\n#WEB_APP_URL=no\nPORT=3011\nWEB_APP_URL=http://localhost:3010\n'
+    );
+    assert.equal(fs.statSync(target).mode & 0o777, 0o600);
+    assert.equal(writeEnvFile({ source, target, keys }), false);
+
+    // A line added by hand stays, and the source isn't copied again.
+    fs.appendFileSync(target, "MINE=1\n");
+    assert.equal(writeEnvFile({ source, target, keys }), false);
+    assert.match(fs.readFileSync(target, "utf8"), /MINE=1/);
+  },
+
+  "only a slot's own database and Redis can be named": () => {
+    assertSlotTarget("portal_ai_w3", 3);
+    assertSlotTarget("portal_ai_test_w3", 3);
+    assertSlotTarget(10, 3);
+    for (const target of [
+      "portal_ai",
+      "portal_ai_test",
+      "postgres",
+      "portal_ai_w4",
+      "portal_ai_w33",
+      'portal_ai_w3"; DROP DATABASE portal_ai; --',
+      0,
+      5,
+      11,
+      "10",
+      undefined,
+    ]) {
+      assert.throws(() => assertSlotTarget(target, 3), StackError, String(target));
+    }
+    assert.throws(() => assertSlotTarget("portal_ai", 0), StackError);
+  },
+
+  "down does nothing for a worktree without a slot": async (dir) => {
+    const { deps, calls } = fakeDeps();
+    assert.equal(await down(dir, "/a", undefined, deps), null);
+    assert.deepEqual(calls, []);
+  },
+
+  "down refuses a running stack, another live folder and an unreadable slot": async (dir) => {
+    const live = path.join(dir, "live");
+    fs.mkdirSync(live);
+    claimSlot(dir, live);
+    const running = fakeDeps({ portsInUse: async () => [3011] });
+    await assert.rejects(down(dir, live, undefined, running.deps), /3011/);
+    const other = fakeDeps();
+    await assert.rejects(down(dir, "/elsewhere", 1, other.deps), /live/);
+    fs.writeFileSync(path.join(dir, "2.json"), "");
+    await assert.rejects(down(dir, live, 2, other.deps), /who holds slot 2/);
+    assert.deepEqual([...running.calls, ...other.calls], []);
+    assert.equal(readSlots(dir).length, 2);
+  },
+
+  "down frees the slot last, so a failure can be run again": async (dir) => {
+    claimSlot(dir, "/gone");
+    const failing = fakeDeps({
+      clearRedis: async () => {
+        throw new Error("redis is down");
+      },
+    });
+    await assert.rejects(down(dir, "/elsewhere", 1, failing.deps), /redis is down/);
+    assert.equal(readSlots(dir).length, 1);
+
+    const { deps, calls } = fakeDeps();
+    assert.equal(await down(dir, "/elsewhere", 1, deps), 1);
+    assert.deepEqual(calls, ["drop dev portal_ai_w1", "drop test portal_ai_test_w1", "clear 8"]);
+    assert.equal(readSlots(dir).length, 0);
+  },
+};
+
+let failed = 0;
+for (const [name, run] of Object.entries(CASES)) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "worktree-stack-"));
+  try {
+    await run(dir);
+  } catch (err) {
+    failed += 1;
+    console.error(`✕ ${name}\n  ${err.message}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const total = Object.keys(CASES).length;
+if (failed) {
+  console.error(`worktree-stack self-test: ${failed} of ${total} case(s) failed`);
+  process.exit(1);
+}
+console.log(`worktree-stack self-test: ${total} case(s) passed`);

@@ -10,6 +10,51 @@ npm run dev:agent    # the same, with all output also written to /tmp/portalai-d
 ```
 `apps/api`'s `dev` runs the server (nodemon) **and** an ngrok tunnel concurrently (`concurrently --names server,tunnel`). To run just the API without the tunnel: `npm run dev:server` (from `apps/api`).
 
+## Worktree stacks (#1237)
+
+Each git worktree can run its own stack beside the main checkout's: its own ports, databases, Redis number and env files.
+
+```bash
+git worktree add .claude/worktrees/<n>-<slug> -b <branch>
+cd .claude/worktrees/<n>-<slug>
+npm run worktree:up        # a few minutes the first time, seconds after that
+npm run dev                # or dev:agent, which logs to /tmp/portalai-dev-w<slot>.log
+```
+
+`worktree:up` takes the lowest free slot, copies the main checkout's env files with that slot's values, installs and builds, creates the databases, then migrates, seeds and applies tiers. Run it again after pulling new migrations; it keeps your data.
+
+| | Main checkout | Slot 1 | Slot *n* (1–8) |
+|---|---|---|---|
+| Web / API / site | 3000 / 3001 / 3002 | 3010 / 3011 / 3012 | add 10*n* |
+| Storybook, core / web | 7006 / 7007 | 7016 / 7017 | add 10*n* |
+| Database | `portal_ai` | `portal_ai_w1` | `portal_ai_w<n>` |
+| Integration tests | `portal_ai_test` | `portal_ai_test_w1` | `portal_ai_test_w<n>` |
+| Redis | 0 | 8 | 7 + *n* |
+
+- **Shared by every stack:** the `s3mock-dev` upload store, and the `mailpit-dev` inbox, where all their mail arrives.
+- **Main checkout only:** the ngrok tunnel, `stripe listen`, and the Google and Microsoft sign-ins, since each needs a fixed registered address.
+- **How many at once:** an idle stack uses about 1.6 GB. Three ran together in a 23 GB container beside an editor; check `free -m` before adding more.
+- **Editing an env file:** change any line `worktree:up` doesn't set. A change to the main checkout's file isn't copied again; to pick it up, make the same edit in the worktree.
+
+**Removing one.** Stop the stack, then:
+
+```bash
+npm run worktree:down      # in the worktree: drops its data, frees the slot, deletes its env files
+cd /workspace && git worktree remove .claude/worktrees/<n>-<slug>
+```
+
+If the folder went first, `npm run worktree:status` shows the slot as `folder missing`, and `npm run worktree:down -- <slot>` clears it.
+
+**When it refuses.** The common errors:
+
+| Message | Do this |
+|---|---|
+| `can't reach Postgres` / `Redis` | Start the services it names |
+| `slot n needs port …, which is in use` | Stop whatever holds the port |
+| `slot n still holds database …` | Left by a removed worktree: `npm run worktree:down -- <n>` |
+| `slot n's stack is running` | Stop its `npm run dev` first |
+| `database … is being accessed by other users` | Close the `psql` or `db:studio` connected to it |
+
 ## File uploads (local object storage)
 
 Uploads go to **`s3mock-dev`**, a local S3 stand-in that starts with the devcontainer (#974). No AWS credentials are involved. It shares the `dev` container's network, so `http://localhost:9092` is the same store for the API, for the agent's Playwright browser inside the container, and for your browser on the host (`dev` publishes 9092). That matters because a presigned upload URL names one host. Its bucket, `portalai-uploads-local`, lives on the `s3mock-data` volume, so uploads survive restarts and rebuilds.
