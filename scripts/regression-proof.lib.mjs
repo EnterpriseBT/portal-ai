@@ -167,8 +167,6 @@ export function trimMessage(message, max = MAX_MESSAGE_LINES) {
   );
 }
 
-const escapeAll = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /**
  * Text fit for a public doc: the repo root, jest's temp report file and the
  * home directory become relative (`apps/…`, `<jest report>`, `~/…`).
@@ -181,13 +179,13 @@ export function relativize(text, root) {
     )
     .split(`${root}/`)
     .join("")
-    .replace(new RegExp(`${escapeAll(root)}(?![\\w/.-])`, "g"), ".");
+    .replace(new RegExp(`${escapeRegex(root)}(?![\\w/.-])`, "g"), ".");
   const home = os.homedir();
   if (home && home !== "/") {
     out = out
       .split(`${home}/`)
       .join("~/")
-      .replace(new RegExp(`${escapeAll(home)}(?![\\w/.-])`, "g"), "~");
+      .replace(new RegExp(`${escapeRegex(home)}(?![\\w/.-])`, "g"), "~");
   }
   return out;
 }
