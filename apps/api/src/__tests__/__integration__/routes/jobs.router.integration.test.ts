@@ -361,6 +361,31 @@ describe("Jobs SSE — GET /api/sse/jobs/:id/events snapshot (#458)", () => {
     expect(res.status).toBe(200);
     expect(snapshotFrom(res.text)).toHaveProperty("waitingReason", "org_limit");
   });
+
+  // #1459: a job page opened before the job started reads its attempt count
+  // from the stream, so the snapshot carries it like the status.
+  it("carries the job's attempt count", async () => {
+    const { organizationId } = await seedUserAndOrg(
+      db as ReturnType<typeof drizzle>,
+      AUTH0_ID
+    );
+    const row = createJob(organizationId, {
+      status: "completed",
+      progress: 100,
+      completedAt: now,
+      attempts: 2,
+    });
+    await (db as ReturnType<typeof drizzle>)
+      .insert(jobs)
+      .values([row] as never);
+
+    const res = await request(app).get(
+      `/api/sse/jobs/${row.id}/events?token=test-token`
+    );
+
+    expect(res.status).toBe(200);
+    expect(snapshotFrom(res.text)).toHaveProperty("attempts", 2);
+  });
 });
 
 /**

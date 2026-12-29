@@ -184,7 +184,10 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                           },
                           {
                             label: "Attempts",
-                            value: `${job.attempts} / ${job.maxAttempts}`,
+                            // #1459: from the stream like the status, so a
+                            // page opened while the job waited shows the
+                            // attempt it ran, not the first fetch's 0.
+                            value: `${stream.attempts ?? job.attempts} / ${job.maxAttempts}`,
                           },
                           // Shown only when nonzero (#464): zero is the common
                           // case, so a row that appears at all IS the signal

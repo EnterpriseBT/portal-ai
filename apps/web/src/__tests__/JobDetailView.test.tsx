@@ -28,6 +28,7 @@ let currentStreamState: JobStreamState = {
   startedAt: null,
   completedAt: null,
   waitingReason: null,
+  attempts: null,
   connectionStatus: "idle",
 };
 
@@ -98,6 +99,7 @@ describe("JobDetailView", () => {
       startedAt: null,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "idle",
     };
   });
@@ -175,6 +177,32 @@ describe("JobDetailView", () => {
     expect(screen.getByText("job-1")).toBeInTheDocument();
     expect(screen.getByText("100%")).toBeInTheDocument();
     expect(screen.getByText("1 / 3")).toBeInTheDocument();
+  });
+
+  // #1459: a page opened while the job waited fetched attempts 0; the stream
+  // carries the attempt the job ran, so the page doesn't keep reading 0.
+  it("shows the stream's attempt count over the first fetch's", () => {
+    const job = makeJob({ status: "pending", attempts: 0, startedAt: null });
+    currentGetQuery = {
+      data: { job },
+      isLoading: false,
+      isError: false,
+      isSuccess: true,
+    } as Partial<GetQuery>;
+    currentStreamState = {
+      ...currentStreamState,
+      jobId: "job-1",
+      status: "completed",
+      progress: 100,
+      startedAt: 1710000000000,
+      completedAt: 1710000060000,
+      attempts: 1,
+      connectionStatus: "closed",
+    };
+
+    render(<JobDetailView jobId="job-1" />);
+    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expect(screen.queryByText("0 / 3")).not.toBeInTheDocument();
   });
 
   // #1407: job times are to the second, in the viewer's zone, with the zone.
@@ -255,6 +283,7 @@ describe("JobDetailView", () => {
       startedAt: 1710000000000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -318,6 +347,7 @@ describe("JobDetailView", () => {
       startedAt: 1710000000000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -347,6 +377,7 @@ describe("JobDetailView", () => {
       startedAt: 1710000000000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -378,6 +409,7 @@ describe("JobDetailView", () => {
       startedAt: 1710000000000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -646,6 +678,7 @@ describe("JobDetailView", () => {
         jobId: "job-1",
         status: "pending",
         waitingReason: "org_limit",
+        attempts: null,
         connectionStatus: "connected",
       };
       show(makeJob({ ...pending }));

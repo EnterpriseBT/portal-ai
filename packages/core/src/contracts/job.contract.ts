@@ -119,6 +119,9 @@ export const JobSnapshotEventSchema = z.object({
    *  organization runs its limit of jobs of its kind). Optional so a client
    *  reading an older server's snapshot still parses it. */
   waitingReason: JobWaitingReasonEnum.nullable().optional(),
+  /** #1459: the attempt count, 1-based (0 before the first). Optional so a
+   *  client reading an older server's snapshot still parses it. */
+  attempts: z.number().optional(),
 });
 
 export type JobSnapshotEvent = z.infer<typeof JobSnapshotEventSchema>;
@@ -140,6 +143,9 @@ export const JobUpdateEventSchema = z.object({
   /** #1459: set on the event that announces a job deferred under its
    *  organization's cap; omitted otherwise. */
   waitingReason: JobWaitingReasonEnum.nullable().optional(),
+  /** #1459: set on the event of a transition that starts an attempt (its
+   *  1-based count); omitted otherwise. */
+  attempts: z.number().optional(),
 });
 
 export type JobUpdateEvent = z.infer<typeof JobUpdateEventSchema>;

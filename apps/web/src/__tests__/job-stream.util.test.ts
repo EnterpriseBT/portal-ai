@@ -126,6 +126,7 @@ describe("useJobStream", () => {
       startedAt: null,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "idle",
     });
   });
@@ -179,6 +180,7 @@ describe("useJobStream", () => {
       startedAt: 1000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     });
   });
@@ -238,6 +240,54 @@ describe("useJobStream", () => {
       });
     });
     expect(result.current.waitingReason).toBeNull();
+  });
+
+  // #1459: the attempt count, from the snapshot and the update that starts
+  // an attempt; an update without it keeps the last one.
+  it("follows the attempt count from the snapshot and updates", async () => {
+    const { result } = renderHook(() => useJobStream("job-123"));
+    const es = await waitForConnection();
+
+    act(() => {
+      es.__emit("snapshot", {
+        ...SNAPSHOT_ACTIVE,
+        status: "pending",
+        startedAt: null,
+        attempts: 0,
+      });
+    });
+    expect(result.current.attempts).toBe(0);
+
+    act(() => {
+      es.__emit("update", {
+        jobId: "job-123",
+        status: "active",
+        progress: 0,
+        timestamp: 2000,
+        attempts: 1,
+      });
+    });
+    expect(result.current.attempts).toBe(1);
+
+    act(() => {
+      es.__emit("update", {
+        jobId: "job-123",
+        status: "completed",
+        progress: 100,
+        timestamp: 3000,
+      });
+    });
+    expect(result.current.attempts).toBe(1);
+  });
+
+  it("has no attempt count from a snapshot that omits it", async () => {
+    const { result } = renderHook(() => useJobStream("job-123"));
+    const es = await waitForConnection();
+
+    act(() => {
+      es.__emit("snapshot", SNAPSHOT_ACTIVE);
+    });
+    expect(result.current.attempts).toBeNull();
   });
 
   it("replaces progressDetail monotonically on updates — a stale lower count is ignored", async () => {

@@ -18,6 +18,7 @@ let currentStreamState: JobStreamState = {
   startedAt: null,
   completedAt: null,
   waitingReason: null,
+  attempts: null,
   connectionStatus: "idle",
 };
 
@@ -75,6 +76,7 @@ describe("JobsView", () => {
       startedAt: null,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "idle",
     };
   });
@@ -215,6 +217,7 @@ describe("JobsView", () => {
       startedAt: 1710000000000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -246,6 +249,7 @@ describe("JobsView", () => {
       startedAt: 1710000000000,
       completedAt: null,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -296,6 +300,7 @@ describe("JobsView", () => {
       startedAt: 1710000000000,
       completedAt: 1710000060000,
       waitingReason: null,
+      attempts: null,
       connectionStatus: "closed",
     };
 

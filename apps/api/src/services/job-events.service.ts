@@ -43,6 +43,13 @@ function typesUnderCapKey(type: JobSelect["type"]): JobSelect["type"][] {
 
 type EventCallback = (event: JobUpdateEvent) => void;
 
+/**
+ * #1459: an event carries the attempt count when its transition sets one,
+ * so a job page opened before the job started shows the attempt it ran.
+ */
+const attemptsOf = (patch: { attempts?: number }): { attempts?: number } =>
+  patch.attempts === undefined ? {} : { attempts: patch.attempts };
+
 let sharedSubscriber: Redis | null = null;
 const channelListeners = new Map<string, Set<EventCallback>>();
 // #886: each channel's SUBSCRIBE acknowledgement. A listener is only live once
@@ -136,6 +143,7 @@ export class JobEventsService {
       error: patch.error ?? null,
       result: patch.result ?? null,
       timestamp: now,
+      ...attemptsOf(patch),
     };
     const redis = getRedisClient();
     await redis.publish(`${JOB_CHANNEL_PREFIX}${jobId}`, JSON.stringify(event));
@@ -259,6 +267,7 @@ export class JobEventsService {
         error: patch.error ?? null,
         result: patch.result ?? null,
         timestamp: now,
+        ...attemptsOf(patch),
       });
     } else if (outcome.marked) {
       // Best-effort: the row already says why the job waits.
@@ -396,6 +405,7 @@ export class JobEventsService {
       error: patch.error ?? null,
       result: patch.result ?? null,
       timestamp: now,
+      ...attemptsOf(patch),
     };
     try {
       const redis = getRedisClient();

@@ -30,6 +30,9 @@ export interface JobStreamState {
   completedAt: number | null;
   /** #1459: why a `pending` job hasn't started; null once it runs. */
   waitingReason: string | null;
+  /** #1459: the job's attempt count, 1-based; null until the stream names
+   *  one (an older server's snapshot omits it). */
+  attempts: number | null;
   connectionStatus: ConnectionStatus;
 }
 
@@ -43,6 +46,7 @@ const INITIAL_STATE: JobStreamState = {
   startedAt: null,
   completedAt: null,
   waitingReason: null,
+  attempts: null,
   connectionStatus: "idle",
 };
 
@@ -152,6 +156,7 @@ export const useJobStream = (
           startedAt: data.startedAt,
           completedAt: data.completedAt,
           waitingReason: data.waitingReason ?? null,
+          attempts: data.attempts ?? null,
           connectionStatus: "connected",
         });
 
@@ -197,6 +202,8 @@ export const useJobStream = (
                 : status === "pending"
                   ? prev.waitingReason
                   : null,
+            // Only an update that starts an attempt names its count.
+            attempts: data.attempts ?? prev.attempts,
             connectionStatus: "connected",
           };
         });

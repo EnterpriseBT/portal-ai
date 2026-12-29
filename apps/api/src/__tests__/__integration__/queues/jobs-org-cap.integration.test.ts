@@ -146,6 +146,24 @@ describe("per-organization job cap (#1459)", () => {
       expect(row.attempts).toBe(1);
     });
 
+    it("announces the started attempt's count on the job's event stream", async () => {
+      const id = await seedJob(orgA, "bulk_geocode");
+      const events: Record<string, unknown>[] = [];
+      const stop = await JobEventsService.subscribeReady(id, (e) =>
+        events.push(e as never)
+      );
+      try {
+        await expect(activate(id)).resolves.toBe("started");
+        await new Promise((r) => setTimeout(r, 200));
+      } finally {
+        stop();
+      }
+
+      expect(events).toEqual([
+        expect.objectContaining({ status: "active", attempts: 1 }),
+      ]);
+    });
+
     it("leaves a job at the cap pending, marked org_limit once", async () => {
       await seedJob(orgA, "bulk_transform", "active");
       const id = await seedJob(orgA, "bulk_geocode");
