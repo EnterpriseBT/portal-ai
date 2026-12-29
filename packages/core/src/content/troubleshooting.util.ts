@@ -309,7 +309,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "Actions are paused because a job is running",
     cause:
-      "A running job, such as a sync, an import or a revalidation, is writing to that entity or connector. Its data is read-only until the job finishes, so nothing races it.",
+      "A running job, such as a sync, an import or a revalidation, is writing to that entity or connector. Its data is read-only until the job finishes, so nothing races it. A job waiting to start holds its data the same way, so it's ready when the job starts.",
     fix: "Wait for the job to finish: the page unlocks on its own. To stop it sooner, open Jobs, select the job and cancel it.",
     related: [
       { surface: "glossary", title: "Data Lock" },
@@ -321,6 +321,23 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "locked by a job",
       "entity locked",
       "can't edit while syncing",
+    ],
+  },
+  {
+    symptom: "My job says Pending and hasn't started",
+    cause:
+      "The job is waiting its turn. Your organization runs a set number of jobs of each kind at a time: bulk jobs (a bulk transform, bulk geocode or bulk action), imports and syncs, and the assistant's long queries each count separately. A job past that number waits, and its page says “Waiting to start: your organization's other job finishes first.” A job can also wait while every worker is busy (“Waiting for a free worker”), or between attempts after one failed (“Retrying after a failed attempt”).",
+    fix: "Nothing to do: it starts by itself when its turn comes. Meanwhile it keeps the data it will work on read-only, so edits to that data wait too. If you no longer need it, open Jobs, select the job and cancel it; that releases its data.",
+    related: [
+      { surface: "faq", title: "What do job statuses mean?" },
+      { surface: "glossary", title: "Job Status" },
+    ],
+    aliases: [
+      "job queued",
+      "waiting to start",
+      "job not starting",
+      "stuck in pending",
+      "waiting for a free worker",
     ],
   },
   {

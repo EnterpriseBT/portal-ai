@@ -146,8 +146,10 @@ describe("filterFAQ", () => {
   });
 
   it("matches answer substring case-insensitively", () => {
-    // "Pending — queued" is a unique phrase only in the job-statuses answer.
-    const result = filterFAQ(FAQ_ENTRIES, { query: "pending — queued" });
+    // "Pending — waiting to start" is a unique phrase only in the job-statuses answer.
+    const result = filterFAQ(FAQ_ENTRIES, {
+      query: "pending — waiting to start",
+    });
     expect(result).toHaveLength(1);
     expect(result[0].question).toBe("What do job statuses mean?");
   });
