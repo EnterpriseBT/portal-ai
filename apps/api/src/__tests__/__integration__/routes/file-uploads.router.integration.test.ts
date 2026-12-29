@@ -469,6 +469,18 @@ describe("File uploads streaming router", () => {
         });
       });
 
+      it("refuses a CSV holding only a byte-order mark", async () => {
+        const uploadIds = await uploadAndConfirm([
+          { fileName: "bom.csv", bytes: Buffer.from([0xef, 0xbb, 0xbf]) },
+        ]);
+        const { err } = await refusal(uploadIds);
+        expect(err).toMatchObject({
+          code: ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          message:
+            '"bom.csv" has no data. Add rows to it, or upload a different file.',
+        });
+      });
+
       it("refuses a session with one empty file, naming only that file", async () => {
         const uploadIds = await uploadAndConfirm([
           { fileName: "contacts.csv", bytes: Buffer.from("Name\nAlice\n") },

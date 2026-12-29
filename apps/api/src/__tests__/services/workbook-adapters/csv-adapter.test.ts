@@ -78,6 +78,35 @@ describe("csvToCache", () => {
     expect(rowsBySheet.get("sheet_0_empty")).toBeUndefined();
   });
 
+  // #1458: a byte-order mark is an encoding marker, not data.
+  it("yields zero rows + zero cols on a source holding only a byte-order mark", async () => {
+    const { writer, rowsBySheet } = makeRecorder();
+    const stats = await csvToCache(toStream("\ufeff"), "sheet_0_bom", writer);
+    expect(stats).toEqual({ rowCount: 0, colCount: 0 });
+    expect(rowsBySheet.get("sheet_0_bom")).toBeUndefined();
+  });
+
+  it("yields zero rows + zero cols on a byte-order mark followed by blank lines", async () => {
+    const { writer } = makeRecorder();
+    const stats = await csvToCache(
+      toStream("\ufeff\r\n\r\n"),
+      "sheet_0_bom_blank",
+      writer
+    );
+    expect(stats).toEqual({ rowCount: 0, colCount: 0 });
+  });
+
+  it("drops a leading byte-order mark from the first cell", async () => {
+    const { writer, rowsBySheet } = makeRecorder();
+    const stats = await csvToCache(
+      toStream("\ufeffname,city\nAda,London\n"),
+      "sheet_0_bom_header",
+      writer
+    );
+    expect(stats).toEqual({ rowCount: 2, colCount: 2 });
+    expect(rowsBySheet.get("sheet_0_bom_header")![0]).toEqual(["name", "city"]);
+  });
+
   it("auto-detects tab delimiter", async () => {
     const csv = "a\tb\tc\n1\t2\t3\n";
     const { writer, rowsBySheet } = makeRecorder();

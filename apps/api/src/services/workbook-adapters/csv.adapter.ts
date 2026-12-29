@@ -76,7 +76,11 @@ export async function configureCsvStream(
     .toString("utf-8");
   const delimiter = explicitDelimiter ?? detectDelimiter(sampleText);
 
+  // #1458: `bom` drops a leading byte-order mark, so a file holding only
+  // one yields no rows (and is refused as empty) and the first header cell
+  // doesn't carry it.
   const parser = parse({
+    bom: true,
     delimiter,
     relax_column_count: true,
     skip_empty_lines: true,
