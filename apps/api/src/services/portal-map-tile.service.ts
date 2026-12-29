@@ -46,7 +46,7 @@ import {
   type SessionOptions,
   type SessionPrincipal,
   stationScope,
-  viewSafeWithoutBarrier,
+  barriersSafeToLift,
 } from "./portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
@@ -1278,7 +1278,9 @@ export class PortalMapTileService {
           timeZone,
           organizationId,
           // #1419: a barrier keeps `geom && box` off the spatial index.
-          liftBarrierOf: viewSafeWithoutBarrier(build, validatedSql, "geom"),
+          liftBarriersOf: barriersSafeToLift(build, validatedSql, {
+            geometryColumn: "geom",
+          }),
         });
 
         // #727: a 42703 from the tile query (not from the session-view DDL

@@ -30,6 +30,7 @@ import {
 import { JobReconciliationService } from "./services/job-reconciliation.service.js";
 import { TierFreshnessService } from "./services/tier-freshness.service.js";
 import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.service.js";
+import { SpatialPredicateCheckService } from "./services/spatial-predicate-check.service.js";
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
 import { SsoConfig } from "./config/sso.config.js";
@@ -372,6 +373,9 @@ async function start() {
   // boot: an unusable role makes the SQL tools refuse (PORTAL_SQL_UNAVAILABLE)
   // and is re-probed on the next SQL call, so provisioning it needs no restart.
   void PortalSqlReaderRoleService.checkAtBoot();
+  // #1470: decide whether a spatial join of filtered views may run without
+  // the views' barriers. Never blocks boot; until it passes they keep them.
+  void SpatialPredicateCheckService.checkAtBoot();
 
   // Stranded-job reconciliation (#391): once at boot (covers "Redis died,
   // then we deployed"), then every interval tick (covers a mid-life loss —

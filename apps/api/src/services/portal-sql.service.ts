@@ -106,6 +106,7 @@ import {
 } from "./portal-sql-order.util.js";
 import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
+import { SpatialPredicateCheckService } from "./spatial-predicate-check.service.js";
 import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
 import {
   applyPlatformSqlScope,
@@ -526,37 +527,55 @@ export interface SessionViewBuild {
   /** #644: the curated views with a SQL filter, each created under its own
    *  savepoint by {@link openSqlSession}. */
   guardedViews?: ReadonlyArray<GuardedSessionView>;
-  /** #1419: the columns of each view that has a `security_barrier` for its
-   *  row filter, for {@link viewSafeWithoutBarrier}. */
-  barrierViewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+  /** #1470: the columns of every curated view in the session, so a
+   *  statement over any of them can be read by {@link barriersSafeToLift}. */
+  viewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+  /** #1419: the curated views that have a `security_barrier` for their row
+   *  filter. */
+  barrierViews?: ReadonlySet<string>;
 }
 
 /**
- * #1419: the one view `cleanedSql` reads, when nothing in it can fail on a
- * row the view hides and its `geometryColumn` is a real geometry column. Its
- * barrier can then be lifted ({@link OpenSqlSessionOptions.liftBarrierOf}),
- * so a map tile's own `geom && box` uses the spatial index. Null otherwise.
+ * #1419, #1470: the barriered views `cleanedSql` reads, when nothing in it
+ * can fail on a row a view hides. Their barriers can then be lifted
+ * ({@link OpenSqlSessionOptions.liftBarriersOf}), so the statement's own
+ * conditions, and a map tile's `geom && box`, can use the views' indexes.
+ * Empty otherwise, and for SQL that doesn't parse.
  *
- * The geometry check matters because that condition is the server's: over a
- * text column Postgres would parse each value as a shape, and fail on one
- * that isn't.
+ * A statement with a spatial condition (a join of two views on one, or a
+ * WHERE against a constant shape) qualifies only once
+ * {@link SpatialPredicateCheckService} has passed: the condition then
+ * returns on every shape a wide table can hold.
+ *
+ * With `geometryColumn`, that output column must be a real geometry column:
+ * the server's condition on it would otherwise parse each value as a shape,
+ * and fail on one that isn't.
  */
-export function viewSafeWithoutBarrier(
+export function barriersSafeToLift(
   build: SessionViewBuild,
   cleanedSql: string,
-  geometryColumn: string
-): string | null {
-  if (!build.barrierViewColumns?.size) return null;
-  const safe = rowSafeStatement(
-    parsePortalSql(cleanedSql).statement,
-    build.barrierViewColumns
-  );
-  return safe &&
-    !safe.spatial &&
-    safe.views.length === 1 &&
-    safe.columns.get(geometryColumn)?.startsWith("geometry")
-    ? safe.views[0]!
-    : null;
+  opts: { geometryColumn?: string } = {}
+): string[] {
+  const barriered = build.barrierViews;
+  if (!barriered?.size || !build.viewColumns) return [];
+  let safe: ReturnType<typeof rowSafeStatement>;
+  try {
+    safe = rowSafeStatement(
+      parsePortalSql(cleanedSql).statement,
+      build.viewColumns
+    );
+  } catch {
+    return [];
+  }
+  if (!safe) return [];
+  if (safe.spatial && !SpatialPredicateCheckService.joinsAllowed()) return [];
+  if (
+    opts.geometryColumn !== undefined &&
+    !safe.columns.get(opts.geometryColumn)?.startsWith("geometry")
+  ) {
+    return [];
+  }
+  return [...new Set(safe.views)].filter((view) => barriered.has(view));
 }
 
 /**
@@ -792,9 +811,9 @@ export interface OpenSqlSessionOptions {
   /** #1370: the organization whose data the session reads. Required, so the
    *  platform scope (`applyPlatformSqlScope`) is always the caller's org. */
   organizationId: string;
-  /** #1419: run without this view's `security_barrier`. Only a view that
-   *  {@link viewSafeWithoutBarrier} returned for the SQL about to run. */
-  liftBarrierOf?: string | null;
+  /** #1419, #1470: run without these views' `security_barrier`. Only views
+   *  {@link barriersSafeToLift} returned for the SQL about to run. */
+  liftBarriersOf?: ReadonlyArray<string>;
 }
 
 /**
@@ -806,8 +825,8 @@ export interface OpenSqlSessionOptions {
  * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
  * 3. The platform scope (#1370, {@link applyPlatformSqlScope}), before any
  *    view DDL, so a view's SQL binds the platform functions.
- * 4. The caller's temp-view DDL (`build.views`), less the one barrier
- *    `liftBarrierOf` names (#1419).
+ * 4. The caller's temp-view DDL (`build.views`), less the barriers
+ *    `liftBarriersOf` names (#1419, #1470).
  * 5. `beforeRole`, if given.
  * 6. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
  *    to it. From here Postgres allows reading only those views.
@@ -842,11 +861,10 @@ export async function openSqlSession(
     build.guardedViews ?? [],
     opts.failOnGuardedError ?? false
   );
-  if (opts.liftBarrierOf) {
+  for (const view of opts.liftBarriersOf ?? []) {
+    if (degradedViewKeys.has(view)) continue;
     await tx.execute(
-      sql.raw(
-        `ALTER VIEW pg_temp.${quoteIdent(opts.liftBarrierOf)} RESET (security_barrier)`
-      )
+      sql.raw(`ALTER VIEW pg_temp.${quoteIdent(view)} RESET (security_barrier)`)
     );
   }
   if (opts.beforeRole) await opts.beforeRole(tx);
@@ -1964,7 +1982,8 @@ export class PortalSqlServiceImpl {
     const guardedViews: GuardedSessionView[] = [];
     const viewMap = new Map<string, string>();
     const grantedViewIds: string[] = [];
-    const barrierViewColumns = new Map<string, ViewColumnTypes>();
+    const viewColumns = new Map<string, ViewColumnTypes>();
+    const barrierViews = new Set<string>();
     // Every session view has these three before its data columns.
     const columnTypes = (columns: WideTableCachedColumn[]): ViewColumnTypes =>
       new Map([
@@ -2010,7 +2029,8 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
-        barrierViewColumns.set(view.key, columnTypes(columns));
+        viewColumns.set(view.key, columnTypes(columns));
+        barrierViews.add(view.key);
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -2031,7 +2051,8 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
-        barrierViewColumns.set(view.key, columnTypes(columns));
+        viewColumns.set(view.key, columnTypes(columns));
+        barrierViews.add(view.key);
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -2081,7 +2102,7 @@ export class PortalSqlServiceImpl {
       // The table holds its entity's organization's live rows only (#1470),
       // so a view with no filter hides nothing and needs no barrier. A
       // filter hides rows, and its barrier keeps a caller's condition off
-      // them (#1419); a row-safe map tile lifts it again.
+      // them (#1419); a statement that can't fail on a row lifts it again.
       const hidesRows = whereParts.length > 0;
       pushTempView(
         views,
@@ -2091,7 +2112,8 @@ export class PortalSqlServiceImpl {
           (hidesRows ? `\n  WHERE ${whereParts.join("\n    AND ")}` : ""),
         { barrier: hidesRows }
       );
-      if (hidesRows) barrierViewColumns.set(view.key, columnTypes(columns));
+      viewColumns.set(view.key, columnTypes(columns));
+      if (hidesRows) barrierViews.add(view.key);
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
     }
@@ -2211,7 +2233,7 @@ export class PortalSqlServiceImpl {
       viewMap.set("_meta_column_catalog", "_meta_column_catalog");
     }
 
-    return { views, viewMap, guardedViews, barrierViewColumns };
+    return { views, viewMap, guardedViews, viewColumns, barrierViews };
   }
 
   /**
@@ -2730,6 +2752,9 @@ export class PortalSqlServiceImpl {
           statementTimeoutMs,
           timeZone,
           organizationId: params.organizationId,
+          // #1470: a reader's search runs on the result's rows, so a re-read
+          // through a view keeps every barrier.
+          liftBarriersOf: params.view ? [] : barriersSafeToLift(build, cleaned),
         });
 
         let rows: Record<string, unknown>[];
@@ -2954,6 +2979,8 @@ export class PortalSqlServiceImpl {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           timeZone,
           organizationId: params.organizationId,
+          // #1470: the views the run lifts, so the plan is the run's.
+          liftBarriersOf: barriersSafeToLift(build, cleaned),
         });
 
         const res = await tx.execute(

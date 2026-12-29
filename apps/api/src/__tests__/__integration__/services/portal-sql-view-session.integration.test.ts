@@ -47,6 +47,7 @@ import {
 } from "../../../services/portal-sql.service.js";
 import { PortalMapTileService } from "../../../services/portal-map-tile.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
+import { SpatialPredicateCheckService } from "../../../services/spatial-predicate-check.service.js";
 import * as schema from "../../../db/schema/index.js";
 import { wideTableRepo } from "../../../db/repositories/wide-table.repository.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
@@ -758,6 +759,227 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       );
     });
 
+    /** Run `fn`, recording the statements its sessions ran and the views
+     *  whose barrier they lifted, in order. */
+    async function recordingSession<T>(fn: () => Promise<T>) {
+      const { db: appDb } = await import("../../../db/client.js");
+      const statements: string[] = [];
+      const original = appDb.transaction.bind(appDb);
+      const spy = jest.spyOn(appDb, "transaction").mockImplementation(((
+        run: (tx: unknown) => unknown,
+        cfg?: never
+      ) =>
+        original(async (tx) => {
+          const exec = tx.execute.bind(tx);
+          (tx as { execute: unknown }).execute = (q: unknown) => {
+            statements.push(JSON.stringify(q));
+            return exec(q as never);
+          };
+          return run(tx);
+        }, cfg)) as never);
+      try {
+        const result = await fn();
+        const lifted = statements.flatMap((s) => {
+          const m = /pg_temp\.\\"([^"\\]+)\\" RESET \(security_barrier\)/.exec(
+            s
+          );
+          return m ? [m[1]!] : [];
+        });
+        return { result, statements, lifted };
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    // #1470: a join of two views on one spatial condition can't fail on a
+    // row, so once the spatial check has passed it runs without the views'
+    // barriers and its condition can use the views' spatial index. A view's
+    // filter still decides which rows it shows.
+    describe("a spatial join of views (#1470)", () => {
+      let otherViewId: string;
+
+      beforeEach(async () => {
+        otherViewId = await attachCuratedView(db as Db, {
+          stationId,
+          organizationId: orgId,
+          connectorEntityId: parcelsEntityId,
+          key: "parcels_b",
+          label: "Parcels B",
+          createdBy: userId,
+          grantToUserId: userId,
+        });
+        await expect(
+          SpatialPredicateCheckService.checkAtBoot()
+        ).resolves.toMatchObject({ ok: true });
+      });
+
+      afterEach(() => SpatialPredicateCheckService.resetForTests());
+
+      const pairs = (rows: Array<Record<string, unknown>>) =>
+        rows.map((r) => `${r.a_name}-${r.b_name}`).sort();
+
+      async function run(sqlText: string) {
+        const { result, lifted } = await recordingSession(() =>
+          portalSql.runSqlQuery({
+            userId,
+            sql: sqlText,
+            stationId,
+            organizationId: orgId,
+          })
+        );
+        return {
+          rows: ("rows" in result ? result.rows : []) as Array<
+            Record<string, unknown>
+          >,
+          lifted: [...lifted].sort(),
+        };
+      }
+
+      const JOINS: Array<[string, string]> = [
+        [
+          "ST_Intersects",
+          `SELECT a."c_name" AS a_name, b."c_name" AS b_name FROM parcels_view a JOIN parcels_b b ON ST_Intersects(a."c_location", b."c_location")`,
+        ],
+        [
+          "ST_DWithin",
+          `SELECT a."c_name" AS a_name, b."c_name" AS b_name FROM parcels_view a JOIN parcels_b b ON ST_DWithin(a."c_location", b."c_location", 0.01)`,
+        ],
+      ];
+
+      it.each(JOINS)(
+        "an %s join of two filtered views returns only rows both show, and lifts both",
+        async (_label, joinSql) => {
+          await setFormFilter(FORM_FILTER);
+          await setFormFilter(FORM_FILTER, otherViewId);
+          const { rows, lifted } = await run(joinSql);
+          expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+          expect(lifted).toEqual(["parcels_b", "parcels_view"]);
+        }
+      );
+
+      it("lifts nothing until the spatial check has passed", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        SpatialPredicateCheckService.resetForTests();
+        const { rows, lifted } = await run(JOINS[0]![1]);
+        expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+        expect(lifted).toEqual([]);
+      });
+
+      it("a join of a filtered and an unfiltered view lifts the filtered one", async () => {
+        await setFormFilter(FORM_FILTER);
+        const { rows, lifted } = await run(JOINS[0]![1]);
+        expect(pairs(rows)).toEqual(["far-far", "near-loss", "near-near"]);
+        expect(lifted).toEqual(["parcels_view"]);
+      });
+
+      it("a join whose condition can fail on a row keeps every barrier, and still hides the row", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        const { rows, lifted } = await run(
+          `${JOINS[0]![1]} WHERE 1 / a."c_amount" > 0 AND 1 / b."c_amount" > 0`
+        );
+        expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+        expect(lifted).toEqual([]);
+      });
+
+      it("estimating a join lifts the same views as running it", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFilterSql(SQL_FILTER, ["name"]);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        const ran = await run(JOINS[0]![1]);
+        const { lifted } = await recordingSession(() =>
+          portalSql.explainSqlQuery({
+            userId,
+            sql: JOINS[0]![1],
+            stationId,
+            organizationId: orgId,
+          })
+        );
+        expect(ran.lifted).toEqual(["parcels_b", "parcels_view"]);
+        expect([...lifted].sort()).toEqual(ran.lifted);
+      });
+
+      it("a re-read of a result through a reader's sort lifts nothing", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        const { result, lifted } = await recordingSession(() =>
+          portalSql.runSqlQuery({
+            userId,
+            sql: JOINS[0]![1],
+            stationId,
+            organizationId: orgId,
+            view: {
+              view: { sort: { column: "a_name", direction: "desc" } },
+              parentOrder: null,
+              parentContinuable: false,
+            },
+          })
+        );
+        const rows = ("rows" in result ? result.rows : []) as Array<
+          Record<string, unknown>
+        >;
+        expect(rows.map((r) => `${r.a_name}-${r.b_name}`)).toEqual([
+          "near-near",
+          "far-far",
+        ]);
+        expect(lifted).toEqual([]);
+      });
+
+      it("a map of a join of two filtered views lifts both, and still hides the row", async () => {
+        await (db as Db)
+          .insert(schema.organizationUsers)
+          .values(
+            createOrganizationUser(orgId, userId, { role: "member" }) as never
+          );
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        const pinId = generateId();
+        await (db as Db).insert(schema.portalResults).values({
+          ...base(Date.now()),
+          id: pinId,
+          organizationId: orgId,
+          stationId,
+          portalId: null,
+          messageId: null,
+          blockIndex: null,
+          name: "Map",
+          type: "geo",
+          content: {
+            spec: {
+              layers: [{ kind: "points", source: { geometryColumn: "geom" } }],
+              popup: { template: "{{a_name}}/{{b_name}}" },
+            },
+            pipeline: {
+              sql: `SELECT a."c_name" AS a_name, b."c_name" AS b_name, a."c_location" AS geom FROM parcels_view a JOIN parcels_b b ON ST_Intersects(a."c_location", b."c_location")`,
+              stationId,
+              organizationId: orgId,
+            },
+            matchedCount: 2,
+          },
+          definerPrincipalType: "user",
+          definerPrincipalId: userId,
+        } as never);
+        const { result, lifted } = await recordingSession(() =>
+          PortalMapTileService.renderTile({
+            ref: { kind: "pin", portalResultId: pinId },
+            z: 0,
+            x: 0,
+            y: 0,
+            organizationId: orgId,
+            userId,
+            authorizeSource: async () => true,
+          })
+        );
+        const body =
+          (result.body as Buffer | undefined)?.toString("latin1") ?? "";
+        expect(result.status).toBe(200);
+        expect(body).toContain("near");
+        expect(body).not.toContain("loss");
+        expect([...lifted].sort()).toEqual(["parcels_b", "parcels_view"]);
+      });
+    });
+
     describe("map tiles", () => {
       // A pin runs as its definer, who must be a member.
       beforeEach(async () => {
@@ -793,23 +1015,8 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           definerPrincipalType: "user",
           definerPrincipalId: userId,
         } as never);
-        const { db: appDb } = await import("../../../db/client.js");
-        const statements: string[] = [];
-        const original = appDb.transaction.bind(appDb);
-        const spy = jest.spyOn(appDb, "transaction").mockImplementation(((
-          fn: (tx: unknown) => unknown,
-          cfg?: never
-        ) =>
-          original(async (tx) => {
-            const exec = tx.execute.bind(tx);
-            (tx as { execute: unknown }).execute = (q: unknown) => {
-              statements.push(JSON.stringify(q));
-              return exec(q as never);
-            };
-            return fn(tx);
-          }, cfg)) as never);
-        try {
-          const result = await PortalMapTileService.renderTile({
+        const { result, statements, lifted } = await recordingSession(() =>
+          PortalMapTileService.renderTile({
             ref: { kind: "pin", portalResultId: pinId },
             z: 0,
             x: 0,
@@ -817,21 +1024,20 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
             organizationId: orgId,
             userId,
             authorizeSource: async () => true,
-          });
-          const at = (text: string) =>
-            statements.findIndex((s) => s.includes(text));
-          return {
-            status: result.status,
-            body: (result.body as Buffer | undefined)?.toString("latin1") ?? "",
-            liftedAt: at("RESET (security_barrier)"),
-            // The last: the reader role's first-use probe also switches to it.
-            roleAt: statements
-              .map((s) => s.includes("SET LOCAL ROLE"))
-              .lastIndexOf(true),
-          };
-        } finally {
-          spy.mockRestore();
-        }
+          })
+        );
+        const at = (text: string) =>
+          statements.findIndex((s) => s.includes(text));
+        return {
+          status: result.status,
+          body: (result.body as Buffer | undefined)?.toString("latin1") ?? "",
+          liftedAt: at("RESET (security_barrier)"),
+          lifted,
+          // The last: the reader role's first-use probe also switches to it.
+          roleAt: statements
+            .map((s) => s.includes("SET LOCAL ROLE"))
+            .lastIndexOf(true),
+        };
       }
 
       const useFilter = {
