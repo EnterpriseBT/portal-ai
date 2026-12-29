@@ -265,6 +265,20 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     }
   );
 
+  // #1459 code review: the job is already queued when this check runs, so
+  // its failure mustn't read as the job not starting.
+  it("reports a queued job as started when the queued check fails", async () => {
+    mockAtOrgCap.mockRejectedValue(new Error("db down"));
+    const result = (await exec()) as {
+      jobId: string;
+      queued: boolean;
+      success?: boolean;
+    };
+    expect(result.jobId).toBe("job-created-1");
+    expect(result.queued).toBe(false);
+    expect(result.success).toBeUndefined();
+  });
+
   it("rejects when the source entity isn't found", async () => {
     mockFindEntityById.mockImplementation(async (id) =>
       id === VALID_INPUT.sourceConnectorEntityId ? undefined : { id }

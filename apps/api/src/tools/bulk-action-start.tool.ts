@@ -22,7 +22,7 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 import { JobEventsService } from "../services/job-events.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
-import { withQueuedNote } from "./queued-job.util.js";
+import { queuedOrFalse, withQueuedNote } from "./queued-job.util.js";
 
 const logger = createLogger({ module: "bulk-action-start.tool" });
 
@@ -212,7 +212,10 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
             },
             "bulk_action_start enqueued"
           );
-          const queued = await isQueued(started.jobId);
+          const queued = await queuedOrFalse(() => isQueued(started.jobId), {
+            jobId: started.jobId,
+            tool: "bulk_action_start",
+          });
           return {
             jobId: started.jobId,
             expectedRows: started.expectedRows,

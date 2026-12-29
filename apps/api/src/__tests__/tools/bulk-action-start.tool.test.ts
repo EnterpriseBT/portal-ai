@@ -98,6 +98,27 @@ describe("BulkActionStartTool (#1304)", () => {
     }
   );
 
+  // #1459 code review: the job has started when this check runs, so its
+  // failure mustn't read as "couldn't start".
+  it("reports a started job when the queued check fails", async () => {
+    const { t } = build({
+      isQueued: async () => {
+        throw new Error("db down");
+      },
+    });
+    const out = await run(t, {
+      actionId: "entity_record.delete",
+      target: records,
+      selection: { kind: "ids", ids: ["r1", "r2"] },
+    });
+    expect(out).toMatchObject({
+      jobId: "job-1",
+      queued: false,
+      message: "Started on 42 rows.",
+    });
+    expect(out.success).toBeUndefined();
+  });
+
   it("sends a filter object as the records list's base64 filters", async () => {
     const { t, start } = build();
     const filter = {

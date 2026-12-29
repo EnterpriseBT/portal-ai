@@ -18,7 +18,7 @@ import { createLogger } from "../utils/logger.util.js";
 import { NormalizationService } from "../services/normalization.service.js";
 import { JobEventsService } from "../services/job-events.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
-import { withQueuedNote } from "./queued-job.util.js";
+import { queuedOrFalse, withQueuedNote } from "./queued-job.util.js";
 import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
@@ -301,7 +301,10 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
             "bulk_geocode_records enqueued"
           );
 
-          const queued = await isQueued(job.id);
+          const queued = await queuedOrFalse(() => isQueued(job.id), {
+            jobId: job.id,
+            tool: "bulk_geocode_records",
+          });
           return {
             jobId: job.id,
             expectedRecords,

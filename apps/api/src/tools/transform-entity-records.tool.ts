@@ -25,7 +25,7 @@ import { createLogger } from "../utils/logger.util.js";
 import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { JobEventsService } from "../services/job-events.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
-import { withQueuedNote } from "./queued-job.util.js";
+import { queuedOrFalse, withQueuedNote } from "./queued-job.util.js";
 import { MAX_BULK_RECORDS } from "@portalai/core/constants";
 
 const logger = createLogger({ module: "transform-entity-records-tool" });
@@ -915,10 +915,14 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
 
           // #1459: a job queued behind the organization's running bulk
           // job says so, so the agent doesn't say it started.
-          const queued = await JobEventsService.atOrgCap(
-            organizationId,
-            "bulk_transform",
-            job.id
+          const queued = await queuedOrFalse(
+            () =>
+              JobEventsService.atOrgCap(
+                organizationId,
+                "bulk_transform",
+                job.id
+              ),
+            { jobId: job.id, tool: "transform_entity_records" }
           );
 
           return {

@@ -249,6 +249,28 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
     }
   );
 
+  // #1459 code review: the job is already queued when this check runs, so
+  // its failure mustn't read as the job not starting.
+  it("reports a queued job as started when the queued check fails", async () => {
+    const t = build({
+      validateAck: async () => ({ ok: true }),
+      assertUnlocked: async () => {},
+      countRecords: async () => 250,
+      createJob: async () => ({ id: "job-42" }),
+      isQueued: async () => {
+        throw new Error("db down");
+      },
+    });
+
+    const out = await run(t, { ...baseInput, acknowledgeCost: true });
+    expect(out).toMatchObject({
+      jobId: "job-42",
+      queued: false,
+      blockKind: "bulk-job-progress",
+    });
+    expect(out.success).toBeUndefined();
+  });
+
   it("acked but validate says stale → COST_ACKNOWLEDGEMENT_INVALID, no enqueue", async () => {
     const createJob = jest.fn(async () => ({ id: "nope" }));
     const t = build({
