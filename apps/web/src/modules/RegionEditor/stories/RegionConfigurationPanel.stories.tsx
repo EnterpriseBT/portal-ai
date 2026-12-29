@@ -1,9 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 
-import { Stack } from "@portalai/core/ui";
-
-import { HeaderOnlyRegionNoticeUI } from "../HeaderOnlyRegionNotice.component";
 import { RegionConfigurationPanelUI } from "../RegionConfigurationPanel.component";
 import {
   ENTITY_OPTIONS,
@@ -261,8 +258,8 @@ export const WithStagedAndCreate: Story = {
   },
 };
 
-// #1458: a region drawn over only its header row. Slice 5 shows the notice
-// beside the panel for sign-off; the panel renders it itself once wired.
+// #1458: a region drawn over only its header row shows the header-only
+// notice.
 const HEADER_ONLY_REGION: RegionDraft = {
   ...TIDY_REGION,
   id: "header-only",
@@ -279,10 +276,4 @@ export const HeaderOnly: Story = {
     onUpdate: fn(),
     onDelete: fn(),
   },
-  render: (args) => (
-    <Stack spacing={2}>
-      <HeaderOnlyRegionNoticeUI />
-      <RegionConfigurationPanelUI {...args} />
-    </Stack>
-  ),
 };

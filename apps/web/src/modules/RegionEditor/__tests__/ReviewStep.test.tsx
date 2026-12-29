@@ -398,3 +398,21 @@ describe("ReviewStepUI — accessibility", () => {
     await expectNoAxeViolations(document.body);
   });
 });
+
+// #1458: the header-only notice warns; it never blocks the commit.
+describe("ReviewStepUI — header-only region (#1458)", () => {
+  test("Commit plan stays enabled with a header-only region", () => {
+    setup({
+      regions: [
+        {
+          ...region,
+          bounds: { startRow: 0, endRow: 0, startCol: 0, endCol: 2 },
+        },
+      ],
+    });
+    expect(
+      screen.getByRole("region", { name: "Header only" })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /commit plan/i })).toBeEnabled();
+  });
+});

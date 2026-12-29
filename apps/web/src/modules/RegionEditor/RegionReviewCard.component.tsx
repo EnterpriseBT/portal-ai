@@ -12,6 +12,7 @@ import {
 import TextField from "@mui/material/TextField";
 
 import { ConfidenceChipUI } from "./ConfidenceChip.component";
+import { HeaderOnlyRegionNoticeUI } from "./HeaderOnlyRegionNotice.component";
 import { IdentityPanelUI } from "./IdentityPanel.component";
 import type {
   IdentityChange,
@@ -19,6 +20,7 @@ import type {
 } from "./IdentityPanel.component";
 import { WarningRowUI } from "./WarningRow.component";
 import { formatBounds } from "./utils/a1-notation.util";
+import { isHeaderOnlyRegion } from "./utils/header-only-region.util";
 import { confidenceBand } from "./utils/region-editor-colors.util";
 import type { LocatorOption } from "./utils/identity-locator-options.util";
 import type { RegionDraft } from "./utils/region-editor.types";
@@ -548,6 +550,13 @@ export const RegionReviewCardUI: React.FC<RegionReviewCardUIProps> = ({
             </Stack>
           )}
         </>
+      )}
+
+      {/* #1458: a warning, never a blocker; Commit stays enabled. */}
+      {isHeaderOnlyRegion(region) && (
+        <Box sx={{ mt: 1 }}>
+          <HeaderOnlyRegionNoticeUI />
+        </Box>
       )}
 
       {region.warnings && region.warnings.length > 0 && (

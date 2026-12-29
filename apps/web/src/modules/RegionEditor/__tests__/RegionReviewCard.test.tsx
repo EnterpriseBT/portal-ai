@@ -1326,3 +1326,22 @@ describe("RegionReviewCardUI — chip names say their state (#795)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+// #1458: a region drawn over only its header row has no records.
+describe("RegionReviewCardUI — header-only region (#1458)", () => {
+  test("shows the header-only notice for a region one header row high", () => {
+    setup({ bounds: { startRow: 0, endRow: 0, startCol: 0, endCol: 2 } });
+    expect(
+      screen.getByRole("region", { name: "Header only" })
+    ).toHaveTextContent(
+      "This region holds only its header, so it has no records. Rows added to the source later won't be read unless you draw the region larger or set its Extent to grow."
+    );
+  });
+
+  test("doesn't show it for a region with a header and a record row", () => {
+    setup({ bounds: { startRow: 0, endRow: 1, startCol: 0, endCol: 2 } });
+    expect(
+      screen.queryByRole("region", { name: "Header only" })
+    ).not.toBeInTheDocument();
+  });
+});
