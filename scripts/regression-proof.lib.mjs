@@ -506,7 +506,6 @@ export function resolveBase(root, { override, fetch = true } = {}) {
   return { ref: best.ref, mergeBase: best.mergeBase, reason };
 }
 
-/** The branch's changes since the merge base. */
 function changesSince(root, mergeBase) {
   return parseNameStatus(
     git(root, ["diff", "--name-status", "--no-renames", mergeBase, "HEAD"])
