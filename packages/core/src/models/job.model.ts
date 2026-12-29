@@ -236,8 +236,9 @@ export const ConnectorSyncResultSchema = z.object({
     })
     .optional(),
   /**
-   * #441/#456: the records landed but the `er__<id>` mirror could not be kept
-   * in step. Status reflects the data; this reflects the mirror. Same drift as
+   * #441/#456: the records landed but the run's reap failed, so it deleted
+   * nothing (#1470): records the source no longer has stay until the next
+   * run's reap. Status reflects the data written; this reflects the reap. Same drift as
    * `geometry` — returned and persisted since #441, declared as of #460.
    */
   mirrorDegraded: z.literal(true).optional(),

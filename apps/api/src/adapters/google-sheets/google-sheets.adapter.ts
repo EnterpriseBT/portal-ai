@@ -146,28 +146,22 @@ export const googleSheetsAdapter: ConnectorAdapter = {
 
     // 4. Per-entity reap: anything whose syncedAt is older than the
     //    run's watermark didn't appear in the fresh fetch — soft-delete
-    //    on `entity_records` and hard-delete the matching `er__<id>`
-    //    rows so analytic SELECTs no longer see them.
+    //    on `entity_records` and delete the matching `er__<id>` rows in
+    //    one transaction, so analytic SELECTs no longer see them.
     let deleted = 0;
     // #441/#456: sticky across entities — one stale mirror makes the run's
     // mirror stale.
     let mirrorDegraded = false;
     for (const connectorEntityId of commitResult.connectorEntityIds) {
-      const reaped =
-        await DbService.repository.entityRecords.softDeleteBeforeWatermark(
+      // #441/#456: a failed reap must not fail a sync whose records landed;
+      // it deletes nothing and the next sync's reap tries again (#1470).
+      const { reaped, degraded } =
+        await DbService.repository.entityRecords.reapBeforeWatermark(
           connectorEntityId,
           runStartedAt,
           userId
         );
-      // Best-effort (#441/#456): a failed mirror cascade must not fail a sync
-      // whose records already landed.
-      if (reaped.length > 0) {
-        const cascade =
-          await DbService.repository.wideTable.deleteFromRecordsBestEffort(
-            connectorEntityId
-          );
-        if (cascade.degraded) mirrorDegraded = true;
-      }
+      if (degraded) mirrorDegraded = true;
       deleted += reaped.length;
     }
     progress?.({ percent: 95 });

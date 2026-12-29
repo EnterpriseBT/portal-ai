@@ -69,7 +69,7 @@ const transactionMock =
   jest.fn<(fn: (tx: unknown) => Promise<unknown>) => Promise<unknown>>();
 const bulkUpdateSyncedAtMock =
   jest.fn<(ids: string[], syncedAt: number) => Promise<number>>();
-const softDeleteBeforeWatermarkMock =
+const reapedIdsMock =
   jest.fn<
     (
       connectorEntityId: string,
@@ -80,12 +80,6 @@ const softDeleteBeforeWatermarkMock =
     ) => Promise<string[]>
   >();
 const updateInstanceMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
-// #441/#456/#450: the reap mark is best-effort + self-healing; a clean run
-// reports `degraded: false`. Named so #1164 can assert a truncated run skips it.
-const deleteWideRowsMock = jest.fn(async () => ({
-  degraded: false,
-  deleted: 0,
-}));
 const findColumnDefinitionsMock = jest.fn<
   (orgId: string) => Promise<
     Array<{
@@ -114,16 +108,20 @@ jest.unstable_mockModule("../../../services/db.service.js", () => ({
         findBySourceIdsForSync: findBySourceIdsForSyncMock,
         upsertManyBySourceId: upsertManyBySourceIdMock,
         bulkUpdateSyncedAt: bulkUpdateSyncedAtMock,
-        softDeleteBeforeWatermark: softDeleteBeforeWatermarkMock,
+        // #1470: the reap deletes records and their wide rows together; the
+        // mock answers the ids it reaped, on a clean run.
+        reapBeforeWatermark: async (
+          ...args: Parameters<typeof reapedIdsMock>
+        ) => ({
+          reaped: await reapedIdsMock(...args),
+          degraded: false,
+        }),
       },
       connectorInstances: { update: updateInstanceMock },
       columnDefinitions: { findByOrganizationId: findColumnDefinitionsMock },
       fieldMappings: { findMany: findFieldMappingsMock },
       wideTable: {
         upsertMany: upsertWideManyMock,
-        // #441/#456/#450: the reap mark is best-effort + self-healing; a clean
-        // run reports `degraded: false`.
-        deleteFromRecordsBestEffort: deleteWideRowsMock,
         selectMissingWideRowIds: jest.fn(async () => []),
       },
     },
@@ -141,6 +139,7 @@ jest.unstable_mockModule(
     wideTableStatementCache: {
       get: jest.fn(async () => ({ columns: [] })),
     },
+    WIDE_TABLE_METADATA_COLUMNS: [],
   })
 );
 jest.unstable_mockModule("../../../db/client.js", () => ({
@@ -194,7 +193,7 @@ beforeEach(() => {
   findByInstanceMock.mockReset();
   findByEntityIdMock.mockReset();
   bulkUpdateSyncedAtMock.mockReset();
-  softDeleteBeforeWatermarkMock.mockReset();
+  reapedIdsMock.mockReset();
   updateInstanceMock.mockReset();
   findColumnDefinitionsMock.mockReset();
   findColumnDefinitionsMock.mockResolvedValue([]);
@@ -490,7 +489,7 @@ describe("restApiAdapter.syncInstance — auth", () => {
       },
     ]);
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
-    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    reapedIdsMock.mockResolvedValue([]);
     updateInstanceMock.mockResolvedValue(undefined);
   });
 
@@ -701,7 +700,7 @@ describe("restApiAdapter.syncInstance — pagination + templating", () => {
     fetchMock = jest.fn<typeof globalThis.fetch>();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
-    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    reapedIdsMock.mockResolvedValue([]);
     updateInstanceMock.mockResolvedValue(undefined);
   });
 
@@ -1169,7 +1168,7 @@ describe("restApiAdapter.syncInstance — totalCount probe (#458)", () => {
     fetchMock = jest.fn<typeof globalThis.fetch>();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
-    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    reapedIdsMock.mockResolvedValue([]);
     updateInstanceMock.mockResolvedValue(undefined);
   });
 
@@ -2745,7 +2744,7 @@ describe("restApiAdapter.syncInstance — streaming branch", () => {
     fetchMock = jest.fn<typeof globalThis.fetch>();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
-    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    reapedIdsMock.mockResolvedValue([]);
     updateInstanceMock.mockResolvedValue(undefined);
   });
 
@@ -2943,9 +2942,8 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     fetchMock = jest.fn<typeof globalThis.fetch>();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
-    softDeleteBeforeWatermarkMock.mockReset();
-    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
-    deleteWideRowsMock.mockClear();
+    reapedIdsMock.mockReset();
+    reapedIdsMock.mockResolvedValue([]);
     updateInstanceMock.mockReset();
     updateInstanceMock.mockResolvedValue(undefined);
   });
@@ -3003,12 +3001,10 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(recordsWritten()).toBe(30);
     // Keyed records past the limit are kept: the reap is synthetic-only.
-    expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(1);
-    expect(softDeleteBeforeWatermarkMock.mock.calls[0]![4]).toEqual({
+    expect(reapedIdsMock).toHaveBeenCalledTimes(1);
+    expect(reapedIdsMock.mock.calls[0]![4]).toEqual({
       sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN,
     });
-    // Nothing synthetic was reaped, so no cascade.
-    expect(deleteWideRowsMock).not.toHaveBeenCalled();
     expect(result.recordCounts.deleted).toBe(0);
     const truncated = [
       {
@@ -3048,8 +3044,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
 
     expect(result.truncated).toBeUndefined();
-    expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(1);
-    expect(deleteWideRowsMock).toHaveBeenCalledTimes(1);
+    expect(reapedIdsMock).toHaveBeenCalledTimes(1);
     expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
   });
 
@@ -3079,7 +3074,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
 
     expect(recordsWritten()).toBe(2);
-    expect(softDeleteBeforeWatermarkMock.mock.calls[0]![4]).toEqual({
+    expect(reapedIdsMock.mock.calls[0]![4]).toEqual({
       sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN,
     });
     expect(result.truncated?.[0]).toMatchObject({
@@ -3127,7 +3122,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     expect(recordsWritten()).toBe(6);
     expect(result.truncated).toBeUndefined();
     // A full reap, not the synthetic-only one.
-    expect(softDeleteBeforeWatermarkMock.mock.calls[0]![4]).toBeUndefined();
+    expect(reapedIdsMock.mock.calls[0]![4]).toBeUndefined();
     expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
   });
 
@@ -3228,9 +3223,8 @@ describe("restApiAdapter.syncInstance — repeated source ids (#1308)", () => {
     fetchMock = jest.fn<typeof globalThis.fetch>();
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
-    softDeleteBeforeWatermarkMock.mockReset();
-    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
-    deleteWideRowsMock.mockClear();
+    reapedIdsMock.mockReset();
+    reapedIdsMock.mockResolvedValue([]);
     updateInstanceMock.mockReset();
     updateInstanceMock.mockResolvedValue(undefined);
   });

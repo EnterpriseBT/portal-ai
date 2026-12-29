@@ -61,15 +61,15 @@ export interface SyncInstanceResult {
     rejectedSample: string[];
   };
   /**
-   * #441/#456: true when the run's data landed but the `er__<id>` mirror could
-   * not be kept in step — the reap cascade failed and was degraded rather than
-   * throwing. The status then reflects the DATA (completed, because every
-   * record was written) while this field reflects the MIRROR, which is stale
-   * until the next reconcile.
+   * #441/#456: true when the run's data landed but its watermark reap
+   * failed and was degraded rather than throwing. The reap deletes records
+   * and their `er__<id>` rows in one transaction (#1470), so a failed reap
+   * deleted nothing: records the source no longer has stay live until the
+   * next run's reap. The status reflects the DATA written (completed), and
+   * this field reflects the reap.
    *
    * Omitted on a clean run. Present so the staleness is visible on the job
-   * result rather than only in a log line: a wide table holding rows that
-   * point at deleted records is the unbounded growth #327 exists to prevent.
+   * result rather than only in a log line.
    */
   mirrorDegraded?: true;
   /** #805: strings whose U+0000 was stripped on ingest (Postgres can't store

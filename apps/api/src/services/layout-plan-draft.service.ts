@@ -624,8 +624,8 @@ export class LayoutPlanDraftService {
    * Reap records whose `syncedAt` predates the commit run's
    * watermark — they weren't touched by this run, so the new plan
    * no longer claims them. Soft-deletes the `entity_records` rows
-   * and the matching `er__<id>` wide-table rows so analytic SELECTs
-   * stop seeing them. Mirrors the post-commit reap loop in the
+   * and deletes the matching `er__<id>` wide-table rows, in one
+   * transaction, so analytic SELECTs stop seeing them. Mirrors the post-commit reap loop in the
    * Google Sheets and Microsoft Excel sync adapters.
    */
   private static async reapStaleRecords(
@@ -634,21 +634,16 @@ export class LayoutPlanDraftService {
     userId: string
   ): Promise<void> {
     for (const connectorEntityId of connectorEntityIds) {
-      const reaped =
-        await DbService.repository.entityRecords.softDeleteBeforeWatermark(
-          connectorEntityId,
-          watermark,
-          userId
-        );
       // Best-effort (#441/#456). This helper returns void and its caller's
-      // result shape has no mirror field, so the degradation is recorded by
-      // the repository's `wide-table.reap-delete-failed` log only — noted
-      // here so the asymmetry with the sync adapters is deliberate.
-      if (reaped.length > 0) {
-        await DbService.repository.wideTable.deleteFromRecordsBestEffort(
-          connectorEntityId
-        );
-      }
+      // result shape has no mirror field, so a failed reap is recorded by
+      // the repository's `entity-records.reap-failed` log only — noted here
+      // so the asymmetry with the sync adapters is deliberate. A failed reap
+      // deletes nothing; the next commit's reap tries again (#1470).
+      await DbService.repository.entityRecords.reapBeforeWatermark(
+        connectorEntityId,
+        watermark,
+        userId
+      );
     }
   }
 

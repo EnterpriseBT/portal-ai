@@ -9,7 +9,7 @@ const findCurrentByConnectorInstanceIdMock =
     ) => Promise<{ id: string; plan: unknown } | undefined>
   >();
 const updateInstanceMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
-const softDeleteBeforeWatermarkMock =
+const reapedIdsMock =
   jest.fn<
     (
       connectorEntityId: string,
@@ -17,9 +17,6 @@ const softDeleteBeforeWatermarkMock =
       userId: string
     ) => Promise<string[]>
   >();
-const wideTableSoftDeleteMock = jest.fn<
-  (connectorEntityId: string) => Promise<{ degraded: boolean; deleted: number }>
->(async () => ({ degraded: false, deleted: 0 }));
 
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
@@ -29,13 +26,14 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
         findCurrentByConnectorInstanceId: findCurrentByConnectorInstanceIdMock,
       },
       entityRecords: {
-        softDeleteBeforeWatermark: softDeleteBeforeWatermarkMock,
-      },
-      wideTable: {
-        // #441/#456/#450: the adapter's reap mark is best-effort + self-healing
-        // now (marks by entity, not by id list). Resolving `degraded: false` is
-        // the clean-run contract.
-        deleteFromRecordsBestEffort: wideTableSoftDeleteMock,
+        // #1470: the reap deletes records and their wide rows together; the
+        // mock answers the ids it reaped, on a clean run.
+        reapBeforeWatermark: async (
+          ...args: Parameters<typeof reapedIdsMock>
+        ) => ({
+          reaped: await reapedIdsMock(...args),
+          degraded: false,
+        }),
       },
     },
   },
@@ -113,12 +111,7 @@ const INSTANCE = {
 beforeEach(() => {
   findCurrentByConnectorInstanceIdMock.mockReset();
   updateInstanceMock.mockReset();
-  softDeleteBeforeWatermarkMock.mockReset();
-  wideTableSoftDeleteMock.mockReset();
-  // #441/#456: the best-effort cascade resolves `{degraded}`, so the reset has
-  // to restore that shape — `undefined` made the adapter read `.degraded` off
-  // nothing, which is a mock artefact rather than a real failure mode.
-  wideTableSoftDeleteMock.mockResolvedValue({ degraded: false, deleted: 0 });
+  reapedIdsMock.mockReset();
   fetchWorkbookForSyncMock.mockReset();
   commitMock.mockReset();
   assertSyncEligibleIdentityMock.mockReset();
@@ -220,8 +213,8 @@ describe("microsoftExcelAdapter.syncInstance", () => {
       recordCounts: { created: 3, updated: 1, unchanged: 7 },
       connectorEntityIds: ["ce-1", "ce-2"],
     });
-    softDeleteBeforeWatermarkMock.mockResolvedValueOnce(["r1", "r2"]);
-    softDeleteBeforeWatermarkMock.mockResolvedValueOnce(["r3"]);
+    reapedIdsMock.mockResolvedValueOnce(["r1", "r2"]);
+    reapedIdsMock.mockResolvedValueOnce(["r3"]);
 
     const progress = jest.fn();
     const result = await microsoftExcelAdapter.syncInstance!(
@@ -237,11 +230,6 @@ describe("microsoftExcelAdapter.syncInstance", () => {
       deleted: 3,
     });
 
-    // Wide-table reap mark fires per entity (self-healing: marks by entity,
-    // not by id list — #450).
-    expect(wideTableSoftDeleteMock).toHaveBeenCalledTimes(2);
-    expect(wideTableSoftDeleteMock).toHaveBeenNthCalledWith(1, "ce-1");
-    expect(wideTableSoftDeleteMock).toHaveBeenNthCalledWith(2, "ce-2");
     expect(fetchWorkbookForSyncMock).toHaveBeenCalledWith(
       INSTANCE.id,
       INSTANCE.organizationId
@@ -256,12 +244,11 @@ describe("microsoftExcelAdapter.syncInstance", () => {
     expect(typeof opts.syncedAt).toBe("number");
 
     // Per-entity reap with the SAME runStartedAt.
-    expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(2);
-    const watermarks = softDeleteBeforeWatermarkMock.mock.calls.map(
-      (c) => c[1]
-    );
+    expect(reapedIdsMock).toHaveBeenCalledTimes(2);
+    const watermarks = reapedIdsMock.mock.calls.map((c) => c[1]);
     expect(watermarks[0]).toBe(opts.syncedAt);
     expect(watermarks[1]).toBe(opts.syncedAt);
+    expect(reapedIdsMock.mock.calls.map((c) => c[0])).toEqual(["ce-1", "ce-2"]);
 
     // Mark synced + clear errors.
     expect(updateInstanceMock).toHaveBeenCalledTimes(1);
@@ -407,15 +394,9 @@ describe("microsoftExcelAdapter.syncInstance", () => {
       recordCounts: { created: 0, updated: 0, unchanged: 0 },
       connectorEntityIds: ["ce-a", "ce-b", "ce-c"],
     });
-    softDeleteBeforeWatermarkMock.mockResolvedValueOnce([
-      "a1",
-      "a2",
-      "a3",
-      "a4",
-      "a5",
-    ]);
-    softDeleteBeforeWatermarkMock.mockResolvedValueOnce(["b1", "b2", "b3"]);
-    softDeleteBeforeWatermarkMock.mockResolvedValueOnce(["c1", "c2"]);
+    reapedIdsMock.mockResolvedValueOnce(["a1", "a2", "a3", "a4", "a5"]);
+    reapedIdsMock.mockResolvedValueOnce(["b1", "b2", "b3"]);
+    reapedIdsMock.mockResolvedValueOnce(["c1", "c2"]);
 
     const result = await microsoftExcelAdapter.syncInstance!(
       INSTANCE as never,

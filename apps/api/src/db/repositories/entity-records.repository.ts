@@ -30,6 +30,8 @@ import {
 } from "./base.repository.js";
 import type { EntityRecordSelect, EntityRecordInsert } from "../schema/zod.js";
 import { wideTableStatementCache } from "../../services/wide-table-statement.cache.js";
+import { createLogger } from "../../utils/logger.util.js";
+import { wideTableRepo } from "./wide-table.repository.js";
 import { EntityRecordCountCache } from "../../services/entity-record-count.cache.js";
 
 /**
@@ -62,6 +64,8 @@ const BULK_CHUNK_SIZE = 1000;
 /** Rows soft-deleted per statement by the watermark reap (#460). Bounds how
  *  long a single statement can hold the event loop, which is what starved
  *  BullMQ's lock renewal and produced two concurrent passes. */
+const logger = createLogger({ module: "entity-records-repository" });
+
 export const REAP_CHUNK_SIZE = 5_000;
 
 export class EntityRecordsRepository extends Repository<
@@ -501,6 +505,45 @@ export class EntityRecordsRepository extends Repository<
 
     await invalidateCounts([connectorEntityId]);
     return reaped;
+  }
+
+  /**
+   * The watermark reap a sync or a layout commit runs (#1470): soft-delete
+   * the records below the watermark ({@link softDeleteBeforeWatermark}) and
+   * delete their wide rows, in one transaction. A deleted record's wide row
+   * never outlives its delete, since a view reads every row its table holds.
+   *
+   * If either half fails, neither lands: the records stay live with their
+   * rows, `degraded` is true, and the next run's reap tries again. A run
+   * whose records landed doesn't fail over it (#441/#456).
+   */
+  async reapBeforeWatermark(
+    connectorEntityId: string,
+    watermarkMs: number,
+    deletedBy: string,
+    client: DbClient = db,
+    opts?: { sourceIdPattern?: string }
+  ): Promise<{ reaped: string[]; degraded: boolean }> {
+    try {
+      const reaped = await (client as typeof db).transaction(async (tx) => {
+        const ids = await this.softDeleteBeforeWatermark(
+          connectorEntityId,
+          watermarkMs,
+          deletedBy,
+          tx,
+          opts
+        );
+        await wideTableRepo.deleteByEntityRecordIds(connectorEntityId, ids, tx);
+        return ids;
+      });
+      return { reaped, degraded: false };
+    } catch (err) {
+      logger.error(
+        { event: "entity-records.reap-failed", connectorEntityId, err },
+        "Reap failed; the records stay live with their rows until the next run's reap"
+      );
+      return { reaped: [], degraded: true };
+    }
   }
 
   /**

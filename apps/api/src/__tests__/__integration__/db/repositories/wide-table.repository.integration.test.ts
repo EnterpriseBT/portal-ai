@@ -4,7 +4,7 @@
  * Each test reconciles a connector entity (the only DDL path) so the
  * `er__<id>` table is created with the expected columns, then exercises
  * the new write surface (`upsertMany`, `deleteByEntityRecordIds`,
- * `deleteFromRecords`, `selectByEntityRecordIds`) and asserts on what
+ * `selectByEntityRecordIds`, and the watermark reap) and asserts on what
  * landed on disk.
  *
  * `entity_records` rows are inserted by hand because the wide-table FK
@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { WideTableReconcilerService } from "../../../../services/wide-table-reconciler.service.js";
 import { WideTableStatementCache } from "../../../../services/wide-table-statement.cache.js";
 import { WideTableRepository } from "../../../../db/repositories/wide-table.repository.js";
+import { EntityRecordsRepository } from "../../../../db/repositories/entity-records.repository.js";
 import type { DbClient } from "../../../../db/repositories/base.repository.js";
 import * as schema from "../../../../db/schema/index.js";
 import {
@@ -565,8 +566,8 @@ describe("WideTableRepository integration tests", () => {
   it("upsertMany writes a new record under a deleted record's key", async () => {
     const r1 = generateId();
     const r2 = generateId();
-    // r1's record is deleted, its wide row left behind (a failed best-effort
-    // reap); a new record r3 arrives under r1's key.
+    // r1's record is deleted with its wide row left behind (a table from
+    // before #1470); a new record r3 arrives under r1's key.
     await seedTwoWideRows(r1, r2, { deleted: Date.now() });
     const r3 = generateId();
     await insertEntityRecord(r3, "src-1");
@@ -585,31 +586,68 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(r3)).toBe(true);
   });
 
-  // ── Case 6c — deleteFromRecords self-heals orphans ──
+  // ── Case 6c — a watermark reap deletes records and wide rows together (#1470) ──
 
-  it("deleteFromRecords removes wide rows whose record is soft-deleted", async () => {
+  /** The record's `deleted` stamp, or null while it's live. */
+  async function deletedAt(recordId: string): Promise<unknown> {
+    const rows = (await db.execute(
+      sql`SELECT "deleted" FROM "entity_records" WHERE "id" = ${recordId}`
+    )) as unknown as Array<{ deleted: unknown }>;
+    return rows[0]?.deleted ?? null;
+  }
+
+  it("a reap deletes the records below the watermark and their wide rows", async () => {
     const r1 = generateId();
     const r2 = generateId();
-    // r1's entity_record is soft-deleted, but its wide row is still there
-    // (the orphan state a failed best-effort reap would leave).
-    await seedTwoWideRows(r1, r2, { deleted: Date.now() });
-    expect(await hasWideRow(r1)).toBe(true);
+    await seedTwoWideRows(r1, r2, { syncedAt: Date.now() - 60_000 });
 
-    const deleted = await repo.deleteFromRecords(entityId, db);
+    const out = await new EntityRecordsRepository().reapBeforeWatermark(
+      entityId,
+      Date.now() - 30_000,
+      "test-system",
+      db
+    );
 
-    expect(deleted).toBe(1);
+    expect(out).toEqual({ reaped: [r1], degraded: false });
+    expect(await deletedAt(r1)).not.toBeNull();
     expect(await hasWideRow(r1)).toBe(false);
+    expect(await deletedAt(r2)).toBeNull();
     expect(await hasWideRow(r2)).toBe(true);
   });
 
-  it("deleteFromRecordsBestEffort reports the rows it deleted", async () => {
+  it("a reap whose wide delete fails deletes nothing: the record stays live and its row stays", async () => {
     const r1 = generateId();
     const r2 = generateId();
-    await seedTwoWideRows(r1, r2, { deleted: Date.now() });
+    await seedTwoWideRows(r1, r2, { syncedAt: Date.now() - 60_000 });
+    const table = `"er__${entityId}"`;
+    const fn = `refuse_delete_${generateId().replace(/-/g, "")}`;
+    await db.execute(
+      sql.raw(
+        `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER refuse_delete BEFORE DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn}()`
+      )
+    );
 
-    await expect(
-      repo.deleteFromRecordsBestEffort(entityId, db)
-    ).resolves.toEqual({ degraded: false, deleted: 1 });
+    let out: unknown;
+    try {
+      out = await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - 30_000,
+        "test-system",
+        db
+      );
+    } finally {
+      await db.execute(sql.raw(`DROP TRIGGER refuse_delete ON ${table}`));
+      await db.execute(sql.raw(`DROP FUNCTION ${fn}()`));
+    }
+
+    expect(out).toEqual({ reaped: [], degraded: true });
+    expect(await deletedAt(r1)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(true);
   });
 
   // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
