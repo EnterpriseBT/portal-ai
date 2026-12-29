@@ -273,6 +273,41 @@ describe("useFileUploadWorkflow — startParse", () => {
       }
     );
 
+    test("exposes the refused files still listed", async () => {
+      const { result } = await refused([SAMPLE_FILE, SECOND_FILE]);
+      expect(result.current.refusedFileNames).toEqual([SAMPLE_FILE.name]);
+      act(() => result.current.removeFile(SAMPLE_FILE.name));
+      expect(result.current.refusedFileNames).toEqual([]);
+    });
+
+    // A failure that names no file (a corrupt file, the network, a 500)
+    // stands only until the list changes.
+    describe.each([
+      [
+        "removing",
+        (r: { removeFile: (n: string) => void }) =>
+          r.removeFile(SAMPLE_FILE.name),
+      ],
+      [
+        "adding",
+        (r: { addFiles: (f: File[]) => void }) => r.addFiles([SECOND_FILE]),
+      ],
+    ] as const)(
+      "after a failure that names no file, %s a file",
+      (_label, change) => {
+        test("clears the alert and the error phase", async () => {
+          const { result } = await refused(
+            [SAMPLE_FILE],
+            new ApiError("Malformed workbook", "FILE_UPLOAD_PARSE_FAILED")
+          );
+          expect(result.current.refusedFileNames).toEqual([]);
+          act(() => change(result.current as never));
+          expect(result.current.serverError).toBeNull();
+          expect(result.current.uploadPhase).toBe("idle");
+        });
+      }
+    );
+
     test("without the names, every file sent counts as refused", async () => {
       const { result } = await refused(
         [SAMPLE_FILE, SECOND_FILE],

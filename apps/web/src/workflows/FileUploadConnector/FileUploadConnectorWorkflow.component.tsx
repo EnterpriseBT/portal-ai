@@ -6,13 +6,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   Box,
   Button,
+  GatedButton,
   Modal,
   Stack,
   StepPanel,
   Stepper,
   Typography,
 } from "@portalai/core/ui";
-import type { StepConfig } from "@portalai/core/ui";
+import type { ActionGate, StepConfig } from "@portalai/core/ui";
 import type {
   FileUploadParseJobResult,
   FileUploadParseSheet,
@@ -80,6 +81,15 @@ function deriveConnectorInstanceName(files: File[]): string {
   return generatedConnectorName(base, "Upload");
 }
 
+/** #1458: "Remove a.csv to upload", naming every refused file. */
+function removeToUploadReason(fileNames: string[]): string {
+  const names =
+    fileNames.length === 1
+      ? fileNames[0]
+      : `${fileNames.slice(0, -1).join(", ")} and ${fileNames[fileNames.length - 1]}`;
+  return `Remove ${names} to upload`;
+}
+
 /**
  * Convert the backend's parse-session response into the `Workbook` the
  * RegionEditor renders. Inlined sheets are flattened into a dense 2D array;
@@ -129,6 +139,8 @@ export interface FileUploadConnectorWorkflowUIProps {
   files: File[];
   onFilesChange: (files: File[]) => void;
   onRemoveFile: (fileName: string) => void;
+  /** #1458: listed files the last upload refused as empty. */
+  refusedFileNames: string[];
   uploadPhase: UploadPhase;
   fileProgress: Map<string, FileUploadProgress>;
   overallUploadPercent: number;
@@ -225,6 +237,7 @@ export const FileUploadConnectorWorkflowUI: React.FC<
   files,
   onFilesChange,
   onRemoveFile,
+  refusedFileNames,
   uploadPhase,
   fileProgress,
   overallUploadPercent,
@@ -267,6 +280,11 @@ export const FileUploadConnectorWorkflowUI: React.FC<
   commitProgress,
   loadSlice,
 }) => {
+  // #1458: a refused file still listed would only be refused again.
+  const uploadGate: ActionGate =
+    refusedFileNames.length > 0
+      ? { kind: "disable", reason: removeToUploadReason(refusedFileNames) }
+      : { kind: "allow" };
   const isUploadDisabled =
     files.length === 0 ||
     uploadPhase === "uploading" ||
@@ -370,14 +388,15 @@ export const FileUploadConnectorWorkflowUI: React.FC<
             <Button type="button" variant="text" onClick={onClose}>
               Cancel
             </Button>
-            <Button
+            <GatedButton
               type="button"
               variant="contained"
               onClick={onStartParse}
               disabled={isUploadDisabled}
+              gate={uploadGate}
             >
               Upload
-            </Button>
+            </GatedButton>
           </Stack>
         )}
 
@@ -709,6 +728,7 @@ export const FileUploadConnectorWorkflow: React.FC<
       files={workflow.files}
       onFilesChange={workflow.addFiles}
       onRemoveFile={workflow.removeFile}
+      refusedFileNames={workflow.refusedFileNames}
       uploadPhase={workflow.uploadPhase}
       fileProgress={workflow.fileProgressMap}
       overallUploadPercent={workflow.overallUploadPercent}

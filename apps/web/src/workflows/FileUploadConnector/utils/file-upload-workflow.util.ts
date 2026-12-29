@@ -99,6 +99,8 @@ export interface UseFileUploadWorkflowReturn extends FileUploadWorkflowState {
    * accepts new content.
    */
   uploadErrors: { files?: string };
+  /** #1458: listed files the last upload refused as empty. */
+  refusedFileNames: string[];
 
   addFiles: (files: File[]) => void;
   removeFile: (filename: string) => void;
@@ -207,44 +209,56 @@ export function useFileUploadWorkflow(
   const step: 0 | 1 | 2 =
     core.phase === "review" ? 2 : core.phase === "draw" ? 1 : 0;
 
-  const addFiles = useCallback((next: File[]) => {
-    const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
-    // #1458: a zero-byte file has nothing to import.
-    const empty = next.filter((f) => f.size === 0);
-    const accepted = next.filter(
-      (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
-    );
-    setStage((prev) => {
-      const nextErrors: { files?: string } = {};
-      const sentences: string[] = [];
-      if (oversize.length > 0) {
-        const names = oversize.map((f) => `"${f.name}"`).join(", ");
-        sentences.push(
-          `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
-        );
-      }
-      if (empty.length > 0) {
-        sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
-      }
-      if (sentences.length > 0) nextErrors.files = sentences.join(" ");
-      return {
-        ...prev,
-        files: mergeFilesByName(prev.files, accepted),
-        uploadErrors: nextErrors,
-      };
-    });
-  }, []);
+  // #1458: a failure that names no file (a corrupt file, the network, a
+  // 500) stands only until the file list changes. A refusal naming files
+  // stands until they're all removed.
+  const failureNamesNoFile =
+    stage.uploadPhase === "error" && stage.refusedFileNames.length === 0;
+
+  const addFiles = useCallback(
+    (next: File[]) => {
+      const oversize = next.filter((f) => f.size > MAX_UPLOAD_FILE_SIZE_BYTES);
+      // #1458: a zero-byte file has nothing to import.
+      const empty = next.filter((f) => f.size === 0);
+      const accepted = next.filter(
+        (f) => f.size > 0 && f.size <= MAX_UPLOAD_FILE_SIZE_BYTES
+      );
+      setStage((prev) => {
+        const nextErrors: { files?: string } = {};
+        const sentences: string[] = [];
+        if (oversize.length > 0) {
+          const names = oversize.map((f) => `"${f.name}"`).join(", ");
+          sentences.push(
+            `${names} exceeds the ${MAX_UPLOAD_FILE_SIZE_LABEL} per-file upload limit.`
+          );
+        }
+        if (empty.length > 0) {
+          sentences.push(emptyUploadMessage(empty.map((f) => f.name)));
+        }
+        if (sentences.length > 0) nextErrors.files = sentences.join(" ");
+        return {
+          ...prev,
+          files: mergeFilesByName(prev.files, accepted),
+          uploadErrors: nextErrors,
+          uploadPhase: failureNamesNoFile ? "idle" : prev.uploadPhase,
+        };
+      });
+      if (failureNamesNoFile) core.setServerError(null);
+    },
+    [core, failureNamesNoFile]
+  );
 
   // #1458: after a refused upload, the user takes the refused file off the
-  // list and goes on in the same dialog. The refusal stands until every
-  // file it named is gone, so Upload can't send one of them again.
+  // list and goes on in the same dialog. The refusal stands, and Upload is
+  // unavailable, until every file it named is gone.
   const removeFile = useCallback(
     (filename: string) => {
       const stillRefused = stage.refusedFileNames.filter(
         (name) => name !== filename
       );
       const refusalCleared =
-        stage.refusedFileNames.length > 0 && stillRefused.length === 0;
+        failureNamesNoFile ||
+        (stage.refusedFileNames.length > 0 && stillRefused.length === 0);
       setStage((prev) => ({
         ...prev,
         files: prev.files.filter((f) => f.name !== filename),
@@ -262,7 +276,7 @@ export function useFileUploadWorkflow(
       }));
       if (refusalCleared) core.setServerError(null);
     },
-    [core, stage.refusedFileNames]
+    [core, failureNamesNoFile, stage.refusedFileNames]
   );
 
   const runStartParse = useCallback(async () => {
@@ -410,6 +424,7 @@ export function useFileUploadWorkflow(
     uploadSessionId: stage.uploadSessionId,
     fileProgressMap,
     uploadErrors: stage.uploadErrors,
+    refusedFileNames: stage.refusedFileNames,
 
     addFiles,
     removeFile,

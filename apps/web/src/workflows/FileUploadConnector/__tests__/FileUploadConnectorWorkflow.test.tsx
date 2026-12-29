@@ -32,6 +32,7 @@ function makeProps(
     files: [],
     onFilesChange: jest.fn(),
     onRemoveFile: jest.fn(),
+    refusedFileNames: [],
     uploadPhase: "idle",
     fileProgress: new Map<string, FileUploadProgress>(),
     overallUploadPercent: 0,
@@ -171,6 +172,62 @@ describe("FileUploadConnectorWorkflowUI — removing a file (#1458)", () => {
       screen.getByRole("button", { name: `Remove ${SAMPLE_FILE.name}` })
     );
     expect(onRemoveFile).toHaveBeenCalledWith(SAMPLE_FILE.name);
+  });
+});
+
+describe("FileUploadConnectorWorkflowUI — Upload while a refused file is listed (#1458)", () => {
+  const OTHER = new File(["a,b\n1,2"], "people.csv", { type: "text/csv" });
+
+  test("is unavailable, naming the file to remove", async () => {
+    const user = userEvent.setup();
+    const onStartParse = jest.fn();
+    render(
+      <FileUploadConnectorWorkflowUI
+        {...makeProps({
+          files: [SAMPLE_FILE, OTHER],
+          uploadPhase: "error",
+          refusedFileNames: [SAMPLE_FILE.name],
+          onStartParse,
+        })}
+      />
+    );
+    const upload = screen.getByRole("button", { name: "Upload" });
+    expect(upload).toHaveAttribute("aria-disabled", "true");
+    expect(upload).toHaveAccessibleDescription(
+      `Remove ${SAMPLE_FILE.name} to upload`
+    );
+    await user.click(upload);
+    expect(onStartParse).not.toHaveBeenCalled();
+    await expectNoAxeViolations(await screen.findByRole("dialog"));
+  });
+
+  test("names every refused file", () => {
+    render(
+      <FileUploadConnectorWorkflowUI
+        {...makeProps({
+          files: [SAMPLE_FILE, OTHER],
+          uploadPhase: "error",
+          refusedFileNames: [SAMPLE_FILE.name, OTHER.name],
+        })}
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: "Upload" })
+    ).toHaveAccessibleDescription(
+      `Remove ${SAMPLE_FILE.name} and ${OTHER.name} to upload`
+    );
+  });
+
+  test("is available once no refused file is listed", async () => {
+    const user = userEvent.setup();
+    const onStartParse = jest.fn();
+    render(
+      <FileUploadConnectorWorkflowUI
+        {...makeProps({ files: [OTHER], onStartParse })}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Upload" }));
+    expect(onStartParse).toHaveBeenCalledTimes(1);
   });
 });
 
