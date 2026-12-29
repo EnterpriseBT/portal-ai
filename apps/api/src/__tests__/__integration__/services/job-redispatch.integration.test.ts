@@ -22,20 +22,18 @@ import { eq } from "drizzle-orm";
 import postgres from "postgres";
 
 import * as schema from "../../../db/schema/index.js";
-import {
-  generateId,
-  seedUserAndOrg,
-  teardownOrg,
-} from "../utils/application.util.js";
 
 // This suite obliterates the jobs queue, so it runs on its own Redis logical
 // DB: locally the integration Redis is the dev stack's, whose queue must
 // survive. No worktree's stack uses 6 (scripts/worktree-stack.lib.mjs). Set
-// before the app modules load, since `environment` reads REDIS_URL at import.
+// before anything that loads the app, the test utils included, since
+// `environment` reads REDIS_URL at import.
 const redisUrl = new URL(process.env.REDIS_URL ?? "redis://redis:6379");
 redisUrl.pathname = "/6";
 process.env.REDIS_URL = redisUrl.toString();
 
+const { generateId, seedUserAndOrg, teardownOrg } =
+  await import("../utils/application.util.js");
 const { JobRedispatchService } =
   await import("../../../services/job-redispatch.service.js");
 const { DbService } = await import("../../../services/db.service.js");
@@ -75,6 +73,10 @@ describe("JobRedispatchService — integration (#852)", () => {
 
   beforeAll(async () => {
     const redis = getRedisClient();
+    // An import that loads the app too early would empty the dev stack's queue.
+    if (redis.options.db !== 6) {
+      throw new Error(`on Redis ${redis.options.db}, not 6`);
+    }
     while (!(await redis.set(TURN_KEY, TURN_TOKEN, "PX", TURN_MS, "NX"))) {
       await new Promise((r) => setTimeout(r, 250));
     }
