@@ -418,6 +418,32 @@ describe("assertConjunction — the WHERE is exactly these conjuncts (#671)", ()
     expect(() => check(f)).toThrow(/single condition/);
   });
 
+  // #1470: with no fragment and no cursor the WHERE is the org filter alone.
+  it("allows a WHERE that is exactly one expected conjunct", () => {
+    expect(() =>
+      assertConjunction(
+        parsePortalSql(`SELECT * FROM t WHERE "organization_id" = 'o'`),
+        [isColumnEquality("organization_id")]
+      )
+    ).not.toThrow();
+  });
+
+  it("refuses a lone WHERE that isn't the expected conjunct", () => {
+    expect(() =>
+      assertConjunction(parsePortalSql(`SELECT * FROM t WHERE c_a > 1`), [
+        isColumnEquality("organization_id"),
+      ])
+    ).toThrow(/single condition/);
+  });
+
+  it("refuses a missing WHERE", () => {
+    expect(() =>
+      assertConjunction(parsePortalSql(`SELECT * FROM t`), [
+        isColumnEquality("organization_id"),
+      ])
+    ).toThrow(/single condition/);
+  });
+
   it("refuses a WHERE whose last conjunct isn't the server's cursor", () => {
     expect(() =>
       assertConjunction(

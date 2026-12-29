@@ -561,14 +561,13 @@ describe("PortalSqlService integration tests", () => {
       await (db as ReturnType<typeof drizzle>).execute(
         sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email") VALUES (${live}, ${orgId}, ${now}, true, ${"src-live"}, ${"live@x.co"}), (${dead}, ${orgId}, ${now}, true, ${"src-dead"}, ${"dead@x.co"})`
       );
-      // Soft-delete the second row — the real delete paths mark BOTH the
-      // entity_records row and the wide row (#450), so the view can filter the
-      // wide row locally without joining entity_records.
+      // Soft-delete the second row: the real delete paths soft-delete the
+      // entity_records row and delete its wide row (#1470).
       await (db as ReturnType<typeof drizzle>).execute(
         sql`UPDATE ${schema.entityRecords} SET deleted = ${now}, deleted_by = 'test' WHERE id = ${dead}`
       );
       await (db as ReturnType<typeof drizzle>).execute(
-        sql`UPDATE ${sql.raw(`"er__${contactsEntityId}"`)} SET "deleted" = ${now} WHERE "entity_record_id" = ${dead}`
+        sql`DELETE FROM ${sql.raw(`"er__${contactsEntityId}"`)} WHERE "entity_record_id" = ${dead}`
       );
 
       const { rows } = await probeInsideTx<{ c_email: string }>(
@@ -577,15 +576,15 @@ describe("PortalSqlService integration tests", () => {
       expect(rows.map((r) => r.c_email)).toEqual(["live@x.co"]);
     });
 
-    // Case 40b — the mechanism: local filter, no entity_records join (#450).
-    it("filters on the wide table's own deleted column, not a JOIN to entity_records", async () => {
+    // Case 40b — the mechanism: the view reads the wide table alone (#450).
+    // A deleted record has no wide row, so nothing filters on deletion (#1470).
+    it("reads the wide table alone, with no JOIN to entity_records and no deleted filter", async () => {
       const { ddlByEntity } = await probeInsideTx("SELECT 1");
       const contactsDdl = ddlByEntity.get("contacts") ?? "";
       // The 14.6x win: no join to entity_records in the view.
       expect(contactsDdl.toLowerCase()).not.toContain("join entity_records");
       expect(contactsDdl.toLowerCase()).not.toContain("entity_records er");
-      // Filtering is local to the wide row.
-      expect(contactsDdl).toMatch(/"deleted"\s+is\s+null/i);
+      expect(contactsDdl).not.toMatch(/"deleted"/i);
     });
 
     // Case 41 — reconciler-added column appears on the next build.
@@ -2038,9 +2037,12 @@ describe("PortalSqlService integration tests", () => {
         deleted: opts.deleted ? now : null,
         deletedBy: opts.deleted ? "test" : null,
       } as never);
-      await dbTyped.execute(
-        sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email", "c_age", "deleted") VALUES (${id}, ${org}, ${now}, true, ${`src-${id}`}, ${email}, ${age}, ${opts.deleted ? now : null})`
-      );
+      // A deleted record has no wide row (#1470).
+      if (!opts.deleted) {
+        await dbTyped.execute(
+          sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email", "c_age") VALUES (${id}, ${org}, ${now}, true, ${`src-${id}`}, ${email}, ${age})`
+        );
+      }
       return id;
     }
 

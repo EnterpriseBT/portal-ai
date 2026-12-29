@@ -1387,29 +1387,6 @@ export const isColumnComparison =
   };
 
 /**
- * #1417: the predicate `"<column>" IS NULL`, used to identify a server-built
- * conjunct in a WHERE (the soft-delete guard).
- */
-export const isColumnNull =
-  (column: string) =>
-  (n: AstNode): boolean => {
-    const t = n.NullTest as
-      | {
-          nulltesttype?: string;
-          arg?: {
-            ColumnRef?: { fields?: Array<{ String?: { sval?: string } }> };
-          };
-        }
-      | undefined;
-    const fields = t?.arg?.ColumnRef?.fields;
-    return (
-      t?.nulltesttype === "IS_NULL" &&
-      fields?.length === 1 &&
-      fields[0]?.String?.sval === column
-    );
-  };
-
-/**
  * #669: the predicate `"<column>" = …`, used to identify the server's own
  * conjunct (e.g. the org filter) at the head of a WHERE.
  */
@@ -1439,7 +1416,8 @@ export function assertAndOfTwo(
  * fragment that stays in its parentheses is one arg (Postgres flattens only the
  * left-nested AND chain, never a parenthesised one), so escaping it adds args
  * or turns the root into an OR. It can't stand in for the cursor either,
- * because the server's cursor is always the last arg.
+ * because the server's cursor is always the last arg. One expected conjunct
+ * (#1470: the org filter alone) is the WHERE itself.
  */
 export function assertConjunction(
   parsed: ParsedPortalSql,
@@ -1450,12 +1428,14 @@ export function assertConjunction(
   const and = where?.BoolExpr as
     | { boolop?: string; args?: AstNode[] }
     | undefined;
-  if (
-    !and ||
-    and.boolop !== "AND_EXPR" ||
-    and.args?.length !== conjuncts.length ||
-    !conjuncts.every((matches, i) => matches(and.args![i]!))
-  ) {
+  const matches =
+    conjuncts.length === 1
+      ? !!where && conjuncts[0]!(where)
+      : !!and &&
+        and.boolop === "AND_EXPR" &&
+        and.args?.length === conjuncts.length &&
+        conjuncts.every((match, i) => match(and.args![i]!));
+  if (!matches) {
     throw new ApiError(
       400,
       ApiCode.PORTAL_SQL_FORBIDDEN,

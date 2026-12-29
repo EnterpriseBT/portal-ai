@@ -368,14 +368,12 @@ export class WideTableRepository {
       opts.limit !== undefined ? sql` LIMIT ${opts.limit}` : sql``;
     const whereExtra = opts.where ? sql` AND (${opts.where})` : sql``;
 
-    // #450: filter on the wide row's own `deleted` — no `JOIN entity_records`
-    // (see resolveViewsForSession). Every delete path marks it atomically with the
-    // record soft-delete.
+    // No `JOIN entity_records` (#450): every delete path deletes the wide row
+    // with the record soft-delete (#1470), so every row here is live.
     const rows = await (client as typeof db).execute(sql`
       SELECT ${sql.raw(colList)}
       FROM ${sql.raw(tableName)} w
       WHERE w."organization_id" = ${opts.organizationId}
-        AND w."deleted" IS NULL
         ${whereExtra}
       ${limitClause}
     `);
@@ -519,17 +517,10 @@ export class WideTableRepository {
     // Per-column type info so we can format Postgres arrays correctly.
     const pgTypeByColumn = wideColumnPgTypes(stmt.columns);
 
-    const setClauses =
-      colsInOrder
-        .filter((c) => c !== "entity_record_id")
-        .map((c) => `"${c}" = EXCLUDED."${c}"`)
-        .join(", ") +
-      // Resurrection (#450): a previously soft-deleted `source_id` reappearing
-      // in a sync reuses its entity_record PK (see findBySourceIds
-      // includeDeleted), so this upsert hits the existing (marked) wide row —
-      // clear its tombstone. `deleted` is not an inserted column, so this is a
-      // literal, not EXCLUDED.
-      `, "deleted" = NULL`;
+    const setClauses = colsInOrder
+      .filter((c) => c !== "entity_record_id")
+      .map((c) => `"${c}" = EXCLUDED."${c}"`)
+      .join(", ");
 
     for (let i = 0; i < rows.length; i += WIDE_TABLE_CHUNK_SIZE) {
       const chunk = rows.slice(i, i + WIDE_TABLE_CHUNK_SIZE);

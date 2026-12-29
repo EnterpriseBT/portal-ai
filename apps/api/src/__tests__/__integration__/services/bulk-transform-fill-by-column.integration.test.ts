@@ -200,9 +200,7 @@ describe("bulk transform fill by column (#1441)", () => {
       .set({ deleted: deletedAt, deletedBy: "importer" } as never)
       .where(eq(entityRecords.sourceId, "row-5"));
     await db.execute(
-      sql.raw(
-        `UPDATE "${e.table}" SET "deleted" = ${deletedAt} WHERE "source_id" = 'row-5'`
-      )
+      sql.raw(`DELETE FROM "${e.table}" WHERE "source_id" = 'row-5'`)
     );
     await db.execute(
       sql.raw(
@@ -304,8 +302,9 @@ describe("bulk transform fill by column (#1441)", () => {
     expect(w["row-2"]!.label).toBe("first");
     expect(w["row-4"]!.label).toBe("first");
     expect(w["row-3"]!.label).toBe("second");
-    // Deleted, blank, and other-organization rows aren't matched.
-    expect(w["row-5"]!.label).toBeNull();
+    // Blank and other-organization rows aren't matched; a deleted record has
+    // no wide row (#1470), and none is added for it.
+    expect(w["row-5"]).toBeUndefined();
     expect(w["row-6"]!.label).toBeNull();
     expect(w["row-7"]!.label).toBeNull();
   });

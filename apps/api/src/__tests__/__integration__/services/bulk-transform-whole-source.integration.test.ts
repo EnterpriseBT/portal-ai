@@ -260,13 +260,11 @@ describe("whole-source transform staging (#1417)", () => {
     ).toBe(280);
   });
 
-  // A deleted record keeps its wide-table row, with `deleted` set. Read as
-  // source, its values fed every other record's window.
+  // A deleted record's wide row is deleted with it (#1470); read as source,
+  // its values would feed every other record's window.
   it("leaves deleted records out of the count and the window", async () => {
     const t = await seed();
-    await db.execute(
-      sql.raw(`UPDATE "${t.table}" SET "deleted" = 1 WHERE "${t.ord}" = 7`)
-    );
+    await db.execute(sql.raw(`DELETE FROM "${t.table}" WHERE "${t.ord}" = 7`));
     expect(
       await BulkTransformService.countSourceRows(t.entityId, t.organizationId)
     ).toBe(6);

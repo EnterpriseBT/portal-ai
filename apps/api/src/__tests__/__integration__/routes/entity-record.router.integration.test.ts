@@ -2688,7 +2688,7 @@ describe("Entity Record Router — Write Capability Deletes", () => {
       const liveWideCount = async () => {
         const r = (await (db as unknown as DbClient).execute(
           sql`SELECT count(*)::int AS n
-              FROM ${sql.raw(`"er__${connectorEntityId}"`)} WHERE "deleted" IS NULL`
+              FROM ${sql.raw(`"er__${connectorEntityId}"`)}`
         )) as unknown as Array<{ n: number }>;
         return Number(r[0].n);
       };
@@ -2962,7 +2962,7 @@ describe("Entity Record Router — Clear-all enqueue (#453)", () => {
     expect(liveRecords!.n).toBe(0);
 
     const [liveWide] = await (db as ReturnType<typeof drizzle>).execute(
-      sql`SELECT count(*)::int AS n FROM ${sql.identifier(`er__${seeded.connectorEntityId}`)} WHERE deleted IS NULL`
+      sql`SELECT count(*)::int AS n FROM ${sql.identifier(`er__${seeded.connectorEntityId}`)}`
     );
     expect((liveWide as { n: number }).n).toBe(0);
 
@@ -3857,9 +3857,9 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
   async function wideRowsKeyed(connectorEntityId: string, key: string) {
     return (await db.execute(
       sql.raw(
-        `SELECT "entity_record_id", "deleted" FROM "er__${connectorEntityId}" WHERE "source_id" = '${key}'`
+        `SELECT "entity_record_id" FROM "er__${connectorEntityId}" WHERE "source_id" = '${key}'`
       )
-    )) as unknown as Array<{ entity_record_id: string; deleted: unknown }>;
+    )) as unknown as Array<{ entity_record_id: string }>;
   }
 
   it("creates a new record under the key", async () => {
@@ -3875,9 +3875,7 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
     expect(live).toHaveLength(1);
     expect(live[0]!.id).not.toBe(t.deletedId);
     const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
-    expect(wide.filter((w) => w.deleted == null)).toEqual([
-      { entity_record_id: live[0]!.id, deleted: null },
-    ]);
+    expect(wide).toEqual([{ entity_record_id: live[0]!.id }]);
   });
 
   it("imports a row under the key as a new record", async () => {
@@ -3902,7 +3900,7 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
     expect(live).toHaveLength(1);
     expect(live[0]!.id).not.toBe(t.deletedId);
     const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
-    expect(wide.filter((w) => w.deleted == null)).toHaveLength(1);
+    expect(wide).toHaveLength(1);
   });
 
   describe("a key repeated in one import (#1449)", () => {

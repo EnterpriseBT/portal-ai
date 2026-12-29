@@ -247,7 +247,8 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     };
 
     // Parcels: three live in this org (near the point, far from it, and a
-    // loss-maker), one soft-deleted, and one in another org sharing the table.
+    // loss-maker), and one in another org sharing the table. A soft-deleted
+    // record has no wide row (#1470).
     const parcel = async (
       org: string,
       sourceId: string,
@@ -255,26 +256,24 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       amount: number,
       cost: number,
       status: string,
-      lng: number,
-      deleted: number | null = null
+      lng: number
     ) =>
-      sql`(${await record(parcelsEntityId, org, sourceId)}, ${org}, ${now}, true, ${sourceId}, ${deleted}, ${name}, ${amount}, ${cost}, ${JSON.stringify({ status })}::jsonb, ST_SetSRID(ST_MakePoint(${lng}, 0), 4326))`;
+      sql`(${await record(parcelsEntityId, org, sourceId)}, ${org}, ${now}, true, ${sourceId}, ${name}, ${amount}, ${cost}, ${JSON.stringify({ status })}::jsonb, ST_SetSRID(ST_MakePoint(${lng}, 0), 4326))`;
+    await typed
+      .update(schema.entityRecords)
+      .set({ deleted: now, deletedBy: "test" } as never)
+      .where(
+        eq(
+          schema.entityRecords.id,
+          await record(parcelsEntityId, orgId, "p-deleted")
+        )
+      );
     await db.execute(
-      sql`INSERT INTO ${sql.raw(`"er__${parcelsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "deleted", "c_name", "c_amount", "c_cost", "c_payload", "c_location") VALUES ${sql.join(
+      sql`INSERT INTO ${sql.raw(`"er__${parcelsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_name", "c_amount", "c_cost", "c_payload", "c_location") VALUES ${sql.join(
         [
           await parcel(orgId, "p-near", "near", 100, 40, "active", 0.001),
           await parcel(orgId, "p-far", "far", 100, 40, "active", 5),
           await parcel(orgId, "p-loss", "loss", 10, 40, "closed", 0.001),
-          await parcel(
-            orgId,
-            "p-deleted",
-            "deleted",
-            100,
-            40,
-            "active",
-            0.001,
-            now
-          ),
           await parcel(
             otherOrgId,
             "p-other",
@@ -944,9 +943,8 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     });
   });
 
-  // A soft-deleted record keeps its wide row, which every session view hides.
-  // No condition in a caller's query may run on that row, so a condition that
-  // can fail on some text never fails because of a deleted record's text.
+  // A condition that can fail on some text never fails because of a deleted
+  // record's text. A deleted record has no wide row (#1470).
   describe("a soft-deleted row never affects a caller's query (#1469)", () => {
     /** Fails on any text starting `acme secret`, and only on such text. */
     const PROBE = `SELECT "c_name" FROM parcels_view WHERE "c_name" ILIKE 'acme secret\\'`;
@@ -955,9 +953,6 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       const typed = db as Db;
       const now = Date.now();
       const table = sql.raw(`"er__${parcelsEntityId}"`);
-      await db.execute(
-        sql`UPDATE ${table} SET "c_name" = 'acme secret x' WHERE "c_name" = 'deleted'`
-      );
       for (const sourceId of ["p-deleted-2", "p-deleted-3"]) {
         const id = generateId();
         await typed.insert(schema.entityRecords).values({
@@ -975,9 +970,6 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           origin: "sync",
           deleted: now,
         } as never);
-        await db.execute(
-          sql`INSERT INTO ${table} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "deleted", "c_name", "c_amount") VALUES (${id}, ${orgId}, ${now}, true, ${sourceId}, ${now}, 'acme secret x', 100)`
-        );
       }
       await db.execute(sql`ANALYZE ${table}`);
     });

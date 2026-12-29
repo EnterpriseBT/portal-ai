@@ -244,7 +244,9 @@ describe("WideTableReconcilerService integration tests", () => {
 
   // ── Case 8 — ensureTable creates metadata columns ────────────────
 
-  it("ensureTable creates the metadata columns, including deleted (#450)", async () => {
+  // #1470: a deleted record's wide row is deleted with it, so the table
+  // carries no `deleted` column.
+  it("ensureTable creates the metadata columns, with no deleted column (#1470)", async () => {
     await reconciler.ensureTable(entityId, db);
     const cols = await infoSchemaColumns(`er__${entityId}`);
     expect(new Set(cols)).toEqual(
@@ -254,17 +256,8 @@ describe("WideTableReconcilerService integration tests", () => {
         "synced_at",
         "is_valid",
         "source_id",
-        "deleted",
       ])
     );
-  });
-
-  it("ensureTable adds deleted as bigint (#450)", async () => {
-    await reconciler.ensureTable(entityId, db);
-    const rows = (await db.execute(
-      sql`SELECT data_type FROM information_schema.columns WHERE table_name = ${`er__${entityId}`} AND column_name = 'deleted'`
-    )) as unknown as { data_type: string }[];
-    expect(rows[0]?.data_type).toBe("bigint");
   });
 
   // ── Case 9 — ensureTable idempotent ──────────────────────────────
@@ -273,7 +266,7 @@ describe("WideTableReconcilerService integration tests", () => {
     await reconciler.ensureTable(entityId, db);
     await reconciler.ensureTable(entityId, db);
     const cols = await infoSchemaColumns(`er__${entityId}`);
-    expect(cols).toHaveLength(6);
+    expect(cols).toHaveLength(5);
   });
 
   // ── Case 10 — reconcileEntity adds one column per mapping ────────
@@ -509,8 +502,8 @@ describe("WideTableReconcilerService integration tests", () => {
     await seedFieldMapping(fm1, { normalizedKey: "amount" });
     await reconciler.reconcileEntity(entityId, db);
 
-    // 6 metadata columns (incl. deleted, #450) + 1 data column (c_amount).
-    expect(await infoSchemaColumns(`er__${entityId}`)).toHaveLength(7);
+    // 5 metadata columns + 1 data column (c_amount).
+    expect(await infoSchemaColumns(`er__${entityId}`)).toHaveLength(6);
 
     await reconciler.dropTable(entityId, db);
 
@@ -567,21 +560,26 @@ describe("WideTableReconcilerService integration tests", () => {
     // Postgres normalises CREATE UNIQUE INDEX into the indexdef string.
     expect(rows[0]!.indexdef).toMatch(/UNIQUE INDEX/);
     expect(rows[0]!.indexdef).toMatch(/\(source_id\)/);
-    // #1442: one live row per key, as entity_records' index; a deleted
-    // record's row doesn't block a new record under its key.
-    expect(rows[0]!.indexdef).toMatch(/WHERE \(deleted IS NULL\)$/);
+    // #1470: every row is live, so the index covers every row.
+    expect(rows[0]!.indexdef).not.toMatch(/WHERE/);
   });
 
-  // #1442: a table an older API task created after migration 0173 ran still
-  // has the index over every row. ensureTable (boot reconciles every entity)
-  // rebuilds it for live rows only, marking a drifted row deleted first.
-  it("ensureTable rebuilds a key index that still covers deleted rows", async () => {
+  // #1470: a table an older API task created mid-rollout still has the
+  // `deleted` column, its live-rows key index, and rows of deleted records.
+  // ensureTable (boot reconciles every entity) removes those rows, drops the
+  // column and builds the key index over every row.
+  it("ensureTable heals a table that still has a deleted column", async () => {
     await reconciler.ensureTable(entityId, db);
     const table = `er__${entityId}`;
     const indexName = `${table}__source_id_unique`;
     await db.execute(sql.raw(`DROP INDEX "${indexName}"`));
     await db.execute(
-      sql.raw(`CREATE UNIQUE INDEX "${indexName}" ON "${table}" ("source_id")`)
+      sql.raw(`ALTER TABLE "${table}" ADD COLUMN "deleted" bigint`)
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE UNIQUE INDEX "${indexName}" ON "${table}" ("source_id") WHERE "deleted" IS NULL`
+      )
     );
     const now = Date.now();
     const record = (id: string, sourceId: string, deleted: number | null) => ({
@@ -602,40 +600,69 @@ describe("WideTableReconcilerService integration tests", () => {
       deleted,
       deletedBy: deleted ? "test" : null,
     });
+    // k-1 live; k-2's record is deleted with its row left unmarked; k-3's
+    // row is marked deleted, and k-3 has a live record beside it.
     const liveId = generateId();
     const driftedId = generateId();
+    const markedId = generateId();
+    const liveK3Id = generateId();
     await (db as ReturnType<typeof drizzle>)
       .insert(schema.entityRecords)
       .values([
         record(liveId, "k-1", null),
         record(driftedId, "k-2", now),
+        record(markedId, "k-3", now),
+        record(liveK3Id, "k-3", null),
       ] as never);
-    // The drifted record is deleted, but its wide row was never marked.
     await db.execute(
       sql.raw(
-        `INSERT INTO "${table}" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id") VALUES ` +
-          `('${liveId}', '${orgId}', ${now}, true, 'k-1'), ` +
-          `('${driftedId}', '${orgId}', ${now}, true, 'k-2')`
+        `INSERT INTO "${table}" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "deleted") VALUES ` +
+          `('${liveId}', '${orgId}', ${now}, true, 'k-1', NULL), ` +
+          `('${driftedId}', '${orgId}', ${now}, true, 'k-2', NULL), ` +
+          `('${markedId}', '${orgId}', ${now}, true, 'k-3', ${now}), ` +
+          `('${liveK3Id}', '${orgId}', ${now}, true, 'k-3', NULL)`
       )
     );
 
     await reconciler.ensureTable(entityId, db);
 
+    expect(await infoSchemaColumns(table)).not.toContain("deleted");
     const idx = (await db.execute(
       sql`SELECT indexdef FROM pg_indexes
           WHERE schemaname = 'public' AND indexname = ${indexName}`
     )) as unknown as Array<{ indexdef: string }>;
     expect(idx).toHaveLength(1);
-    expect(idx[0]!.indexdef).toMatch(/WHERE \(deleted IS NULL\)$/);
+    expect(idx[0]!.indexdef).toMatch(/UNIQUE INDEX .*\(source_id\)$/);
     const rows = (await db.execute(
       sql.raw(
-        `SELECT "source_id", "deleted" FROM "${table}" ORDER BY "source_id"`
+        `SELECT "entity_record_id", "source_id" FROM "${table}" ORDER BY "source_id"`
       )
-    )) as unknown as Array<{ source_id: string; deleted: string | null }>;
-    expect(rows.map((r) => [r.source_id, r.deleted !== null])).toEqual([
-      ["k-1", false],
-      ["k-2", true],
+    )) as unknown as Array<{ entity_record_id: string; source_id: string }>;
+    expect(rows).toEqual([
+      { entity_record_id: liveId, source_id: "k-1" },
+      { entity_record_id: liveK3Id, source_id: "k-3" },
     ]);
+  });
+
+  it("ensureTable heals a deleted column whose key index already covers every row", async () => {
+    await reconciler.ensureTable(entityId, db);
+    const table = `er__${entityId}`;
+    await db.execute(
+      sql.raw(`ALTER TABLE "${table}" ADD COLUMN "deleted" bigint`)
+    );
+
+    await reconciler.ensureTable(entityId, db);
+    await reconciler.ensureTable(entityId, db);
+
+    expect((await infoSchemaColumns(table)).sort()).toEqual(
+      [
+        "entity_record_id",
+        "is_valid",
+        "organization_id",
+        "source_id",
+        "synced_at",
+      ].sort()
+    );
   });
 
   // ── Case C — slice-0 migration backfills existing tables ─────────

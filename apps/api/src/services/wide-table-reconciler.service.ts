@@ -252,22 +252,8 @@ export class WideTableReconcilerService {
             `"organization_id" text NOT NULL, ` +
             `"synced_at" bigint NOT NULL, ` +
             `"is_valid" boolean NOT NULL, ` +
-            `"source_id" text NOT NULL, ` +
-            // Mirrors `entity_records.deleted` so the session view can filter
-            // soft-deletes locally instead of joining `entity_records` (#450).
-            // NULL = live; set = the record's soft-delete timestamp. Set atomic
-            // with the record soft-delete; cleared on resurrection.
-            `"deleted" bigint` +
+            `"source_id" text NOT NULL` +
             `)`
-        )
-      );
-      // Existing tables predate the column — `CREATE … IF NOT EXISTS` skips them,
-      // so add it idempotently. The 0084 migration backfills every existing
-      // table at deploy; this is the ongoing guarantee for any table the
-      // migration didn't cover (created between migrate and this code path).
-      await (tx as typeof db).execute(
-        sql.raw(
-          `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS "deleted" bigint`
         )
       );
       await (tx as typeof db).execute(
@@ -277,51 +263,51 @@ export class WideTableReconcilerService {
           )} ON ${tableName} ("organization_id")`
         )
       );
-      // One live row per key, as entity_records' own index (#1442): a
-      // deleted record keeps its wide row (#450), and a new record under its
-      // key must not collide with it. Existing tables got this through
-      // migration 0173; IF NOT EXISTS checks the name only.
+      // One row per key. A deleted record's wide row is deleted with it
+      // (#1470), so every row is live and the index covers them all.
       const sourceIdIndex = quoteIdent(
         `er__${connectorEntityId}__source_id_unique`
       );
-      await this.rebuildFullSourceIdIndex(tableName, sourceIdIndex, tx);
+      await this.healLegacyTombstones(tableName, tx);
       await (tx as typeof db).execute(
         sql.raw(
           `CREATE UNIQUE INDEX IF NOT EXISTS ${sourceIdIndex} ` +
-            `ON ${tableName} ("source_id") WHERE "deleted" IS NULL`
+            `ON ${tableName} ("source_id")`
         )
       );
     });
   }
 
   /**
-   * Drop a key index that still covers deleted rows (#1442), so the
-   * `CREATE … IF NOT EXISTS` after it builds the live-rows-only one. Migration
-   * 0173 rebuilt every table it found; a table an older API task created
-   * after it ran (a rolling deploy) still has the full index, and boot's
-   * reconcile of every entity heals it here. Rows whose record is deleted are
-   * marked first, as the migration does, so two live rows never share a key.
+   * Bring a table an older API task created (mid-rollout, #1470) to the
+   * current shape: it still has the `deleted` column, rows marked deleted and
+   * possibly rows of deleted records left unmarked. Those rows go, then the
+   * column, which takes its live-rows key index with it, so the
+   * `CREATE … IF NOT EXISTS` after this builds the index over every row. A
+   * table without the column is untouched.
    */
-  private async rebuildFullSourceIdIndex(
+  private async healLegacyTombstones(
     quotedTable: string,
-    quotedIndex: string,
     tx: DbClient
   ): Promise<void> {
     const rows = (await (tx as typeof db).execute(sql`
-      SELECT x.indpred IS NULL AS full_index
-      FROM pg_index x
-      WHERE x.indexrelid = to_regclass(${quotedIndex})
-    `)) as unknown as Array<{ full_index: boolean }>;
-    if (!rows[0]?.full_index) return;
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = to_regclass(${quotedTable})
+        AND attname = 'deleted' AND NOT attisdropped
+    `)) as unknown as unknown[];
+    if (rows.length === 0) return;
+    await (tx as typeof db).execute(
+      sql.raw(`DELETE FROM ${quotedTable} WHERE "deleted" IS NOT NULL`)
+    );
     await (tx as typeof db).execute(
       sql.raw(
-        `UPDATE ${quotedTable} w SET "deleted" = er."deleted" ` +
-          `FROM "entity_records" er ` +
-          `WHERE er."id" = w."entity_record_id" ` +
-          `AND er."deleted" IS NOT NULL AND w."deleted" IS NULL`
+        `DELETE FROM ${quotedTable} w USING "entity_records" er ` +
+          `WHERE er."id" = w."entity_record_id" AND er."deleted" IS NOT NULL`
       )
     );
-    await (tx as typeof db).execute(sql.raw(`DROP INDEX ${quotedIndex}`));
+    await (tx as typeof db).execute(
+      sql.raw(`ALTER TABLE ${quotedTable} DROP COLUMN "deleted"`)
+    );
   }
 
   /**

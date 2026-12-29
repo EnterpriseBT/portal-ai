@@ -183,6 +183,10 @@ describe("0173 wide-table-source-id-partial (#1442)", () => {
     );
     const e = await seedEntity(organizationId);
     const index = `${e.table}__source_id_unique`;
+    // The table's shape before #1470, which dropped the `deleted` column.
+    await db.execute(
+      sql.raw(`ALTER TABLE "${e.table}" ADD COLUMN "deleted" bigint`)
+    );
     await db.execute(sql.raw(`DROP INDEX "${index}"`));
     await db.execute(
       sql.raw(`CREATE UNIQUE INDEX "${index}" ON "${e.table}" ("source_id")`)

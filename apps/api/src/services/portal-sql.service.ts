@@ -559,8 +559,8 @@ export function viewSafeWithoutBarrier(
 
 /**
  * #644: a curated view with a SQL row filter, as the session creates it. A
- * server-built source view (`__src_<n>`: the wide table under the org and
- * soft-delete guard, with no user text) and the curated view over it,
+ * server-built source view (`__src_<n>`: the wide table under the org
+ * guard, with no user text) and the curated view over it,
  * declared `security_invoker` so its body — the author's fragment included —
  * runs with the reader role's privileges. The reader gets column-level SELECT
  * on the source view's columns (`sourceGrants`) and nothing else, so even a
@@ -636,7 +636,7 @@ function createdJoinSql(connectorEntityId: string): string {
 /**
  * #644: DROP + CREATE for a session view read straight off the wide table
  * (owner's privileges) with the given WHERE. `where` must be server-built:
- * the org + soft-delete guard and a rendered FilterGroup, or `FALSE`. A SQL
+ * the org guard and a rendered FilterGroup, or `FALSE`. A SQL
  * fragment never goes here; it goes through {@link buildGuardedViewStatements}.
  */
 export function buildTableViewStatements(args: {
@@ -668,12 +668,12 @@ function columnTypesByKey(
   return new Map(columns.map((c) => [c.normalizedKey, c.pgType]));
 }
 
-/** #644: the org + soft-delete guard every curated session view starts from. */
+/**
+ * #644: the org guard every curated session view starts from. A deleted
+ * record has no wide row (#1470), so there is no soft-delete term.
+ */
 function orgGuardSql(organizationId: string): string {
-  return (
-    `w."organization_id" = ${quoteLiteral(organizationId)}` +
-    ` AND w."deleted" IS NULL`
-  );
+  return `w."organization_id" = ${quoteLiteral(organizationId)}`;
 }
 
 /**
@@ -703,8 +703,8 @@ export function buildGuardedViewStatements(args: {
    *  own view under a pinned one). It gets its own view and barrier, since
    *  Postgres orders the conditions inside one WHERE by cost. */
   base?: { name: string; renderedWhere: string };
-  /** #1469: make the source view a barrier, so its org and soft-delete
-   *  guard runs before the filters over it. Default true; false only when
+  /** #1469: make the source view a barrier, so its org guard runs
+   *  before the filters over it. Default true; false only when
    *  every filter rendered over it can't fail on a row. */
   sourceBarrier?: boolean;
 }): GuardedSessionView {
@@ -1482,8 +1482,8 @@ export class PortalSqlServiceImpl {
   /**
    * The rows of ONE already-resolved granted view whose `match` column equals
    * a value (#658 — the `resolve_identity` read). Selects only `_record_id`,
-   * `source_id` and the view's readable columns, under the org + soft-delete
-   * guard and the view's own filter, ordered by record id and capped at
+   * `source_id` and the view's readable columns, under the org guard and
+   * the view's own filter, ordered by record id and capped at
    * `limit` (`truncated` when more exist).
    *
    * Returns `null` when the match column is **not** among the view's readable
@@ -1557,8 +1557,8 @@ export class PortalSqlServiceImpl {
 
   /**
    * The rows of ONE curated view for the detail records table (#599): the
-   * view's projection (∩ field grants) + its `filter`, under the org +
-   * soft-delete guard, offset-paginated. Returns `null` when the caller
+   * view's projection (∩ field grants) + its `filter`, under the org
+   * guard, offset-paginated. Returns `null` when the caller
    * cannot read the view (→ 404). Column names come from the statement cache
    * (safe idents) and every filter literal is escaped by `renderFilterGroup-
    * ToSql`, so the raw SQL carries no un-escaped input.
@@ -1620,8 +1620,8 @@ export class PortalSqlServiceImpl {
     });
 
     // #644: the rows are read as the reader role from the caller's own session
-    // view of this curated view (`__view`), which carries the org +
-    // soft-delete guard, the view's row filter and its projection. Everything
+    // view of this curated view (`__view`), which carries the org guard,
+    // the view's row filter and its projection. Everything
     // below only narrows or orders what that view returns.
     // #678: rows are keyed by normalizedKey (the table's header). The framing
     // keys start with `_`, which a normalizedKey (^[a-z][a-z0-9_]*$) can't, so
@@ -1888,7 +1888,7 @@ export class PortalSqlServiceImpl {
    * intersected with the caller's `read curated_view:<id>` grants; each
    * emitted temp view is named by the view's `key`, projects the view's
    * effective projection (#829: reading the view conveys it), and ANDs the
-   * view's stored `whereClause` after the org + soft-delete guard. The `_meta_*`
+   * view's stored `whereClause` after the org guard. The `_meta_*`
    * introspection views rebuild **per granted view**, so a member never
    * learns the name of a view/column they cannot query.
    *
@@ -2070,11 +2070,10 @@ export class PortalSqlServiceImpl {
       const tableName = `er__${view.connectorEntityId}`;
       const whereParts = [
         `w."organization_id" = ${quoteLiteral(organizationId)}`,
-        `w."deleted" IS NULL`,
       ];
       // #599: a stored `FilterGroup` is rendered to a safe, escaped inline
       // WHERE (`renderFilterGroupToSql`) and ANDed inside parens so it cannot
-      // break out of the org/soft-delete guard. A render failure fails closed —
+      // break out of the org guard. A render failure fails closed —
       // a stored filter must always render.
       const filterWhere = await this.renderViewFilterWhere(
         view,
