@@ -25,6 +25,12 @@ It adds migration `0174`. #1469 merges first, and both ship in the same prod rel
 7. **The join form is lifted only after a boot check passes.** It fails closed: if the check fails, the join form keeps its barriers and the API still boots. The check reads GEOS (`postgis_geos_version()` ≥ 3.13.0; app-dev and prod run 3.13.0) and runs every predicate over the shape corpus on the live database. The join lift is a speed feature, and a residency install on another PostGIS shouldn't lose its API over it; the barrier is the safe state.
 8. **Public wording stays behaviour-only until #1469 ships.** Docs, comments, test names and commits say what changes, not how the gap worked.
 
+### Confirmed at spec review (2026-12-29)
+
+1. **`deleted` is dropped in this release.** During the drain, an old task fails closed on a missing column. That beats an old task writing a tombstone that the new guard-free views would show. There is no production data at stake.
+2. **The agent prompt names the index-served shapes.** `system.prompt.ts:1390` lists the uncast geometry predicates as the shapes that use the index. A `::geography` distance is plain SQL that doesn't use the index.
+3. **Handle re-reads stay slow.** A display that re-sorts or filters a filtered-view spatial join keeps its barriers and runs slow. This is accepted, with no follow-up until a design partner hits it.
+
 ## Scope
 
 ### In scope
@@ -39,7 +45,7 @@ It adds migration `0174`. #1469 merges first, and both ship in the same prod rel
 ### Out of scope
 
 - **Non-spatial caller conditions on filtered views** (`ILIKE`, casts, functions). They keep #1419's cost.
-- **A handle re-read with a view wrapper** (`runSqlQuery` with `params.view`). Its server filters and sorts can be pushed into the scan, so that session lifts nothing.
+- **A handle re-read with a view wrapper** (`runSqlQuery` with `params.view`). Its server filters and sorts can be pushed into the scan, so that session lifts nothing. Accepted at review; no follow-up until a design partner hits it.
 - **`::geography` casts.** They're outside the form; they never used the geometry index anyway.
 - **A composed pin whose base view keeps its barrier.** Its index stays out of reach.
 - **Editing 0173**, which is on main. 0174 supersedes its index.
@@ -182,6 +188,8 @@ Logging and wiring:
 
 ## Migration
 
+**Numbering.** #1459's branch also adds a migration numbered `0174`. Whichever branch merges second renumbers its migration and regenerates the drizzle journal and snapshot. Take the number from main's latest migration when the migration slice is written; `0174` below is a placeholder.
+
 `0174_wide-table-live-rows-only.sql` is a custom migration (`npm run db:generate -- --custom --name wide-table-live-rows-only`). Commit it with `meta/_journal.json` and its snapshot. For every `er\_\_%` table with `deleted`, `entity_record_id` and `source_id` columns (0173's discovery query):
 1. `DELETE` rows whose record is deleted, then rows with `deleted IS NOT NULL`.
 2. `ALTER TABLE … DROP COLUMN "deleted"`, which drops 0173's partial `__source_id_unique`.
@@ -275,7 +283,7 @@ Measured as in discovery: synthetic data, 1% deleted, filters hiding about half,
   - `wide-table.repository.ts`, `wide-table-reconciler.service.ts`, `bulk-transform.service.ts`
   - the delete callers listed above
   - `index.ts`
-  - `prompts/system.prompt.ts` (`:1390`): name the index-served shapes as geometry predicates without casts
+  - `prompts/system.prompt.ts` (`:1390`): name the uncast geometry predicates (`ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_DWithin` in SRID units, `&&`) as the index-served shapes; a `::geography` distance doesn't use the index
   - `docs/DEPLOYMENT_SECURITY_REVIEW.md` `:97`, `:158`, behaviour-only: views read live rows; a filtered view is a barrier; the join-form exception; confirm `portal-sql.spatial-join-lift-ok`
   - `apps/api/README.md` `:641` (the delete cascade note)
 - **Delete:** `wide-table-source-id-partial.integration.test.ts`.
