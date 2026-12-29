@@ -164,4 +164,73 @@ describe("useInfiniteOptions", () => {
     expect(result.current.options).toEqual(MATCHING_19);
     expect(result.current.loading).toBe(false);
   });
+
+  it("loads page 0 on the next scroll after the first page fails", async () => {
+    const { fetchPage, calls } = makeControlledFetch();
+    const { result } = renderHook(() =>
+      useInfiniteOptions({ fetchPage, pageSize: 20, debounceMs: 10 })
+    );
+
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject(new Error("network down"));
+    });
+
+    act(() => result.current.setSentinelRef(document.createElement("div")));
+    act(() => scrollToEnd());
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.params).toEqual({ search: "", page: 0, pageSize: 20 });
+    await act(async () => {
+      calls[1]!.resolve({ options: items(1, 20), hasMore: true });
+    });
+    expect(result.current.options).toEqual(items(1, 20));
+
+    act(() => scrollToEnd());
+    expect(calls[2]!.params).toEqual({ search: "", page: 1, pageSize: 20 });
+  });
+
+  it("loads page 0 of a search on the next scroll after the search fails", async () => {
+    const { fetchPage, calls } = makeControlledFetch();
+    const { result } = await openAndStartNextPage(fetchPage, calls);
+
+    act(() => result.current.setInputValue("19"));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    await act(async () => {
+      calls[1]!.resolve({ options: items(21, 40), hasMore: true });
+      calls[2]!.reject(new Error("network down"));
+    });
+    expect(result.current.options).toEqual([]);
+
+    act(() => scrollToEnd());
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.params).toEqual({ search: "19", page: 0, pageSize: 20 });
+  });
+
+  it("fetches again on reopen when the first open's load failed", async () => {
+    const { fetchPage, calls } = makeControlledFetch();
+    const { result } = renderHook(() =>
+      useInfiniteOptions({ fetchPage, pageSize: 20, debounceMs: 10 })
+    );
+
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject(new Error("network down"));
+    });
+
+    act(() => result.current.setOpen(false));
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]!.params).toEqual({ search: "", page: 0, pageSize: 20 });
+    await act(async () => {
+      calls[1]!.resolve({ options: items(1, 20), hasMore: true });
+    });
+    expect(result.current.options).toEqual(items(1, 20));
+
+    // Once a load has succeeded, reopening keeps the list.
+    act(() => result.current.setOpen(false));
+    act(() => result.current.setOpen(true));
+    expect(calls).toHaveLength(2);
+  });
 });

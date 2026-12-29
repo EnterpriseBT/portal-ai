@@ -19,7 +19,9 @@ export interface UseInfiniteOptionsConfig {
  *
  * A search replaces a page load that is still running: every request is
  * numbered, and only the latest one's answer (or failure) is applied (#1464).
- * A failed `fetchPage` leaves the list as it was and clears `loading`.
+ * A failed `fetchPage` leaves the list as it was and clears `loading`; when
+ * it was a first page, the next scroll (or, unsearched, the next open)
+ * asks for page 0 again.
  */
 export function useInfiniteOptions({
   fetchPage,
@@ -59,6 +61,12 @@ export function useInfiniteOptions({
         pageRef.current = pg;
       } catch {
         // The list keeps what it had; the next scroll or search tries again.
+        if (isLatest() && reset) {
+          // No page is loaded, so the next scroll asks for page 0, and a
+          // failed first open lets the next open try again.
+          pageRef.current = -1;
+          if (search === "") initialFetchDone.current = false;
+        }
       } finally {
         if (isLatest()) {
           loadingRef.current = false;

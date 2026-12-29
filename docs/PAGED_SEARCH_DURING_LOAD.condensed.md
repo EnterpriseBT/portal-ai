@@ -24,16 +24,18 @@ Both selects share the hook since #1451, so one fix and one hook test cover both
 - **Abort the running load:** needs an `AbortSignal` on `fetchPage`, a contract change across every caller.
 - **Number the requests (chosen):** every `doFetch` takes `++requestRef.current`; a reset (open, search) starts at once even while loading; a next-page load still waits for the running request. Only the latest request's answer is applied and only it clears `loading`, so a stale answer can't overwrite the search's results or clear its spinner. No contract change; the stale request still completes on the server, which is acceptable for a page of options.
 
-**Failed `fetchPage`:** caught; the list keeps what it had, `hasMore` and the page are unchanged, `loading` clears (if latest). No error UI: the hook exposes none today, and the next scroll or search retries. Adding an error state would change the components' contract, out of scope here.
+**Failed `fetchPage`:** caught; the list keeps what it had and `loading` clears (if latest). When the failed request was a first page (open or search), the page marker drops to -1 so the next scroll asks for page 0, not page 1; a failed first open (empty search) also lets the next open fetch again. A failed later page leaves the marker alone, so the next scroll retries that page. No error UI: the hook exposes none today, and the next scroll or search retries. Adding an error state would change the components' contract, out of scope here.
 
 ## Plan — one slice
 
 **Files**
-- Edit: `packages/core/src/ui/searchable-select/useInfiniteOptions.ts` — `requestRef`, reset-bypasses-guard, latest-only apply, `catch`.
+- Edit: `packages/core/src/ui/searchable-select/useInfiniteOptions.ts` — `requestRef`, reset-bypasses-guard, latest-only apply, `catch` that re-arms page 0 and the open fetch after a failed first page.
 - New: `packages/core/src/__tests__/ui/useInfiniteOptions.test.ts` — `renderHook` with a hand-resolved `fetchPage` and a mocked `IntersectionObserver`:
   1. page load running → search `19` → search request issued at once; page answers first, then search → only matching items, `loading` false. (Fails on the old code: the search request is never made.)
   2. search answers first, stale page answers after → ignored; next scroll asks for `search: "19", page: 1`.
   3. first `fetchPage` rejects → `loading` false, no unhandled rejection, a later search fills the list.
+  4. first page fails → next scroll asks for page 0 (then page 1); a failed search's first page → next scroll asks for that search's page 0.
+  5. first open fails → close and reopen fetches page 0 again; after a success, reopening makes no request.
 
 **Tests:** core `npm run test:unit -- --testPathPattern "useInfiniteOptions.test|SearchableSelect.test"`, `npm run lint`; root `npm run build`, `npm run type-check`, `npm run lint:release-notes`, `npm run lint:unused`.
 
@@ -46,7 +48,7 @@ Both selects share the hook since #1451, so one fix and one hook test cover both
 3. Wait 6 s → the list still shows only matching items.
 4. Clear the search, scroll pages normally → pages keep appending in order with no duplicates.
 5. Repeat steps 1–3 on `SearchableSelect.stories.tsx`'s `InfiniteScroll` story, "InfiniteScrollSelect — paginated browse" (single select).
-6. Make the story's `fetchPage` throw once (local edit), open the dropdown → no uncaught error in the browser console, the spinner clears, and typing a search still loads results. Revert the story edits.
+6. Make the story's `fetchPage` throw once (local edit), open the dropdown → no uncaught error in the browser console and the spinner clears. Close and reopen it → Items 001–020 load (not 021–040). Typing a search still loads results. Revert the story edits.
 
 ## Out of scope
 
