@@ -21,7 +21,8 @@ A feature branch, so this doc has none. On a bug fix, `/smoke` step 2a pastes th
 > | Test | Result |
 > |---|---|
 > | `apps/web/src/__tests__/SettingsRename.test.tsx` › … renders the tab and opens each dialog without a duplicate-key warning | caught |
-> | `apps/web/src/__tests__/SettingsRename.test.tsx` › … still starts Rename from the saved name on each opening | not caught |
+>
+> 10 other cases in these files passed on both sources.
 >
 > On the old source: `expect(received).toEqual(expected)`: expected `[]`, received two "Encountered two children with the same key" warnings.
 

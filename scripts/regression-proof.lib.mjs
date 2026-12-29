@@ -14,6 +14,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const EXIT = {
@@ -166,6 +167,31 @@ export function trimMessage(message, max = MAX_MESSAGE_LINES) {
   );
 }
 
+const escapeAll = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Text fit for a public doc: the repo root, jest's temp report file and the
+ * home directory become relative (`apps/…`, `<jest report>`, `~/…`).
+ */
+export function relativize(text, root) {
+  let out = text
+    .replace(
+      /(?:[^\s()'"`]*\/)?regression-proof-\d+-\d+\.json/g,
+      "<jest report>"
+    )
+    .split(`${root}/`)
+    .join("")
+    .replace(new RegExp(`${escapeAll(root)}(?![\\w/.-])`, "g"), ".");
+  const home = os.homedir();
+  if (home && home !== "/") {
+    out = out
+      .split(`${home}/`)
+      .join("~/")
+      .replace(new RegExp(`${escapeAll(home)}(?![\\w/.-])`, "g"), "~");
+  }
+  return out;
+}
+
 /**
  * One runner result → `{ infra, files }`. `infra` is a reason when the run
  * says nothing about the code (timeout, no report, nothing matched). `files`
@@ -174,7 +200,11 @@ export function trimMessage(message, max = MAX_MESSAGE_LINES) {
 export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
   if (timedOut) return { infra: "the run timed out", files: new Map() };
   if (!report) {
-    const tail = stripAnsi(stderr).trim().split("\n").slice(-3).join(" ");
+    const tail = relativize(stripAnsi(stderr), root)
+      .trim()
+      .split("\n")
+      .slice(-3)
+      .join(" ");
     return {
       infra: `no jest report (exit ${exitCode})${tail ? `: ${tail}` : ""}`,
       files: new Map(),
@@ -187,14 +217,18 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
     const file = path.relative(root, r.name).split(path.sep).join("/");
     if (r.status === "failed" && !r.assertionResults?.length) {
       files.set(file, {
-        loadError: trimMessage(r.message || "the suite failed to run"),
+        loadError: trimMessage(
+          relativize(r.message || "the suite failed to run", root)
+        ),
       });
     } else {
       const cases = new Map();
       for (const a of r.assertionResults ?? []) {
         cases.set(a.fullName, {
           status: a.status,
-          message: trimMessage((a.failureMessages ?? []).join("\n")),
+          message: trimMessage(
+            relativize((a.failureMessages ?? []).join("\n"), root)
+          ),
         });
       }
       files.set(file, { cases });
@@ -369,12 +403,25 @@ export function renderMarkdown({
       `The old source ran with the branch's dependencies (${manifests.join(", ")} kept).`
     );
   for (const c of caveats) out.push("", `Caveat: ${c}`);
-  if (result.rows.length) {
+  // A proven section shows what caught the bug; the cases that pass on both
+  // sources are only counted. With nothing caught, they're all named.
+  const shown =
+    result.verdict === "proven"
+      ? result.rows.filter((r) => r.label !== "not caught")
+      : result.rows;
+  const passedBoth = result.rows.length - shown.length;
+  if (shown.length) {
     out.push("", "| Test | Result |", "|---|---|");
-    for (const r of result.rows)
+    for (const r of shown)
       out.push(
         `| \`${r.file}\` › ${r.name.replace(/\|/g, "\\|")} | ${r.label} |`
       );
+  }
+  if (passedBoth) {
+    out.push(
+      "",
+      `${passedBoth} other case${passedBoth === 1 ? "" : "s"} in these files passed on both sources.`
+    );
   }
   for (const r of result.rows.filter(
     (row) => row.message && row.label !== "not caught"
@@ -607,13 +654,16 @@ export async function runProof({
     fix,
     migration: plan.migration,
   });
-  const markdown = renderMarkdown({
-    headingLevel,
-    baseRef,
-    mergeBase,
-    command,
-    result,
-    manifests: plan.manifests,
-  });
+  const markdown = relativize(
+    renderMarkdown({
+      headingLevel,
+      baseRef,
+      mergeBase,
+      command,
+      result,
+      manifests: plan.manifests,
+    }),
+    root
+  );
   return { plan, result, markdown };
 }

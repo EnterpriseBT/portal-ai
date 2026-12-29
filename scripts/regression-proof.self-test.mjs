@@ -23,6 +23,7 @@ import {
   parseNameStatus,
   planChanges,
   readRun,
+  relativize,
   renderMarkdown,
   resolveBase,
   restoreSource,
@@ -520,6 +521,118 @@ test("the markdown keeps the box unchecked and tagged backend", () => {
   assert.doesNotMatch(md, /\[x\]/i);
 });
 
+// Output shape
+
+function provenWithPassers(passers) {
+  const root = "/r";
+  const cases = [
+    { name: "catches the bug", status: "failed", message: "expected 3" },
+    ...Array.from({ length: passers }, (_, i) => ({
+      name: `old case ${i}`,
+      status: "passed",
+    })),
+  ];
+  const fixCases = cases.map((c) => ({ name: c.name, status: "passed" }));
+  return classify({
+    tests: [unitTest],
+    old: [readRun(root, okRun(root, [{ file: T, cases }]))],
+    fix: [readRun(root, okRun(root, [{ file: T, cases: fixCases }]))],
+    migration: false,
+  });
+}
+
+const md = (result) =>
+  renderMarkdown({
+    baseRef: "origin/main",
+    mergeBase: "abcdef1234567890",
+    command: "c",
+    result,
+  });
+
+test("proven: the table lists the caught case and counts the cases that passed on both", () => {
+  const out = md(provenWithPassers(10));
+  assert.match(out, /catches the bug \| caught \|/);
+  assert.doesNotMatch(out, /not caught/);
+  assert.doesNotMatch(out, /old case 3/);
+  assert.match(out, /10 other cases in these files passed on both sources\./);
+  assert.match(
+    md(provenWithPassers(1)),
+    /1 other case in these files passed on both sources\./
+  );
+});
+
+test("nothing caught: every not-caught case is listed by name", () => {
+  const root = "/r";
+  const cases = [
+    { name: "first", status: "passed" },
+    { name: "second", status: "passed" },
+  ];
+  const out = md(
+    classify({
+      tests: [unitTest],
+      old: [readRun(root, okRun(root, [{ file: T, cases }]))],
+      fix: [readRun(root, okRun(root, [{ file: T, cases }]))],
+      migration: false,
+    })
+  );
+  assert.match(out, /first \| not caught \|/);
+  assert.match(out, /second \| not caught \|/);
+  assert.doesNotMatch(out, /other case/);
+});
+
+test("paths are relative: the repo root, the temp report and the home dir are stripped", () => {
+  const root = "/work/trees/scratch";
+  const home = os.homedir();
+  const report = path.join(os.tmpdir(), "regression-proof-123-456.json");
+  const text = [
+    `at Object.<anonymous> (${root}/apps/web/src/__tests__/a.test.tsx:324:41)`,
+    `cwd ${root}`,
+    `Test results written to: ${report}`,
+    "Test results written to: ../../../../tmp/regression-proof-9-9.json",
+    `config ${home}/.npmrc`,
+  ].join("\n");
+  const out = relativize(text, root);
+  assert.match(out, /\(apps\/web\/src\/__tests__\/a\.test\.tsx:324:41\)/);
+  assert.match(out, /^cwd \.$/m);
+  assert.doesNotMatch(out, /regression-proof-\d+-\d+\.json/);
+  assert.match(out, /<jest report>/);
+  assert.match(out, /~\/\.npmrc/);
+  assert.ok(!out.includes(root) && !out.includes(`${home}/`), out);
+});
+
+test("readRun relativizes failure messages, load errors and infrastructure reasons", () => {
+  const root = "/work/trees/scratch";
+  const caught = readRun(
+    root,
+    okRun(root, [
+      {
+        file: T,
+        cases: [
+          { name: "x", status: "failed", message: `at (${root}/${T}:1:2)` },
+        ],
+      },
+    ])
+  );
+  assert.equal(caught.files.get(T).cases.get("x").message, `at (${T}:1:2)`);
+  const unloaded = readRun(
+    root,
+    okRun(root, [
+      { file: T, loadError: `Cannot find module (${root}/apps/web/src/x.ts)` },
+    ])
+  );
+  assert.equal(
+    unloaded.files.get(T).loadError,
+    "Cannot find module (apps/web/src/x.ts)"
+  );
+  const infra = readRun(root, {
+    exitCode: 1,
+    timedOut: false,
+    report: null,
+    stderr: `boom in ${root}/apps/api`,
+  });
+  assert.ok(!infra.infra.includes(root), infra.infra);
+});
+
 // Base selection (real git)
 
 test("base: a branch off main picks origin/main", () => {
@@ -719,7 +832,9 @@ function fakeRunner(root, calls) {
           {
             name: "adds",
             status: fixed ? "passed" : "failed",
-            message: fixed ? "" : "\u001b[31mexpected 3\u001b[39m, got -1",
+            message: fixed
+              ? ""
+              : `\u001b[31mexpected 3\u001b[39m, got -1\n    at (${root}/${run.files[0]}:1:1)`,
           },
         ],
       },
@@ -748,6 +863,14 @@ test("runProof: old source fails, fix passes, tree clean, builds bracket each ru
   assert.equal(status(root), "");
   assert.match(out.markdown, /expected 3, got -1/);
   assert.doesNotMatch(out.markdown, /\u001b/);
+  assert.ok(
+    !out.markdown.includes(root),
+    "no absolute repo path in the section"
+  );
+  assert.match(
+    out.markdown,
+    /at \(apps\/web\/src\/__tests__\/sum\.test\.ts:1:1\)/
+  );
 });
 
 test("runProof: with no changed tests it runs nothing", async () => {
