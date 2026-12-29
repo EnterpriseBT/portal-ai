@@ -191,11 +191,13 @@ async function runBulkTransformTerminalHook(
  * layout-plan commit, or a sync replaying its plan, refused because a curated
  * view uses a mapping the plan drops) would otherwise replay the workbook and
  * hold the connector's lock through every attempt in the budget, failing the
- * same way each time. The worker turns them into `UnrecoverableError`, keeping
+ * same way each time. #1458: an upload with no data is refused the same way on
+ * every attempt too. The worker turns them into `UnrecoverableError`, keeping
  * the message, so the job fails on its first attempt.
  */
 const FINAL_JOB_ERROR_CODES: ReadonlySet<string> = new Set([
   ApiCode.FIELD_MAPPING_DELETE_IN_VIEW,
+  ApiCode.FILE_UPLOAD_PARSE_EMPTY,
 ]);
 
 function asFinal(err: unknown): unknown {

@@ -205,6 +205,25 @@ describe("jobs worker — retry-aware terminal state (#441)", () => {
     expect(lastNonActive()![2]?.error).toContain("1 curated view uses it");
   });
 
+  // #1458: an upload with no data is refused the same way on every attempt.
+  it("#1458: fails at once on FILE_UPLOAD_PARSE_EMPTY, keeping its message", async () => {
+    const { ApiError } = await import("../../services/http.service.js");
+    const { ApiCode } = await import("../../constants/api-codes.constants.js");
+    build(async () => {
+      throw new ApiError(
+        400,
+        ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+        '"template.csv" has no data. Add rows to it, or upload a different file.'
+      );
+    });
+
+    const thrown = await captured!(job(0)).catch((e: unknown) => e);
+
+    expect(thrown).toBeInstanceOf(UnrecoverableError);
+    expect(lastNonActive()![1]).toBe("failed");
+    expect(lastNonActive()![2]?.error).toContain('"template.csv" has no data');
+  });
+
   it("#802: other API errors still retry", async () => {
     const { ApiError } = await import("../../services/http.service.js");
     const { ApiCode } = await import("../../constants/api-codes.constants.js");

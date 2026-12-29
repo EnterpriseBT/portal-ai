@@ -31,6 +31,7 @@ import type {
   FileUploadPresignResponsePayload,
   FileUploadSheetSliceResponsePayload,
 } from "@portalai/core/contracts";
+import { emptyUploadMessage } from "@portalai/core/utils";
 import type { Workbook } from "@portalai/spreadsheet-parsing";
 
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -536,6 +537,10 @@ export const FileUploadSessionService = {
     let parsedSheets: ParsedSheetMeta[] = [];
     try {
       const taken = new Set<string>();
+      // #1458: a file with no sheet holding rows and columns has nothing to
+      // import. Refused here, naming each such file, rather than opening the
+      // region step on a blank sheet.
+      const emptyFiles: string[] = [];
       for (const upload of uploads) {
         const sheets = await parseUploadIntoCache(
           upload,
@@ -544,7 +549,17 @@ export const FileUploadSessionService = {
           parsedSheets.length,
           reportRowsFlushed
         );
+        if (!sheets.some((s) => s.rowCount > 0 && s.colCount > 0)) {
+          emptyFiles.push(upload.filename);
+        }
         parsedSheets = parsedSheets.concat(sheets);
+      }
+      if (emptyFiles.length > 0) {
+        throw new ApiError(
+          400,
+          ApiCode.FILE_UPLOAD_PARSE_EMPTY,
+          emptyUploadMessage(emptyFiles)
+        );
       }
       await writer.finalize("ready");
       onProgress?.(90);
