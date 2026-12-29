@@ -11,12 +11,18 @@ import { Stack, Typography } from "@portalai/core/ui";
 import { FormAlert } from "../../components/FormAlert.component";
 import type { ServerError } from "../../utils/api.util";
 import type { EndpointDraft } from "./ApiEndpointForm.component";
+import {
+  AUTH_MODE_LABELS,
+  type AuthMode,
+} from "./utils/rest-api-validation.util";
 
 // ── Pure UI ──────────────────────────────────────────────────────────
 
 export interface ReviewStepUIProps {
   name: string;
   baseUrl: string;
+  /** The mode only: credentials never reach this step. */
+  authMode: AuthMode;
   endpoints: EndpointDraft[];
   serverError: ServerError | null;
 }
@@ -24,6 +30,7 @@ export interface ReviewStepUIProps {
 export const ReviewStepUI: React.FC<ReviewStepUIProps> = ({
   name,
   baseUrl,
+  authMode,
   endpoints,
   serverError,
 }) => (
@@ -33,7 +40,9 @@ export const ReviewStepUI: React.FC<ReviewStepUIProps> = ({
       <Typography variant="subtitle2">Connector</Typography>
       <Typography variant="body2">Name: {name}</Typography>
       <Typography variant="body2">Base URL: {baseUrl}</Typography>
-      <Typography variant="body2">Auth: none (phase 1)</Typography>
+      <Typography variant="body2">
+        Auth: {AUTH_MODE_LABELS[authMode]}
+      </Typography>
     </Stack>
     <Stack spacing={1}>
       <Typography variant="subtitle2">

@@ -29,9 +29,10 @@ import {
 } from "./ApiKeyCredentialsForm.component";
 import { BearerCredentialsFormUI } from "./BearerCredentialsForm.component";
 import { BasicCredentialsFormUI } from "./BasicCredentialsForm.component";
-import type {
-  AuthMode,
-  CredentialsDraft,
+import {
+  AUTH_MODE_LABELS,
+  type AuthMode,
+  type CredentialsDraft,
 } from "./utils/rest-api-validation.util";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
 
@@ -122,10 +123,11 @@ export const BasicsStepUI: React.FC<BasicsStepUIProps> = ({
         }
         fullWidth
       >
-        <MenuItem value="none">None</MenuItem>
-        <MenuItem value="apiKey">API key</MenuItem>
-        <MenuItem value="bearer">Bearer token</MenuItem>
-        <MenuItem value="basic">Basic (username + password)</MenuItem>
+        {(Object.keys(AUTH_MODE_LABELS) as AuthMode[]).map((mode) => (
+          <MenuItem key={mode} value={mode}>
+            {AUTH_MODE_LABELS[mode]}
+          </MenuItem>
+        ))}
       </TextField>
 
       {authMode === "apiKey" ? (
