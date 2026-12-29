@@ -48,6 +48,7 @@ import {
 import { PortalMapTileService } from "../../../services/portal-map-tile.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import * as schema from "../../../db/schema/index.js";
+import { wideTableRepo } from "../../../db/repositories/wide-table.repository.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import {
   generateId,
@@ -338,6 +339,30 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       organizationId: orgId,
     });
     return ("rows" in res ? res.rows : []) as Array<Record<string, unknown>>;
+  }
+
+  /** A live parcel in the caller's org, with its wide row. */
+  async function insertParcel(sourceId: string, name: string) {
+    const now = Date.now();
+    const id = generateId();
+    await (db as Db).insert(schema.entityRecords).values({
+      ...base(now),
+      id,
+      organizationId: orgId,
+      connectorEntityId: parcelsEntityId,
+      sourceId,
+      isValid: true,
+      validationErrors: null,
+      normalizedData: {},
+      syncedAt: now,
+      data: {},
+      checksum: `checksum-${sourceId}`,
+      origin: "sync",
+    } as never);
+    await db.execute(
+      sql`INSERT INTO ${sql.raw(`"er__${parcelsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_name", "c_amount", "c_cost") VALUES (${id}, ${orgId}, ${now}, true, ${sourceId}, ${name}, 100, 40)`
+    );
+    return id;
   }
 
   /** Open a session on a hand-built build and run `probe` as the reader. */
@@ -702,7 +727,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       }
     );
 
-    it("puts a barrier on every curated view, filtered or not, and the meta views", async () => {
+    it("puts a barrier on every filtered view and the meta views, and none on an unfiltered view", async () => {
       const ddlFor = async () => {
         const build = await portalSql.resolveViewsForSession(
           stationScope(stationId),
@@ -718,7 +743,9 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           all.find((d) => d.startsWith(`CREATE TEMP VIEW "${name}"`))!;
       };
       let ddl = await ddlFor();
-      expect(ddl("parcels_view")).toContain("security_barrier = true");
+      // An unfiltered view hides no row (#1470): no condition, no barrier.
+      expect(ddl("parcels_view")).not.toContain("security_barrier");
+      expect(ddl("parcels_view")).not.toMatch(/\bWHERE\b/);
       expect(ddl("_meta_entities")).toContain("security_barrier = true");
       expect(ddl("_meta_columns")).toContain("security_barrier = true");
       await setFormFilter(FORM_FILTER);
@@ -871,14 +898,13 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           `SELECT "c_name", "c_location" AS geom FROM parcels_view WHERE "c_name" ILIKE '%o%'`,
         ],
       ])(
-        "%s over an unfiltered view lifts its barrier before the reader role",
+        "%s over an unfiltered view reads it with no barrier to lift",
         async (_label, pipelineSql) => {
-          const { status, body, liftedAt, roleAt } = await tile(pipelineSql);
+          const { status, body, liftedAt } = await tile(pipelineSql);
           expect(status).toBe(200);
           expect(body).toContain("loss");
           expect(body).not.toContain("deleted");
-          expect(liftedAt).toBeGreaterThan(-1);
-          expect(roleAt).toBeGreaterThan(liftedAt);
+          expect(liftedAt).toBe(-1);
         }
       );
     });
@@ -956,35 +982,38 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     });
   });
 
-  // A condition that can fail on some text never fails because of a deleted
-  // record's text. A deleted record has no wide row (#1470).
-  describe("a soft-deleted row never affects a caller's query (#1469)", () => {
+  // A condition that can fail on some text never fails because of the text
+  // of a row a view's filter hides (#1469). A deleted record has no wide row
+  // (#1470), so the rows a filter hides are the ones left to protect.
+  describe("a row a view's filter hides never affects a caller's query (#1469)", () => {
     /** Fails on any text starting `acme secret`, and only on such text. */
     const PROBE = `SELECT "c_name" FROM parcels_view WHERE "c_name" ILIKE 'acme secret\\'`;
+    /** Shows near, far and loss; hides the `acme secret` row. */
+    const SQL_FILTER = `name IN ('near', 'far', 'loss')`;
+    const FORM_FILTER: FilterGroup = {
+      combinator: "or",
+      conditions: ["near", "far", "loss"].map((value) => ({
+        field: "name",
+        operator: "eq" as const,
+        value,
+      })),
+    };
+    const useFilter = {
+      form: () =>
+        (db as Db)
+          .update(schema.curatedViews)
+          .set({
+            filter: FORM_FILTER,
+            filterSql: null,
+            filterSqlKeys: [],
+          } as never)
+          .where(eq(schema.curatedViews.id, parcelsViewId)),
+      SQL: () => setFilterSql(SQL_FILTER, ["name"]),
+    };
 
     beforeEach(async () => {
-      const typed = db as Db;
-      const now = Date.now();
-      const table = sql.raw(`"er__${parcelsEntityId}"`);
-      for (const sourceId of ["p-deleted-2", "p-deleted-3"]) {
-        const id = generateId();
-        await typed.insert(schema.entityRecords).values({
-          ...base(now),
-          id,
-          organizationId: orgId,
-          connectorEntityId: parcelsEntityId,
-          sourceId,
-          isValid: true,
-          validationErrors: null,
-          normalizedData: {},
-          syncedAt: now,
-          data: {},
-          checksum: `checksum-${sourceId}`,
-          origin: "sync",
-          deleted: now,
-        } as never);
-      }
-      await db.execute(sql`ANALYZE ${table}`);
+      await insertParcel("p-secret", "acme secret x");
+      await db.execute(sql`ANALYZE ${sql.raw(`"er__${parcelsEntityId}"`)}`);
     });
 
     const build = () =>
@@ -995,12 +1024,17 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         db
       );
 
-    it("an unfiltered view answers a failing text condition with its live rows", async () => {
-      const { rows } = await probeRole(await build(), PROBE);
-      expect(rows).toEqual([]);
-    });
+    it.each(["form", "SQL"] as const)(
+      "a %s-filtered view answers a failing text condition with its rows",
+      async (kind) => {
+        await useFilter[kind]();
+        const { rows } = await probeRole(await build(), PROBE);
+        expect(rows).toEqual([]);
+      }
+    );
 
-    it("an unfiltered view answers it the same with a different table setup", async () => {
+    it("a filtered view answers it the same with a different table setup", async () => {
+      await useFilter.form();
       await db.execute(
         sql.raw(`DROP INDEX "${trgmIndexName(parcelsEntityId, "c_name")}"`)
       );
@@ -1009,6 +1043,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     });
 
     it("the SQL tool answers it with no error", async () => {
+      await useFilter.SQL();
       const res = await portalSql.runSqlQuery({
         userId,
         sql: PROBE,
@@ -1019,7 +1054,8 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect("rows" in res ? res.rows : null).toEqual([]);
     });
 
-    it("the records page searches past a deleted record's matching text", async () => {
+    it("the records page searches past a hidden row's matching text", async () => {
+      await useFilter.SQL();
       const result = await portalSql.queryCuratedViewRecords(
         parcelsViewId,
         orgId,
@@ -1030,44 +1066,26 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect(result!.records).toEqual([]);
     });
 
-    /** The source view's DDL in a session's build: the view under a SQL
-     *  filter that holds the org and soft-delete guard. */
+    /** The source view's DDL in a session's build: the wide table under a
+     *  SQL-filtered view. */
     const sourceDdl = (built: Awaited<ReturnType<typeof build>>) =>
       built
         .guardedViews!.flatMap((g) => g.statements)
         .find((d) => d.startsWith(`CREATE TEMP VIEW "__src`))!;
 
-    it("a view's own SQL filter never fails because of a deleted record's text", async () => {
-      await setFilterSql(`name ILIKE 'acme secret\\'`, ["name"]);
-      const res = await portalSql.runSqlQuery({
-        userId,
-        sql: `SELECT "c_name" FROM parcels_view`,
-        stationId,
-        organizationId: orgId,
-      });
-      expect("rows" in res ? res.rows : null).toEqual([]);
-    });
-
-    it("the records page reads that view with no error", async () => {
-      await setFilterSql(`name ILIKE 'acme secret\\'`, ["name"]);
-      const result = await portalSql.queryCuratedViewRecords(
-        parcelsViewId,
-        orgId,
-        userId,
-        { limit: 10, offset: 0 }
-      );
-      expect(result!.total).toBe(0);
-    });
-
-    it("a SQL filter that can fail on a row runs after the guard", async () => {
-      await setFilterSql("amount / 1 > 0", ["amount"]);
-      expect(sourceDdl(await build())).toContain("security_barrier = true");
-    });
+    it.each(["amount / 1 > 0", "name ILIKE '%near%'"])(
+      "a SQL-filtered view's source reads the table with no condition and no barrier: %s",
+      async (filterSql) => {
+        await setFilterSql(filterSql, [filterSql.split(" ")[0]!]);
+        const ddl = sourceDdl(await build());
+        expect(ddl).not.toContain("security_barrier");
+        expect(ddl).not.toMatch(/\bWHERE\b/);
+      }
+    );
 
     it("a SQL filter that can't fail on a row runs in the table's own scan, where its text index can serve it", async () => {
       await setFilterSql("name ILIKE '%near%'", ["name"]);
       const built = await build();
-      expect(sourceDdl(built)).not.toContain("security_barrier");
       await PortalSqlReaderRoleService.assertUsable();
       let plan = "";
       try {
@@ -1101,7 +1119,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       ).toEqual(["near"]);
     });
 
-    it("a pinned view over a base whose SQL filter can fail on a row runs that filter after the guard", async () => {
+    it("a pinned view over a SQL-filtered base runs the base's filter behind its own barrier", async () => {
       const pinnedViewId = await attachCuratedView(db as Db, {
         stationId,
         organizationId: orgId,
@@ -1126,8 +1144,89 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         userPrincipal(userId),
         db
       );
-      expect(sourceDdl(built)).toContain("security_barrier = true");
+      const statements = built.guardedViews!.flatMap((g) => g.statements);
+      expect(sourceDdl(built)).not.toContain("security_barrier");
+      const baseDdl = statements.find(
+        (d) =>
+          d.startsWith("CREATE TEMP VIEW") &&
+          d.includes("security_barrier") &&
+          d.includes("/ 1")
+      );
+      expect(baseDdl).toBeDefined();
     });
+  });
+
+  // #1469, #1470: a deleted record leaves no trace a caller can see. Every
+  // answer, count and failure is what it would be had it never existed.
+  describe("a deleted record is indistinguishable from one that never existed", () => {
+    const PROBE = `SELECT "c_name" FROM parcels_view WHERE "c_name" ILIKE 'acme secret\\'`;
+
+    async function observe(): Promise<{
+      rows: unknown[];
+      count: number;
+      probe: unknown;
+      pageTotal: number;
+      searchTotal: number;
+    }> {
+      const rows = await query(`SELECT "c_name" FROM parcels_view ORDER BY 1`);
+      const counted = (await query(
+        `SELECT count(*)::int AS n FROM parcels_view`
+      )) as Array<{ n: number }>;
+      let probe: unknown;
+      try {
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: PROBE,
+          stationId,
+          organizationId: orgId,
+        });
+        probe = { rows: "rows" in res ? res.rows : null };
+      } catch (err) {
+        probe = { error: (err as { code?: string }).code ?? "error" };
+      }
+      const page = await portalSql.queryCuratedViewRecords(
+        parcelsViewId,
+        orgId,
+        userId,
+        { limit: 10, offset: 0 }
+      );
+      const search = await portalSql.queryCuratedViewRecords(
+        parcelsViewId,
+        orgId,
+        userId,
+        { limit: 10, offset: 0, search: "acme" }
+      );
+      return {
+        rows: rows.map((r) => r.c_name),
+        count: counted[0]!.n,
+        probe,
+        pageTotal: page!.total,
+        searchTotal: search!.total,
+      };
+    }
+
+    it.each([["an unfiltered view"], ["a SQL-filtered view"]])(
+      "in %s",
+      async (label) => {
+        if (label === "a SQL-filtered view") {
+          await setFilterSql("amount >= 10", ["amount"]);
+        }
+        const never = await observe();
+
+        const id = await insertParcel("p-gone", "acme secret y");
+        const live = await observe();
+        // While it lives, the caller can see it.
+        expect(live.count).toBe(never.count + 1);
+
+        await (db as Db)
+          .update(schema.entityRecords)
+          .set({ deleted: Date.now(), deletedBy: "test" } as never)
+          .where(eq(schema.entityRecords.id, id));
+        await wideTableRepo.deleteByEntityRecordIds(parcelsEntityId, [id], db);
+
+        expect(await observe()).toEqual(never);
+      }
+    );
   });
 
   describe("the records table and the identity lookup read the session view", () => {

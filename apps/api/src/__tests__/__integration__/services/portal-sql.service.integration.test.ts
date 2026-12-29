@@ -543,16 +543,18 @@ describe("PortalSqlService integration tests", () => {
     });
 
     // Case 39
-    it("the view filters by organization_id (DDL embeds the org literal)", async () => {
+    // #1470: the wide table holds its entity's organization only, so the
+    // view reads it with no organization condition and no barrier.
+    it("the view reads the entity's own table with no condition", async () => {
       const { ddlByEntity } = await probeInsideTx("SELECT 1");
       const contactsDdl = ddlByEntity.get("contacts") ?? "";
-      expect(contactsDdl).toMatch(
-        new RegExp(`organization_id"?\\s*=\\s*'${orgId}'`, "i")
-      );
+      expect(contactsDdl).toContain(`"er__${contactsEntityId}"`);
+      expect(contactsDdl).not.toMatch(/\bWHERE\b/i);
+      expect(contactsDdl).not.toContain(orgId);
     });
 
     // Case 40
-    it("the view filters out soft-deleted rows (#450: local wide.deleted, no join)", async () => {
+    it("the view leaves out soft-deleted rows (#450, #1470: no join)", async () => {
       const live = generateId();
       const dead = generateId();
       await insertEntityRecord(contactsEntityId, live, "src-live");
