@@ -18,8 +18,8 @@ const softDeleteBeforeWatermarkMock =
     ) => Promise<string[]>
   >();
 const wideTableSoftDeleteMock = jest.fn<
-  (connectorEntityId: string) => Promise<{ degraded: boolean; marked: number }>
->(async () => ({ degraded: false, marked: 0 }));
+  (connectorEntityId: string) => Promise<{ degraded: boolean; deleted: number }>
+>(async () => ({ degraded: false, deleted: 0 }));
 
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
@@ -35,7 +35,7 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
         // #441/#456/#450: the adapter's reap mark is best-effort + self-healing
         // now (marks by entity, not by id list). Resolving `degraded: false` is
         // the clean-run contract.
-        markDeletedFromRecordsBestEffort: wideTableSoftDeleteMock,
+        deleteFromRecordsBestEffort: wideTableSoftDeleteMock,
       },
     },
   },
@@ -118,7 +118,7 @@ beforeEach(() => {
   // #441/#456: the best-effort cascade resolves `{degraded}`, so the reset has
   // to restore that shape — `undefined` made the adapter read `.degraded` off
   // nothing, which is a mock artefact rather than a real failure mode.
-  wideTableSoftDeleteMock.mockResolvedValue({ degraded: false, marked: 0 });
+  wideTableSoftDeleteMock.mockResolvedValue({ degraded: false, deleted: 0 });
   fetchWorkbookForSyncMock.mockReset();
   commitMock.mockReset();
   assertSyncEligibleIdentityMock.mockReset();

@@ -47,10 +47,10 @@ export const entityRecordClearProcessor: TypedJobProcessor<
         tx
       );
     if (count === 0) return 0;
-    // #450/#451: tombstone the wide rows in the SAME tx via a server-side
-    // join — a crash between the two writes must never leave live wide rows
-    // pointing at dead records.
-    await DbService.repository.wideTable.markDeletedByConnectorEntity(
+    // #451: delete the wide rows in the SAME tx via a server-side join — a
+    // crash between the two writes must never leave wide rows pointing at
+    // dead records.
+    await DbService.repository.wideTable.deleteByConnectorEntity(
       connectorEntityId,
       tx
     );

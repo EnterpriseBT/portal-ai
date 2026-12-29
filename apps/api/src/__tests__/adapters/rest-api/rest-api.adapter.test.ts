@@ -82,7 +82,10 @@ const softDeleteBeforeWatermarkMock =
 const updateInstanceMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 // #441/#456/#450: the reap mark is best-effort + self-healing; a clean run
 // reports `degraded: false`. Named so #1164 can assert a truncated run skips it.
-const markDeletedMock = jest.fn(async () => ({ degraded: false, marked: 0 }));
+const deleteWideRowsMock = jest.fn(async () => ({
+  degraded: false,
+  deleted: 0,
+}));
 const findColumnDefinitionsMock = jest.fn<
   (orgId: string) => Promise<
     Array<{
@@ -120,7 +123,7 @@ jest.unstable_mockModule("../../../services/db.service.js", () => ({
         upsertMany: upsertWideManyMock,
         // #441/#456/#450: the reap mark is best-effort + self-healing; a clean
         // run reports `degraded: false`.
-        markDeletedFromRecordsBestEffort: markDeletedMock,
+        deleteFromRecordsBestEffort: deleteWideRowsMock,
         selectMissingWideRowIds: jest.fn(async () => []),
       },
     },
@@ -2942,7 +2945,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
     softDeleteBeforeWatermarkMock.mockReset();
     softDeleteBeforeWatermarkMock.mockResolvedValue([]);
-    markDeletedMock.mockClear();
+    deleteWideRowsMock.mockClear();
     updateInstanceMock.mockReset();
     updateInstanceMock.mockResolvedValue(undefined);
   });
@@ -3005,7 +3008,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
       sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN,
     });
     // Nothing synthetic was reaped, so no cascade.
-    expect(markDeletedMock).not.toHaveBeenCalled();
+    expect(deleteWideRowsMock).not.toHaveBeenCalled();
     expect(result.recordCounts.deleted).toBe(0);
     const truncated = [
       {
@@ -3046,7 +3049,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
 
     expect(result.truncated).toBeUndefined();
     expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(1);
-    expect(markDeletedMock).toHaveBeenCalledTimes(1);
+    expect(deleteWideRowsMock).toHaveBeenCalledTimes(1);
     expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
   });
 
@@ -3227,7 +3230,7 @@ describe("restApiAdapter.syncInstance — repeated source ids (#1308)", () => {
     bulkUpdateSyncedAtMock.mockResolvedValue(0);
     softDeleteBeforeWatermarkMock.mockReset();
     softDeleteBeforeWatermarkMock.mockResolvedValue([]);
-    markDeletedMock.mockClear();
+    deleteWideRowsMock.mockClear();
     updateInstanceMock.mockReset();
     updateInstanceMock.mockResolvedValue(undefined);
   });

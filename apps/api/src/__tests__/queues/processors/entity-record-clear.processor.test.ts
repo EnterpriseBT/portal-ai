@@ -17,7 +17,7 @@ import type { Job as BullJob } from "bullmq";
 
 const mockSoftDeleteByConnectorEntityId =
   jest.fn<(...a: unknown[]) => Promise<number>>();
-const mockMarkDeletedByConnectorEntity = jest
+const mockDeleteWideByConnectorEntity = jest
   .fn<(...a: unknown[]) => Promise<void>>()
   .mockResolvedValue(undefined);
 const mockDbTransaction = jest
@@ -32,7 +32,7 @@ jest.unstable_mockModule("../../../services/db.service.js", () => ({
         softDeleteByConnectorEntityId: mockSoftDeleteByConnectorEntityId,
       },
       wideTable: {
-        markDeletedByConnectorEntity: mockMarkDeletedByConnectorEntity,
+        deleteByConnectorEntity: mockDeleteWideByConnectorEntity,
       },
     },
   },
@@ -74,12 +74,12 @@ function createMockBullJob(): BullJob {
 
 beforeEach(() => {
   mockSoftDeleteByConnectorEntityId.mockReset();
-  mockMarkDeletedByConnectorEntity.mockReset().mockResolvedValue(undefined);
+  mockDeleteWideByConnectorEntity.mockReset().mockResolvedValue(undefined);
   mockDbTransaction.mockClear();
 });
 
 describe("entityRecordClearProcessor (#453)", () => {
-  it("soft-deletes the records then marks the wide table, both on the same transaction", async () => {
+  it("soft-deletes the records then deletes their wide rows, both on the same transaction", async () => {
     mockSoftDeleteByConnectorEntityId.mockResolvedValue(7);
 
     await entityRecordClearProcessor(createMockBullJob());
@@ -90,9 +90,9 @@ describe("entityRecordClearProcessor (#453)", () => {
       "user-1",
       "mock-tx"
     );
-    // The wide-table tombstone must ride the SAME tx — a crash between the
+    // The wide-row delete must ride the SAME tx — a crash between the
     // two writes would otherwise leave live wide rows for dead records.
-    expect(mockMarkDeletedByConnectorEntity).toHaveBeenCalledWith(
+    expect(mockDeleteWideByConnectorEntity).toHaveBeenCalledWith(
       "ce-453",
       "mock-tx"
     );
@@ -106,13 +106,13 @@ describe("entityRecordClearProcessor (#453)", () => {
     ).resolves.toEqual({ deleted: 400_920 });
   });
 
-  it("skips the wide-table mark when nothing was deleted", async () => {
+  it("skips the wide-row delete when nothing was deleted", async () => {
     mockSoftDeleteByConnectorEntityId.mockResolvedValue(0);
 
     await expect(
       entityRecordClearProcessor(createMockBullJob())
     ).resolves.toEqual({ deleted: 0 });
-    expect(mockMarkDeletedByConnectorEntity).not.toHaveBeenCalled();
+    expect(mockDeleteWideByConnectorEntity).not.toHaveBeenCalled();
   });
 
   it("propagates a repository throw — BullMQ owns the retry", async () => {

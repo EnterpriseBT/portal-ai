@@ -157,10 +157,10 @@ describe("a write to a deleted record's key (#1442)", () => {
 
   /**
    * `k-1` and `k-2` written, then `k-2` deleted as the product deletes.
-   * `unmarked` leaves the deleted record's wide row live, as a reap whose
-   * best-effort mark failed does until the next reap.
+   * `leftBehind` deletes only the record and keeps its wide row, as a reap
+   * whose best-effort wide-row delete failed does until the next reap.
    */
-  async function seed(opts: { unmarked?: boolean } = {}) {
+  async function seed(opts: { leftBehind?: boolean } = {}) {
     const { userId, organizationId } = await seedUserAndOrg(
       db,
       "auth0|deleted-source-id-rewrite"
@@ -182,17 +182,17 @@ describe("a write to a deleted record's key (#1442)", () => {
       { sourceKey: "k-2", value: { [e.noi]: 2 } },
     ]);
     const deletedId = (await recordsFor(e.entityId, "k-2"))[0]!.id;
-    await RecordBatchWriteService.deleteMany(db as unknown as DbClient, {
-      connectorEntityId: e.entityId,
-      recordIds: [deletedId],
-      userId,
-    });
-    if (opts.unmarked) {
-      await db.execute(
-        sql.raw(
-          `UPDATE "${e.table}" SET "deleted" = NULL WHERE "entity_record_id" = '${deletedId}'`
-        )
-      );
+    if (opts.leftBehind) {
+      await db
+        .update(entityRecords)
+        .set({ deleted: Date.now(), deletedBy: userId } as never)
+        .where(eq(entityRecords.id, deletedId));
+    } else {
+      await RecordBatchWriteService.deleteMany(db as unknown as DbClient, {
+        connectorEntityId: e.entityId,
+        recordIds: [deletedId],
+        userId,
+      });
     }
     return { userId, organizationId, deletedId, ...e, upsert };
   }
@@ -212,13 +212,13 @@ describe("a write to a deleted record's key (#1442)", () => {
   async function wideRowsFor(table: string, sourceId: string) {
     return (await db.execute(
       sql.raw(
-        `SELECT "entity_record_id", "deleted" FROM "${table}" WHERE "source_id" = '${sourceId}' ORDER BY "deleted" NULLS FIRST`
+        `SELECT "entity_record_id" FROM "${table}" WHERE "source_id" = '${sourceId}'`
       )
-    )) as unknown as Array<{ entity_record_id: string; deleted: unknown }>;
+    )) as unknown as Array<{ entity_record_id: string }>;
   }
 
-  /** One live record and its live wide row, and the tombstone untouched. */
-  async function expectNewRecordBesideTombstone(
+  /** One live record with the key's only wide row; the deleted record kept. */
+  async function expectNewRecordBesideDeleted(
     t: { entityId: string; table: string; deletedId: string },
     sourceId: string
   ) {
@@ -228,21 +228,16 @@ describe("a write to a deleted record's key (#1442)", () => {
     expect(live[0]!.id).not.toBe(t.deletedId);
     expect(records.find((r) => r.id === t.deletedId)?.deleted).not.toBeNull();
 
-    const wide = await wideRowsFor(t.table, sourceId);
-    expect(wide).toHaveLength(2);
-    expect(wide[0]).toMatchObject({
-      entity_record_id: live[0]!.id,
-      deleted: null,
-    });
-    expect(wide[1]!.entity_record_id).toBe(t.deletedId);
-    expect(wide[1]!.deleted).not.toBeNull();
+    expect(await wideRowsFor(t.table, sourceId)).toEqual([
+      { entity_record_id: live[0]!.id },
+    ]);
   }
 
-  const variants: Array<[string, { unmarked?: boolean }]> = [
+  const variants: Array<[string, { leftBehind?: boolean }]> = [
     ["", {}],
     [
-      " when the deleted record's wide row was left unmarked",
-      { unmarked: true },
+      " when the deleted record's wide row was left behind",
+      { leftBehind: true },
     ],
   ];
 
@@ -254,7 +249,7 @@ describe("a write to a deleted record's key (#1442)", () => {
         { sourceKey: "k-1", value: { [t.noi]: 10 } },
         { sourceKey: "k-2", value: { [t.noi]: 20 } },
       ]);
-      await expectNewRecordBesideTombstone(t, "k-2");
+      await expectNewRecordBesideDeleted(t, "k-2");
     }
   );
 
@@ -298,7 +293,7 @@ describe("a write to a deleted record's key (#1442)", () => {
         ],
         db as unknown as DbClient
       );
-      await expectNewRecordBesideTombstone(t, "k-2");
+      await expectNewRecordBesideDeleted(t, "k-2");
     }
   );
 
@@ -308,6 +303,6 @@ describe("a write to a deleted record's key (#1442)", () => {
     await t.upsert([{ sourceKey: "k-2", value: { [t.noi]: 30 } }]);
     const records = await recordsFor(t.entityId, "k-2");
     expect(records.filter((r) => r.deleted == null)).toHaveLength(1);
-    expect(await wideRowsFor(t.table, "k-2")).toHaveLength(2);
+    expect(await wideRowsFor(t.table, "k-2")).toHaveLength(1);
   });
 });

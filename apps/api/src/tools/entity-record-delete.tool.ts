@@ -119,14 +119,13 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
               tx,
               deletedAt
             );
-            // #450, as the REST delete does: mark each entity's wide rows
-            // deleted in the same transaction, or the record stays in every
-            // query, chart and map (#1232 walk).
+            // As the REST delete does: delete each entity's wide rows in the
+            // same transaction, or the record stays in every query, chart and
+            // map (#1232 walk).
             for (const [connectorEntityId, groupItems] of groups) {
-              await DbService.repository.wideTable.markDeletedByEntityRecordIds(
+              await DbService.repository.wideTable.deleteByEntityRecordIds(
                 connectorEntityId,
                 groupItems.map((item) => item.entityRecordId),
-                deletedAt,
                 tx
               );
             }

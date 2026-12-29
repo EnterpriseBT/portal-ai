@@ -387,7 +387,7 @@ export class WideTableRepository {
    * is not preserved — Postgres decides.
    *
    * Chunked at `WIDE_TABLE_CHUNK_SIZE` for the same reason as
-   * `markDeletedByEntityRecordIds` (#436). Every chunk's rows are
+   * `deleteByEntityRecordIds` (#436). Every chunk's rows are
    * accumulated before returning, so the caller still sees one complete
    * result set — a partial read would be wrong, not merely slower.
    */
@@ -414,15 +414,14 @@ export class WideTableRepository {
   }
 
   /**
-   * #1442: mark deleted the live rows under these keys whose record is
-   * deleted, before a write inserts a row under one of them. The key index
-   * holds one live row per key, and a reap's best-effort mark
-   * (`markDeletedFromRecordsBestEffort`) can leave a deleted record's row
-   * live until the next reap; without this, a new record under its key would
-   * fail the write with a duplicate key. One indexed UPDATE per chunk, which
-   * normally changes nothing.
+   * #1442: delete the wide rows under these keys whose record is deleted,
+   * before a write inserts a row under one of them. A reap's best-effort
+   * delete (`deleteFromRecordsBestEffort`) can leave a deleted record's row
+   * in place until the next reap; without this, a new record under its key
+   * would fail the write with a duplicate key. One indexed DELETE per chunk,
+   * which normally removes nothing.
    */
-  async markRowsOfDeletedRecordsForKeys(
+  async deleteRowsOfDeletedRecordsForKeys(
     connectorEntityId: string,
     sourceIds: ReadonlyArray<string>,
     client: DbClient = db
@@ -435,10 +434,9 @@ export class WideTableRepository {
         sql`, `
       );
       await (client as typeof db).execute(sql`
-        UPDATE ${table} w SET "deleted" = er."deleted"
-        FROM "entity_records" er
+        DELETE FROM ${table} w
+        USING "entity_records" er
         WHERE w."source_id" IN (${keys})
-          AND w."deleted" IS NULL
           AND er."id" = w."entity_record_id"
           AND er."deleted" IS NOT NULL
       `);
@@ -535,7 +533,7 @@ export class WideTableRepository {
 
     for (let i = 0; i < rows.length; i += WIDE_TABLE_CHUNK_SIZE) {
       const chunk = rows.slice(i, i + WIDE_TABLE_CHUNK_SIZE);
-      await this.markRowsOfDeletedRecordsForKeys(
+      await this.deleteRowsOfDeletedRecordsForKeys(
         connectorEntityId,
         chunk.map((row) => String(row["source_id"])),
         client
@@ -915,25 +913,25 @@ export class WideTableRepository {
   }
 
   /**
-   * Mark the wide rows for the given entity-record ids soft-deleted, chunked
-   * (#436, #450). An `UPDATE … SET "deleted" = <deletedAt>` rather than a
-   * `DELETE`: the row persists as a tombstone so the session view can filter
-   * `w.deleted IS NULL` locally instead of joining `entity_records` (#450).
+   * Delete the wide rows for the given entity-record ids, chunked (#436).
+   * The `entity_records` rows keep the soft-deleted records for retention;
+   * the wide row is only their projection, and a view reads every row its
+   * table holds (#1470).
    *
    * Throws on failure. The **bounded request paths** (UI delete, layout) call
    * this inside the same transaction as the `entity_records` soft-delete, so
    * record + wide state commit together — zero orphan window. The unbounded
-   * **reap** uses `markDeletedFromRecordsBestEffort` below instead, to avoid a
+   * **reap** uses `deleteFromRecordsBestEffort` below instead, to avoid a
    * giant transaction.
    *
    * An entity whose wide table doesn't exist yet (its best-effort
-   * `ensureTable` failed) has no rows to mark, so this is a no-op rather than
-   * a `relation does not exist` that rolls back the record delete (#1232).
+   * `ensureTable` failed) has no rows to delete, so this is a no-op rather
+   * than a `relation does not exist` that rolls back the record delete
+   * (#1232).
    */
-  async markDeletedByEntityRecordIds(
+  async deleteByEntityRecordIds(
     connectorEntityId: string,
     ids: ReadonlyArray<string>,
-    deletedAt: number,
     client: DbClient = db
   ): Promise<void> {
     if (ids.length === 0) return;
@@ -946,118 +944,106 @@ export class WideTableRepository {
         sql`, `
       );
       await (client as typeof db).execute(
-        sql`UPDATE ${sql.raw(tableName)} SET "deleted" = ${deletedAt}
-            WHERE "entity_record_id" IN (${idList}) AND "deleted" IS NULL`
+        sql`DELETE FROM ${sql.raw(tableName)}
+            WHERE "entity_record_id" IN (${idList})`
       );
     }
   }
 
   /**
-   * Mark **every** wide row for `connectorEntityId` whose `entity_records`
-   * row is soft-deleted, in a single server-side join `UPDATE … FROM
+   * Delete **every** wide row for `connectorEntityId` whose `entity_records`
+   * row is soft-deleted, in a single server-side join `DELETE … USING
    * entity_records` — ids never leave Postgres (#451). This is the bounded
    * delete-all cascade: the caller soft-deletes the entity's records
    * (`entityRecords.softDeleteByConnectorEntityId`) and then calls this inside
    * the **same transaction**, so record + wide state commit together with a
-   * zero orphan window (#450). The wide tombstone inherits `er.deleted`, so
-   * both sides carry the same timestamp.
+   * zero orphan window.
    *
    * One statement, not chunked — it mirrors the record side, whose
    * `softDeleteByConnectorEntityId` is itself one unbounded `UPDATE`; both run
    * in the caller's tx, so locks are held until commit regardless of chunking.
    * (The out-of-transaction reap that runs standalone is
-   * `markDeletedFromRecords` below, which chunks for exactly that reason.)
+   * `deleteFromRecords` below, which chunks for exactly that reason.)
    *
-   * Distinct from `markDeletedByEntityRecordIds`, which stays for the reap /
+   * Distinct from `deleteByEntityRecordIds`, which stays for the request /
    * layout callers that legitimately hold a bounded id list.
    */
-  async markDeletedByConnectorEntity(
+  async deleteByConnectorEntity(
     connectorEntityId: string,
     client: DbClient = db
   ): Promise<void> {
     const tableName = `"${this.tableName(connectorEntityId)}"`;
     await (client as typeof db).execute(
-      sql`UPDATE ${sql.raw(tableName)} w
-          SET "deleted" = er."deleted"
-          FROM "entity_records" er
+      sql`DELETE FROM ${sql.raw(tableName)} w
+          USING "entity_records" er
           WHERE er."id" = w."entity_record_id"
             AND er."connector_entity_id" = ${connectorEntityId}
-            AND er."deleted" IS NOT NULL
-            AND w."deleted" IS NULL`
+            AND er."deleted" IS NOT NULL`
     );
   }
 
   /**
-   * Self-healing reap mark (#450): mark every wide row whose `entity_records`
-   * row is soft-deleted but whose own `deleted` is still NULL, in chunks, by a
-   * server-side join `UPDATE … FROM entity_records` — ids never leave Postgres.
+   * Self-healing reap: delete every wide row whose `entity_records` row is
+   * soft-deleted, in chunks, by a server-side join — ids never leave
+   * Postgres.
    *
-   * This is NOT keyed to a specific reap's id set: it re-marks *any* unmarked
-   * orphan each run, so a failed mark (or a pre-existing best-effort-cascade
-   * orphan from before #450) converges on the next reap. It is deliberately
-   * not wrapped in the watermark soft-delete transaction — that reap can touch
-   * 100Ks of rows, and #440/#441/#456 split it from the cascade to avoid a
-   * giant transaction. Residual window: sub-second within the reap flow.
+   * This is NOT keyed to a specific reap's id set: it removes *any* such row
+   * each run, so a failed delete converges on the next reap. It is
+   * deliberately not wrapped in the watermark soft-delete transaction — that
+   * reap can touch 100Ks of rows, and #440/#441/#456 split it from the
+   * cascade to avoid a giant transaction. Residual window: sub-second within
+   * the reap flow.
    *
-   * Terminates for the same reason as `softDeleteBeforeWatermark`: each chunk
-   * sets `deleted`, and the candidate predicate requires `deleted IS NULL`, so
-   * every pass strictly shrinks the remaining set.
+   * Terminates because each chunk deletes the rows its candidate query
+   * selects, so every pass strictly shrinks the remaining set.
    */
-  async markDeletedFromRecords(
+  async deleteFromRecords(
     connectorEntityId: string,
     client: DbClient = db
   ): Promise<number> {
     const tableName = `"${this.tableName(connectorEntityId)}"`;
     let total = 0;
     for (;;) {
-      const marked = (await (client as typeof db).execute(
-        sql`UPDATE ${sql.raw(tableName)} w
-            SET "deleted" = er."deleted"
-            FROM "entity_records" er
-            WHERE er."id" = w."entity_record_id"
-              AND er."deleted" IS NOT NULL
-              AND w."deleted" IS NULL
-              AND w."entity_record_id" IN (
-                SELECT w2."entity_record_id"
-                FROM ${sql.raw(tableName)} w2
-                JOIN "entity_records" er2 ON er2."id" = w2."entity_record_id"
-                WHERE er2."deleted" IS NOT NULL AND w2."deleted" IS NULL
-                LIMIT ${WIDE_TABLE_CHUNK_SIZE}
-              )
+      const deleted = (await (client as typeof db).execute(
+        sql`DELETE FROM ${sql.raw(tableName)} w
+            WHERE w."entity_record_id" IN (
+              SELECT w2."entity_record_id"
+              FROM ${sql.raw(tableName)} w2
+              JOIN "entity_records" er2 ON er2."id" = w2."entity_record_id"
+              WHERE er2."deleted" IS NOT NULL
+              LIMIT ${WIDE_TABLE_CHUNK_SIZE}
+            )
             RETURNING w."entity_record_id"`
       )) as unknown as Array<{ entity_record_id: string }>;
-      if (marked.length === 0) break;
-      total += marked.length;
+      if (deleted.length === 0) break;
+      total += deleted.length;
     }
     return total;
   }
 
   /**
-   * Best-effort wrapper over `markDeletedFromRecords` for the reap path
+   * Best-effort wrapper over `deleteFromRecords` for the reap path
    * (#441/#456 posture): a sync whose data landed must not report `failed`
-   * because the mirror mark could not complete. `degraded: true` surfaces the
-   * staleness on the result; the next reap's self-healing mark re-attempts.
+   * because the wide-row delete could not complete. `degraded: true`
+   * surfaces the staleness on the result; the next reap re-attempts.
    */
-  async markDeletedFromRecordsBestEffort(
+  async deleteFromRecordsBestEffort(
     connectorEntityId: string,
     client: DbClient = db
-  ): Promise<{ degraded: boolean; marked: number }> {
+  ): Promise<{ degraded: boolean; deleted: number }> {
     try {
-      const marked = await this.markDeletedFromRecords(
-        connectorEntityId,
-        client
-      );
-      return { degraded: false, marked };
+      const deleted = await this.deleteFromRecords(connectorEntityId, client);
+      return { degraded: false, deleted };
     } catch (err) {
       logger.error(
         {
-          event: "wide-table.reap-mark-failed",
+          event: "wide-table.reap-delete-failed",
           connectorEntityId,
           err,
         },
-        "Reap mark failed — wide rows for reaped records stay live until the next reap re-marks them (self-heals)"
+        "Reap delete failed — wide rows for reaped records stay until the next reap deletes them (self-heals)"
       );
-      return { degraded: true, marked: 0 };
+      return { degraded: true, deleted: 0 };
     }
   }
 }

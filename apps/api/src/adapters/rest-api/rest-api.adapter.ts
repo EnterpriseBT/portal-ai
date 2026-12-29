@@ -734,7 +734,7 @@ async function syncOneEndpoint(
       );
     const truncatedCascade =
       reapedSynthetic.length > 0
-        ? await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
+        ? await DbService.repository.wideTable.deleteFromRecordsBestEffort(
             endpoint.entity.id
           )
         : { degraded: false };
@@ -771,7 +771,7 @@ async function syncOneEndpoint(
   // wide-table write on this path already degrades; this was the one that
   // did not. The staleness rides out on `mirrorDegraded` instead.
   const cascade =
-    await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
+    await DbService.repository.wideTable.deleteFromRecordsBestEffort(
       endpoint.entity.id
     );
 

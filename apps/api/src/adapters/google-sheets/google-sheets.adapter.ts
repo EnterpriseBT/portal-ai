@@ -163,7 +163,7 @@ export const googleSheetsAdapter: ConnectorAdapter = {
       // whose records already landed.
       if (reaped.length > 0) {
         const cascade =
-          await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
+          await DbService.repository.wideTable.deleteFromRecordsBestEffort(
             connectorEntityId
           );
         if (cascade.degraded) mirrorDegraded = true;

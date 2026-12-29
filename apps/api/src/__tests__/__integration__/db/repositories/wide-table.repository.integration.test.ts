@@ -3,8 +3,8 @@
  *
  * Each test reconciles a connector entity (the only DDL path) so the
  * `er__<id>` table is created with the expected columns, then exercises
- * the new write surface (`upsertMany`, `markDeletedByEntityRecordIds`,
- * `markDeletedFromRecords`, `selectByEntityRecordIds`) and asserts on what
+ * the new write surface (`upsertMany`, `deleteByEntityRecordIds`,
+ * `deleteFromRecords`, `selectByEntityRecordIds`) and asserts on what
  * landed on disk.
  *
  * `entity_records` rows are inserted by hand because the wide-table FK
@@ -471,14 +471,20 @@ describe("WideTableRepository integration tests", () => {
     expect(rows[0]!.c_stage).toBe(stageDate.toISOString());
   });
 
-  /** Read the raw `deleted` column for one wide row (selectAll doesn't project it). */
-  async function readDeleted(recordId: string): Promise<number | null> {
+  /** Whether one wide row is on disk (selectAll reads every row). */
+  async function hasWideRow(recordId: string): Promise<boolean> {
     const rows = (await db.execute(
-      sql`SELECT "deleted" FROM ${sql.raw(`"er__${entityId}"`)} WHERE "entity_record_id" = ${recordId}`
-    )) as unknown as Array<{ deleted: number | string | null }>;
-    // postgres-js returns bigint columns as strings.
-    const v = rows[0]?.deleted;
-    return v == null ? null : Number(v);
+      sql`SELECT 1 FROM ${sql.raw(`"er__${entityId}"`)} WHERE "entity_record_id" = ${recordId}`
+    )) as unknown as unknown[];
+    return rows.length > 0;
+  }
+
+  /** Whether the record's `entity_records` row is still on disk. */
+  async function hasRecord(recordId: string): Promise<boolean> {
+    const rows = (await db.execute(
+      sql`SELECT 1 FROM "entity_records" WHERE "id" = ${recordId}`
+    )) as unknown as unknown[];
+    return rows.length > 0;
   }
 
   async function seedTwoWideRows(
@@ -507,46 +513,38 @@ describe("WideTableRepository integration tests", () => {
     ]);
   }
 
-  // ── Case 6 — markDeletedByEntityRecordIds marks (persists) rows (#450) ──
+  // ── Case 6 — deleteByEntityRecordIds removes the wide row (#1470) ──
 
-  it("markDeletedByEntityRecordIds marks the row deleted without removing it", async () => {
+  it("deleteByEntityRecordIds removes the wide row and keeps the record", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
 
-    const ts = Date.now();
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], ts);
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
 
-    // Row persists (both still on disk) — a tombstone, not a hard delete.
-    const rows = (await repo.selectAll(entityId, db)) as Array<
-      Record<string, unknown>
-    >;
-    expect(rows).toHaveLength(2);
-    // r1 carries the deleted timestamp; r2 stays live.
-    expect(await readDeleted(r1)).toBe(ts);
-    expect(await readDeleted(r2)).toBeNull();
+    // A soft-deleted record keeps its entity_records row for retention; only
+    // the wide row (the projection views read) goes.
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r2)).toBe(true);
+    expect(await hasRecord(r1)).toBe(true);
   });
 
-  // ── Case 7 — markDeletedByEntityRecordIds handles missing ids ──
+  // ── Case 7 — deleteByEntityRecordIds handles missing ids ──
 
-  it("markDeletedByEntityRecordIds is a no-op for missing ids", async () => {
+  it("deleteByEntityRecordIds is a no-op for missing ids", async () => {
     await expect(
-      repo.markDeletedByEntityRecordIds(
-        entityId,
-        ["does-not-exist"],
-        Date.now()
-      )
+      repo.deleteByEntityRecordIds(entityId, ["does-not-exist"])
     ).resolves.toBeUndefined();
   });
 
-  // ── Case 6b — upsertMany clears deleted on resurrection (#450) ──
+  // ── Case 6b — upsertMany re-inserts a resurrected record (#1470) ──
 
-  it("upsertMany clears deleted when a marked source_id is re-upserted", async () => {
+  it("upsertMany re-inserts the wide row when a deleted source_id comes back", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], Date.now());
-    expect(await readDeleted(r1)).not.toBeNull();
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
+    expect(await hasWideRow(r1)).toBe(false);
 
     // Resurrection: the same PK is re-upserted (findBySourceIds reuses it).
     await repo.upsertMany(entityId, [
@@ -559,34 +557,68 @@ describe("WideTableRepository integration tests", () => {
       },
     ]);
 
-    expect(await readDeleted(r1)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(true);
   });
 
-  // ── Case 6c — markDeletedFromRecords self-heals orphans (#450) ──
+  // ── Case 6f — a new record under a deleted record's key writes (#1442) ──
 
-  it("markDeletedFromRecords marks wide rows whose record is soft-deleted", async () => {
+  it("upsertMany writes a new record under a deleted record's key", async () => {
     const r1 = generateId();
     const r2 = generateId();
-    // r1's entity_record is soft-deleted, but its wide row is still unmarked
-    // (the orphan state a failed best-effort cascade would leave).
+    // r1's record is deleted, its wide row left behind (a failed best-effort
+    // reap); a new record r3 arrives under r1's key.
     await seedTwoWideRows(r1, r2, { deleted: Date.now() });
-    expect(await readDeleted(r1)).toBeNull();
+    const r3 = generateId();
+    await insertEntityRecord(r3, "src-1");
 
-    const marked = await repo.markDeletedFromRecords(entityId, db);
+    await repo.upsertMany(entityId, [
+      {
+        entity_record_id: r3,
+        organization_id: orgId,
+        synced_at: Date.now(),
+        is_valid: true,
+        source_id: "src-1",
+      },
+    ]);
 
-    expect(marked).toBe(1);
-    expect(await readDeleted(r1)).not.toBeNull();
-    expect(await readDeleted(r2)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r3)).toBe(true);
   });
 
-  // ── Case 6e — markDeletedByConnectorEntity: bounded delete-all cascade (#451) ──
+  // ── Case 6c — deleteFromRecords self-heals orphans ──
 
-  it("markDeletedByConnectorEntity marks every orphaned wide row, inheriting er.deleted", async () => {
+  it("deleteFromRecords removes wide rows whose record is soft-deleted", async () => {
+    const r1 = generateId();
+    const r2 = generateId();
+    // r1's entity_record is soft-deleted, but its wide row is still there
+    // (the orphan state a failed best-effort reap would leave).
+    await seedTwoWideRows(r1, r2, { deleted: Date.now() });
+    expect(await hasWideRow(r1)).toBe(true);
+
+    const deleted = await repo.deleteFromRecords(entityId, db);
+
+    expect(deleted).toBe(1);
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r2)).toBe(true);
+  });
+
+  it("deleteFromRecordsBestEffort reports the rows it deleted", async () => {
+    const r1 = generateId();
+    const r2 = generateId();
+    await seedTwoWideRows(r1, r2, { deleted: Date.now() });
+
+    await expect(
+      repo.deleteFromRecordsBestEffort(entityId, db)
+    ).resolves.toEqual({ degraded: false, deleted: 1 });
+  });
+
+  // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
+
+  it("deleteByConnectorEntity removes every wide row whose record is deleted", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
-    // Both records soft-deleted (as softDeleteByConnectorEntityId would leave
-    // them) with distinct timestamps, so the join is proven to inherit per row.
+    // Both records soft-deleted, as softDeleteByConnectorEntityId leaves them.
     await db.execute(
       sql`UPDATE "entity_records" SET "deleted" = 1000 WHERE "id" = ${r1}`
     );
@@ -594,27 +626,27 @@ describe("WideTableRepository integration tests", () => {
       sql`UPDATE "entity_records" SET "deleted" = 2000 WHERE "id" = ${r2}`
     );
 
-    await repo.markDeletedByConnectorEntity(entityId, db);
+    await repo.deleteByConnectorEntity(entityId, db);
 
-    expect(await readDeleted(r1)).toBe(1000);
-    expect(await readDeleted(r2)).toBe(2000);
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r2)).toBe(false);
+    expect(await hasRecord(r1)).toBe(true);
   });
 
-  it("markDeletedByConnectorEntity is a no-op while the records are live", async () => {
+  it("deleteByConnectorEntity is a no-op while the records are live", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
 
-    await repo.markDeletedByConnectorEntity(entityId, db);
+    await repo.deleteByConnectorEntity(entityId, db);
 
-    // Nothing orphaned → both wide rows stay live.
-    expect(await readDeleted(r1)).toBeNull();
-    expect(await readDeleted(r2)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(true);
+    expect(await hasWideRow(r2)).toBe(true);
   });
 
-  // ── Case 6d — retention purge cascade-drains wide tombstones (#450) ──
+  // ── Case 6d — retention purge leaves no wide row behind ──
 
-  it("retention purge cascade-drains wide tombstones past the window", async () => {
+  it("retention purge of a deleted record leaves no wide row", async () => {
     const r1 = generateId();
     // An entity_records tombstone deleted long ago (past any window).
     await insertEntityRecord(r1, "src-1", { deleted: 1000, deletedBy: "test" });
@@ -627,12 +659,8 @@ describe("WideTableRepository integration tests", () => {
         source_id: "src-1",
       },
     ]);
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], 1000);
-    expect(await readDeleted(r1)).not.toBeNull();
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
 
-    // The #442 purge hard-deletes the entity_records tombstone; the wide
-    // table's ON DELETE CASCADE removes the wide tombstone with it — so wide
-    // tombstones are governed by the same retention window, no separate purge.
     const { entityRecordsRepo } =
       await import("../../../../db/repositories/entity-records.repository.js");
     const purged = await entityRecordsRepo.purgeTombstonedBefore(
@@ -642,11 +670,8 @@ describe("WideTableRepository integration tests", () => {
       db
     );
     expect(purged).toBeGreaterThanOrEqual(1);
-
-    const rows = (await repo.selectAll(entityId, db)) as Array<
-      Record<string, unknown>
-    >;
-    expect(rows.find((row) => row.entity_record_id === r1)).toBeUndefined();
+    expect(await hasRecord(r1)).toBe(false);
+    expect(await hasWideRow(r1)).toBe(false);
   });
 
   // ── Case 8 — selectByEntityRecordIds returns the requested set ───
@@ -992,16 +1017,15 @@ describe("WideTableRepository integration tests", () => {
         c_amount: 100,
       },
     ]);
-    // Soft-delete the entity_records row AND mark the wide row (#450: the real
-    // delete paths do both, so fetchProjectedRows filters the wide row locally
-    // without joining entity_records).
+    // Soft-delete the entity_records row AND remove the wide row, as the real
+    // delete paths do.
     const { entityRecords: entityRecordsTable } =
       await import("../../../../db/schema/index.js");
     const drizzleSql = (await import("drizzle-orm")).sql;
     await db.execute(
       drizzleSql`UPDATE ${entityRecordsTable} SET deleted = ${now}, deleted_by = 'test' WHERE id = ${r1}`
     );
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], now);
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
 
     const rows = await repo.fetchProjectedRows(entityId, ["amount"], {
       organizationId: orgId,

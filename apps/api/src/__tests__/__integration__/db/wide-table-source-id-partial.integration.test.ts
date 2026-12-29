@@ -20,7 +20,6 @@ import postgres from "postgres";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { BulkTransformService } from "../../../services/bulk-transform.service.js";
-import { RecordBatchWriteService } from "../../../services/record-batch-write.service.js";
 import { wideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import {
@@ -174,7 +173,8 @@ describe("0173 wide-table-source-id-partial (#1442)", () => {
   /**
    * A table as it was before #1442: `k-1`..`k-3` written under the old full
    * key index. `k-2`'s record is deleted with its wide row left live (the
-   * drift a failed mark leaves); `k-3` is deleted as the product deletes.
+   * drift a failed mark left); `k-3` is deleted as the product then did,
+   * which kept its wide row with `deleted` set.
    */
   async function seedOldTable() {
     const { userId, organizationId } = await seedUserAndOrg(
@@ -217,11 +217,17 @@ describe("0173 wide-table-source-id-partial (#1442)", () => {
       .update(entityRecords)
       .set({ deleted: driftedAt, deletedBy: userId } as never)
       .where(eq(entityRecords.id, await idOf("k-2")));
-    await RecordBatchWriteService.deleteMany(db as unknown as DbClient, {
-      connectorEntityId: e.entityId,
-      recordIds: [await idOf("k-3")],
-      userId,
-    });
+    const k3 = await idOf("k-3");
+    const k3DeletedAt = Date.now() - 1_000;
+    await db
+      .update(entityRecords)
+      .set({ deleted: k3DeletedAt, deletedBy: userId } as never)
+      .where(eq(entityRecords.id, k3));
+    await db.execute(
+      sql.raw(
+        `UPDATE "${e.table}" SET "deleted" = ${k3DeletedAt} WHERE "entity_record_id" = '${k3}'`
+      )
+    );
     return { ...e, index, driftedAt, upsert };
   }
 
@@ -266,7 +272,6 @@ describe("0173 wide-table-source-id-partial (#1442)", () => {
 
   it("lets a write add a new record under a deleted record's key", async () => {
     const t = await seedOldTable();
-    await expect(t.upsert(["k-3"])).rejects.toThrow();
 
     await runMigration();
     await t.upsert(["k-2", "k-3"]);

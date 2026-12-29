@@ -153,7 +153,7 @@ describe("RecordBatchWriteService (#1304)", () => {
   });
 
   describe("deleteMany", () => {
-    it("soft-deletes the records and marks their wide rows with one stamp", async () => {
+    it("soft-deletes the records with one stamp and deletes their wide rows", async () => {
       f = await seedRecordEntity(db, "auth0|batch-delete");
       const ids = await f.insertRecords([
         { data: { label: "A" } },
@@ -177,17 +177,14 @@ describe("RecordBatchWriteService (#1304)", () => {
       expect(byId.get(ids[1])!.deleted).toBe(stamp);
       expect(byId.get(ids[0])!.deletedBy).toBe(f.userId);
       expect(byId.get(ids[2])!.deleted).toBeNull();
-      // The wide rows carry the record's stamp; the kept one has none.
-      const stamps = (await db.execute(
-        sql`SELECT "entity_record_id" AS id, "deleted" FROM ${sql.raw(`"${wideTableRepo.tableName(f.connectorEntityId)}"`)} WHERE "entity_record_id" IN (${sql.join(
+      // The deleted records' wide rows are gone; the kept one stays.
+      const wide = (await db.execute(
+        sql`SELECT "entity_record_id" AS id FROM ${sql.raw(`"${wideTableRepo.tableName(f.connectorEntityId)}"`)} WHERE "entity_record_id" IN (${sql.join(
           ids.map((id) => sql`${id}`),
           sql`, `
         )})`
-      )) as unknown as Array<{ id: string; deleted: string | number | null }>;
-      const wideStamp = new Map(stamps.map((r) => [r.id, r.deleted]));
-      expect(Number(wideStamp.get(ids[0]))).toBe(stamp);
-      expect(Number(wideStamp.get(ids[1]))).toBe(stamp);
-      expect(wideStamp.get(ids[2])).toBeNull();
+      )) as unknown as Array<{ id: string }>;
+      expect(wide.map((r) => r.id)).toEqual([ids[2]]);
     });
 
     it("leaves a record on another entity alone", async () => {
