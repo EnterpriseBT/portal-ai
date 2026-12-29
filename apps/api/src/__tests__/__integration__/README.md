@@ -116,6 +116,10 @@ postgres-test:
 
 The data is stored in tmpfs (RAM) for faster test execution and automatic cleanup on restart.
 
+## A Database per Worktree
+
+Each run empties its database first, so two checkouts must not share one. When `apps/api/.env.test` exists, setup reads `INTEGRATION_TEST_DATABASE_URL` and `REDIS_URL` from it; a variable already set in the shell wins. The main checkout and CI have no such file and use `portal_ai_test`. The file is git-ignored, and the database it names must already exist.
+
 ## Troubleshooting
 
 ### Connection Refused
