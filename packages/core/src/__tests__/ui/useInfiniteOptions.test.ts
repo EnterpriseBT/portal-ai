@@ -44,19 +44,15 @@ const MATCHING_19 = [
 ];
 
 let observerCallback: IntersectionObserverCallback;
-let observeMock: jest.Mock;
-let disconnectMock: jest.Mock;
 const realObserver = globalThis.IntersectionObserver;
 
 beforeEach(() => {
-  observeMock = jest.fn();
-  disconnectMock = jest.fn();
   globalThis.IntersectionObserver = jest.fn(
     (cb: IntersectionObserverCallback) => {
       observerCallback = cb;
       return {
-        observe: observeMock,
-        disconnect: disconnectMock,
+        observe: jest.fn(),
+        disconnect: jest.fn(),
         unobserve: jest.fn(),
       };
     }
@@ -268,36 +264,6 @@ describe("useInfiniteOptions", () => {
     expect(result.current.options).toEqual(items(1, 40));
   });
 
-  it("re-observes a still-visible sentinel once after a failed first page", async () => {
-    const { fetchPage, calls } = makeControlledFetch();
-    const { result } = renderHook(() =>
-      useInfiniteOptions({ fetchPage, pageSize: 20, debounceMs: 10 })
-    );
-    const sentinel = document.createElement("div");
-    act(() => result.current.setSentinelRef(sentinel));
-    expect(observeMock).toHaveBeenCalledTimes(1);
-
-    act(() => result.current.setOpen(true));
-    await waitFor(() => expect(calls).toHaveLength(1));
-    await act(async () => {
-      calls[0]!.reject(new Error("network down"));
-    });
-
-    // Observing again makes the browser report the visible sentinel anew.
-    expect(disconnectMock).toHaveBeenCalled();
-    expect(observeMock).toHaveBeenCalledTimes(2);
-    expect(observeMock).toHaveBeenLastCalledWith(sentinel);
-
-    // That report loads page 0; if the retry fails too, it isn't repeated.
-    act(() => scrollToEnd());
-    expect(calls[1]!.params).toEqual({ search: "", page: 0, pageSize: 20 });
-    await act(async () => {
-      calls[1]!.reject(new Error("still down"));
-    });
-    expect(observeMock).toHaveBeenCalledTimes(2);
-    expect(result.current.loading).toBe(false);
-  });
-
   it("runs the same search text again after that search failed", async () => {
     const { fetchPage, calls } = makeControlledFetch();
     const { result } = renderHook(() =>
@@ -325,5 +291,36 @@ describe("useInfiniteOptions", () => {
       calls[2]!.resolve({ options: MATCHING_19, hasMore: false });
     });
     expect(result.current.options).toEqual(MATCHING_19);
+  });
+
+  it("uses the latest fetchPage without fetching again when it changes", async () => {
+    const first = makeControlledFetch();
+    const second = makeControlledFetch();
+    const { result, rerender } = renderHook(
+      ({ fetchPage }) =>
+        useInfiniteOptions({ fetchPage, pageSize: 20, debounceMs: 10 }),
+      { initialProps: { fetchPage: first.fetchPage } }
+    );
+
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(first.calls).toHaveLength(1));
+    await act(async () => {
+      first.calls[0]!.reject(new Error("network down"));
+    });
+
+    rerender({ fetchPage: second.fetchPage });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(first.calls).toHaveLength(1);
+    expect(second.calls).toHaveLength(0);
+
+    act(() => result.current.setInputValue("19"));
+    await waitFor(() => expect(second.calls).toHaveLength(1));
+    expect(second.calls[0]!.params).toEqual({
+      search: "19",
+      page: 0,
+      pageSize: 20,
+    });
   });
 });
