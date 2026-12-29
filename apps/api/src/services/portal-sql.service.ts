@@ -89,7 +89,7 @@ import {
   functionTypeError,
   parsePortalSql,
   periodSetError,
-  rowSafeSelect,
+  rowSafeStatement,
   type ViewColumnTypes,
 } from "./portal-sql-parse.util.js";
 import {
@@ -547,12 +547,15 @@ export function viewSafeWithoutBarrier(
   geometryColumn: string
 ): string | null {
   if (!build.barrierViewColumns?.size) return null;
-  const safe = rowSafeSelect(
+  const safe = rowSafeStatement(
     parsePortalSql(cleanedSql).statement,
     build.barrierViewColumns
   );
-  return safe?.columns.get(geometryColumn)?.startsWith("geometry")
-    ? safe.view
+  return safe &&
+    !safe.spatial &&
+    safe.views.length === 1 &&
+    safe.columns.get(geometryColumn)?.startsWith("geometry")
+    ? safe.views[0]!
     : null;
 }
 

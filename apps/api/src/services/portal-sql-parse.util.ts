@@ -379,11 +379,13 @@ function computeNeedsImplicitLimit(stmt: Node): boolean {
 /** #1419: column name → Postgres type, as a session view exposes it. */
 export type ViewColumnTypes = ReadonlyMap<string, string>;
 
-export interface RowSafeSelect {
-  /** The one view it reads. */
-  view: string;
+export interface RowSafeStatement {
+  /** Every session view it reads, each once. */
+  views: ReadonlyArray<string>;
   /** Its output columns and their types. */
   columns: ViewColumnTypes;
+  /** True when it joins two views or has a spatial condition (#1470). */
+  spatial: boolean;
 }
 
 /** Types whose comparison with a constant can't fail on a value. */
@@ -430,20 +432,31 @@ const ROW_SAFE_SELECT_KEYS: ReadonlySet<string> = new Set([
   "targetList",
   "fromClause",
   "whereClause",
+  "groupClause",
+  "sortClause",
   "limitOption",
   "op",
 ]);
 
-/** The rows a SELECT reads from, under the name its columns may be
- *  qualified with. */
-interface RowSafeScope extends RowSafeSelect {
+/** One view (or sub-select over one) a SELECT reads, under the name its
+ *  columns may be qualified with. */
+interface RowSafeSource {
   name: string | null;
+  view: string;
+  columns: ViewColumnTypes;
+}
+
+/** The sources a SELECT reads: one, or the two sides of a join (#1470). */
+interface RowSafeScope {
+  sources: ReadonlyArray<RowSafeSource>;
+  /** Set when a spatial condition is seen. */
+  spatial: boolean;
 }
 
 /**
- * #1419: is `statement` a SELECT that cannot fail on any row, so that it may
- * run without its view's `security_barrier`? Returns the view it reads and
- * its output columns, or null.
+ * #1419, #1470: is `statement` a SELECT that cannot fail on any row, so that
+ * the views it reads may run without their `security_barrier`? Returns the
+ * views it reads and its output columns, or null.
  *
  * It lists what is allowed, and anything it doesn't recognize is refused, so
  * new syntax is unsafe until someone adds it here. Allowed: bare columns (or
@@ -451,11 +464,25 @@ interface RowSafeScope extends RowSafeSelect {
  * and a WHERE of comparisons between a scalar column and constants. A
  * constant is converted once, before any row is read. A column compared with
  * another isn't allowed: Postgres may convert one of them on every row.
+ *
+ * #1470 adds the join form: two views joined (inner or left) on one spatial
+ * condition between them, with `count(*)`, a GROUP BY of columns and an
+ * ORDER BY of output columns; and spatial conditions between 4326 shapes in
+ * a WHERE. A spatial condition is safe only on a database whose spatial
+ * library passed the shape check, which the caller decides with `spatial`.
  */
-export function rowSafeSelect(
+export function rowSafeStatement(
   statement: Node,
   views: ReadonlyMap<string, ViewColumnTypes>
-): RowSafeSelect | null {
+): RowSafeStatement | null {
+  return rowSafeSelectOf(statement, views, false);
+}
+
+function rowSafeSelectOf(
+  statement: Node,
+  views: ReadonlyMap<string, ViewColumnTypes>,
+  nested: boolean
+): RowSafeStatement | null {
   const select = statement.SelectStmt as Node | undefined;
   if (!select) return null;
   if (Object.keys(select).some((k) => !ROW_SAFE_SELECT_KEYS.has(k))) {
@@ -463,15 +490,22 @@ export function rowSafeSelect(
   }
   if (select.op !== "SETOP_NONE") return null;
   if (select.limitOption !== "LIMIT_OPTION_DEFAULT") return null;
+  if (nested && (select.groupClause || select.sortClause)) return null;
   const from = (select.fromClause as Node[] | undefined) ?? [];
   if (from.length !== 1) return null;
-  const scope = rowSafeScope(from[0]!, views);
+  const scope = rowSafeFrom(from[0]!, views, nested);
   if (!scope) return null;
   if (
     select.whereClause &&
     !isRowSafeCondition(select.whereClause as Node, scope)
   ) {
     return null;
+  }
+  const group = (select.groupClause as Node[] | undefined) ?? [];
+  if (group.length > 0) {
+    // A GROUP BY belongs to the join form only.
+    if (scope.sources.length !== 2) return null;
+    if (!group.every((g) => rowSafeColumn(g, scope) !== null)) return null;
   }
 
   const columns = new Map<string, string>();
@@ -482,25 +516,41 @@ export function rowSafeSelect(
       indirection?: unknown;
     };
     if (!val || indirection) return null;
-    const added: ReadonlyArray<readonly [string, string]> | null = isStarOf(
-      val,
-      scope
-    )
-      ? [...scope.columns]
-      : outputColumn(val, name, scope);
+    const added: ReadonlyArray<readonly [string, string]> | null =
+      !nested && isCountStar(val)
+        ? [[name ?? "count", "bigint"]]
+        : (starColumns(val, scope) ?? outputColumn(val, name, scope));
     if (!added) return null;
     for (const [column, type] of added) {
       if (columns.has(column)) return null;
       columns.set(column, type);
     }
   }
-  return { view: scope.view, columns };
+
+  for (const sort of (select.sortClause as Node[] | undefined) ?? []) {
+    const by = sort.SortBy as
+      | { node?: Node; useOp?: unknown; [k: string]: unknown }
+      | undefined;
+    if (!by?.node || by.useOp) return null;
+    const fields = (by.node.ColumnRef as { fields?: Node[] } | undefined)
+      ?.fields;
+    const byOutput = fields?.length === 1 && columns.has(str(fields[0]));
+    if (!byOutput && !isCountStar(by.node)) return null;
+  }
+
+  return {
+    views: [...new Set(scope.sources.map((s) => s.view))],
+    columns,
+    spatial: scope.spatial || scope.sources.length === 2,
+  };
 }
 
-function rowSafeScope(
+function rowSafeSource(
   from: Node,
-  views: ReadonlyMap<string, ViewColumnTypes>
-): RowSafeScope | null {
+  views: ReadonlyMap<string, ViewColumnTypes>,
+  allowSubselect: boolean,
+  scope: { spatial: boolean }
+): RowSafeSource | null {
   const aliasOf = (alias: unknown) =>
     alias as { aliasname?: string; colnames?: unknown } | undefined;
   if (from.RangeVar) {
@@ -521,7 +571,7 @@ function rowSafeScope(
       columns,
     };
   }
-  if (from.RangeSubselect) {
+  if (from.RangeSubselect && allowSubselect) {
     const range = from.RangeSubselect as {
       lateral?: boolean;
       subquery?: Node;
@@ -529,36 +579,111 @@ function rowSafeScope(
     };
     const alias = aliasOf(range.alias);
     if (range.lateral || !range.subquery || alias?.colnames) return null;
-    const inner = rowSafeSelect(range.subquery, views);
-    return inner && { ...inner, name: alias?.aliasname ?? null };
+    const inner = rowSafeSelectOf(range.subquery, views, true);
+    if (!inner || inner.views.length !== 1) return null;
+    if (inner.spatial) scope.spatial = true;
+    return {
+      name: alias?.aliasname ?? null,
+      view: inner.views[0]!,
+      columns: inner.columns,
+    };
   }
   return null;
 }
 
-/** The fields of `c` or `scope.c`, without the scope's name; null for
- *  anything else. */
-function unqualifiedField(node: Node, scope: RowSafeScope): Node | null {
-  const fields = (node.ColumnRef as { fields?: Node[] } | undefined)?.fields;
-  if (!fields) return null;
-  if (fields.length === 1) return fields[0]!;
-  return fields.length === 2 && scope.name && str(fields[0]) === scope.name
-    ? fields[1]!
-    : null;
+const JOIN_KEYS: ReadonlySet<string> = new Set([
+  "jointype",
+  "larg",
+  "rarg",
+  "quals",
+]);
+
+function rowSafeFrom(
+  from: Node,
+  views: ReadonlyMap<string, ViewColumnTypes>,
+  nested: boolean
+): RowSafeScope | null {
+  const scope: { sources: RowSafeSource[]; spatial: boolean } = {
+    sources: [],
+    spatial: false,
+  };
+  if (!from.JoinExpr) {
+    const source = rowSafeSource(from, views, true, scope);
+    if (!source) return null;
+    scope.sources.push(source);
+    return scope;
+  }
+  // #1470: the join form. Two views, inner or left, on one spatial
+  // condition between them; no USING, NATURAL, name or nesting.
+  if (nested) return null;
+  const join = from.JoinExpr as Node;
+  if (Object.keys(join).some((k) => !JOIN_KEYS.has(k))) return null;
+  if (join.jointype !== "JOIN_INNER" && join.jointype !== "JOIN_LEFT") {
+    return null;
+  }
+  const left = rowSafeSource(join.larg as Node, views, false, scope);
+  const right = rowSafeSource(join.rarg as Node, views, false, scope);
+  if (!left || !right || left.name === right.name) return null;
+  scope.sources.push(left, right);
+  const args = join.quals ? spatialArgs(join.quals as Node) : null;
+  if (!args) return null;
+  const sides = args.map((a) => geometryColumnSource(a, scope));
+  if (!sides[0] || !sides[1] || sides[0] === sides[1]) return null;
+  scope.spatial = true;
+  return scope;
 }
 
-const isStarOf = (node: Node, scope: RowSafeScope): boolean =>
-  unqualifiedField(node, scope)?.A_Star !== undefined;
+/** The source a column reference resolves to and the column's name and type:
+ *  `c` when exactly one source has it, `name.c` for a source by its name. A
+ *  name no source (or more than one) has is refused, which rules out a
+ *  whole-row reference and `row.function` notation. */
+function resolveColumn(
+  node: Node,
+  scope: RowSafeScope
+): { source: RowSafeSource; name: string; type: string } | null {
+  const fields = (node.ColumnRef as { fields?: Node[] } | undefined)?.fields;
+  if (!fields) return null;
+  let candidates: ReadonlyArray<RowSafeSource>;
+  let field: Node;
+  if (fields.length === 1) {
+    candidates = scope.sources;
+    field = fields[0]!;
+  } else if (fields.length === 2) {
+    const qualifier = str(fields[0]);
+    candidates = scope.sources.filter((s) => s.name === qualifier);
+    field = fields[1]!;
+  } else {
+    return null;
+  }
+  const name = str(field);
+  const matches = candidates.filter((s) => s.columns.has(name));
+  if (matches.length !== 1) return null;
+  return { source: matches[0]!, name, type: matches[0]!.columns.get(name)! };
+}
 
-/** A bare reference to one of the scope's columns: its name and type. A name
- *  the scope doesn't have is refused, which rules out a whole-row reference
- *  and `row.function` notation. */
+/** `*` (every source's columns) or `name.*` (one source's). */
+function starColumns(
+  node: Node,
+  scope: RowSafeScope
+): ReadonlyArray<readonly [string, string]> | null {
+  const fields = (node.ColumnRef as { fields?: Node[] } | undefined)?.fields;
+  if (!fields || fields[fields.length - 1]?.A_Star === undefined) return null;
+  if (fields.length === 1) {
+    return scope.sources.flatMap((s) => [...s.columns]);
+  }
+  if (fields.length !== 2) return null;
+  const qualifier = str(fields[0]);
+  const source = scope.sources.filter((s) => s.name === qualifier);
+  return source.length === 1 ? [...source[0]!.columns] : null;
+}
+
+/** A bare reference to one of the scope's columns: its name and type. */
 function rowSafeColumn(
   node: Node,
   scope: RowSafeScope
 ): readonly [string, string] | null {
-  const name = str(unqualifiedField(node, scope));
-  const type = scope.columns.get(name);
-  return type === undefined ? null : [name, type];
+  const column = resolveColumn(node, scope);
+  return column && [column.name, column.type];
 }
 
 function outputColumn(
@@ -570,6 +695,168 @@ function outputColumn(
   return column && [[name ?? column[0], column[1]]];
 }
 
+/** A plain call by an unqualified name: no star, DISTINCT, FILTER, OVER,
+ *  ORDER BY or VARIADIC. */
+function plainCall(node: Node): { name: string; args: Node[] } | null {
+  const call = node.FuncCall as Record<string, unknown> | undefined;
+  if (!call) return null;
+  if (
+    Object.keys(call).some(
+      (k) => !["funcname", "args", "funcformat", "location"].includes(k)
+    )
+  ) {
+    return null;
+  }
+  const funcname = call.funcname as Node[] | undefined;
+  if (funcname?.length !== 1) return null;
+  return {
+    name: str(funcname[0]).toLowerCase(),
+    args: (call.args as Node[] | undefined) ?? [],
+  };
+}
+
+/** `count(*)`, nothing else. */
+function isCountStar(node: Node): boolean {
+  const call = node.FuncCall as Record<string, unknown> | undefined;
+  if (!call || call.agg_star !== true) return false;
+  if (
+    Object.keys(call).some(
+      (k) => !["funcname", "agg_star", "funcformat", "location"].includes(k)
+    )
+  ) {
+    return false;
+  }
+  const funcname = call.funcname as Node[] | undefined;
+  return funcname?.length === 1 && str(funcname[0]).toLowerCase() === "count";
+}
+
+/** An integer or decimal literal's value; null for anything else. */
+function numberLiteral(node: Node): number | null {
+  const c = node.A_Const as
+    | {
+        ival?: { ival?: number };
+        fval?: { fval?: string };
+        [k: string]: unknown;
+      }
+    | undefined;
+  if (!c) return null;
+  if (Object.keys(c).some((k) => !["ival", "fval", "location"].includes(k))) {
+    return null;
+  }
+  if (c.ival) return c.ival.ival ?? 0;
+  if (c.fval?.fval !== undefined) {
+    const n = Number(c.fval.fval);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+const isSrid4326 = (node: Node | undefined) =>
+  !!node && numberLiteral(node) === 4326;
+
+/** A constant shape in SRID 4326, in one of the four spellings allowed. */
+function isGeometryConstant(node: Node): boolean {
+  const cast = node.TypeCast as
+    | { arg?: Node; typeName?: { names?: Node[]; typmods?: unknown } }
+    | undefined;
+  if (cast) {
+    const text = (cast.arg?.A_Const as { sval?: { sval?: string } } | undefined)
+      ?.sval?.sval;
+    const names = cast.typeName?.names ?? [];
+    return (
+      text !== undefined &&
+      /^srid=4326;/i.test(text) &&
+      !cast.typeName?.typmods &&
+      names.length === 1 &&
+      str(names[0]).toLowerCase() === "geometry"
+    );
+  }
+  const call = plainCall(node);
+  if (!call) return false;
+  const { name, args } = call;
+  const numbers = (ns: Node[]) => ns.every((n) => numberLiteral(n) !== null);
+  switch (name) {
+    case "st_geomfromtext":
+      return (
+        args.length === 2 &&
+        (args[0]!.A_Const as { sval?: unknown } | undefined)?.sval !==
+          undefined &&
+        isSrid4326(args[1])
+      );
+    case "st_setsrid": {
+      const point = args.length === 2 && plainCall(args[0]!);
+      return (
+        !!point &&
+        point.name === "st_makepoint" &&
+        point.args.length === 2 &&
+        numbers(point.args) &&
+        isSrid4326(args[1])
+      );
+    }
+    case "st_makeenvelope":
+      return (
+        args.length === 5 && numbers(args.slice(0, 4)) && isSrid4326(args[4])
+      );
+    default:
+      return false;
+  }
+}
+
+const GEOMETRY_4326 = /^geometry\([A-Za-z]+, ?4326\)$/;
+
+/** The source of a 4326 shape column; null for anything else. */
+function geometryColumnSource(
+  node: Node,
+  scope: RowSafeScope
+): RowSafeSource | null {
+  const column = resolveColumn(node, scope);
+  return column && GEOMETRY_4326.test(column.type) ? column.source : null;
+}
+
+/** The predicates the join form and a WHERE may use, by argument count. */
+const SPATIAL_PREDICATES: ReadonlyMap<string, number> = new Map([
+  ["st_intersects", 2],
+  ["st_contains", 2],
+  ["st_within", 2],
+  ["st_dwithin", 3],
+]);
+
+/** The two shape arguments of a spatial predicate, its distance (if any)
+ *  checked; null for anything else. */
+function spatialArgs(node: Node): [Node, Node] | null {
+  const expr = node.A_Expr as
+    | { kind?: string; name?: Node[]; lexpr?: Node; rexpr?: Node }
+    | undefined;
+  if (expr) {
+    return expr.kind === "AEXPR_OP" &&
+      expr.name?.length === 1 &&
+      str(expr.name[0]) === "&&" &&
+      expr.lexpr &&
+      expr.rexpr
+      ? [expr.lexpr, expr.rexpr]
+      : null;
+  }
+  const call = plainCall(node);
+  if (!call || SPATIAL_PREDICATES.get(call.name) !== call.args.length) {
+    return null;
+  }
+  if (call.name === "st_dwithin") {
+    const distance = numberLiteral(call.args[2]!);
+    if (distance === null || distance < 0) return null;
+  }
+  return [call.args[0]!, call.args[1]!];
+}
+
+/** #1470: a spatial predicate between two 4326 shapes, each a column of the
+ *  scope or a constant. */
+function isSpatialCondition(node: Node, scope: RowSafeScope): boolean {
+  const args = spatialArgs(node);
+  if (!args) return false;
+  return args.every(
+    (a) => geometryColumnSource(a, scope) !== null || isGeometryConstant(a)
+  );
+}
+
 function isRowSafeCondition(node: Node, scope: RowSafeScope): boolean {
   if (node.BoolExpr) {
     const { args } = node.BoolExpr as { args?: Node[] };
@@ -578,6 +865,11 @@ function isRowSafeCondition(node: Node, scope: RowSafeScope): boolean {
   if (node.NullTest) {
     const { arg } = node.NullTest as { arg?: Node };
     return !!arg && rowSafeColumn(arg, scope) !== null;
+  }
+  if (spatialArgs(node)) {
+    if (!isSpatialCondition(node, scope)) return false;
+    (scope as { spatial: boolean }).spatial = true;
+    return true;
   }
   if (!node.A_Expr) return false;
 
