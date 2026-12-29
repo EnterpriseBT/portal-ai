@@ -69,6 +69,28 @@ describe("JobsService.create — lost-execution field (#464)", () => {
   });
 });
 
+describe("JobsService.insertRow — waiting reason (#1459)", () => {
+  beforeEach(() => {
+    mockJobsCreate.mockClear();
+  });
+
+  it("creates a job with no waiting reason, so model.parse() accepts it", async () => {
+    await expect(
+      JobsService.insertRow("user-1", {
+        organizationId: "org-1",
+        type: "system_check",
+        metadata: {},
+      })
+    ).resolves.toBeDefined();
+
+    const inserted = mockJobsCreate.mock.calls[0]![0] as Record<
+      string,
+      unknown
+    >;
+    expect(inserted.waitingReason).toBeNull();
+  });
+});
+
 describe("JobsService.insertRow / dispatch (#769)", () => {
   beforeEach(() => {
     mockJobsCreate.mockClear();

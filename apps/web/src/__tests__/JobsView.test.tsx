@@ -51,6 +51,7 @@ const makeJob = (overrides: Partial<Job> = {}): Job => ({
   maxAttempts: 3,
   lostExecutions: 0,
   lockScopes: [],
+  waitingReason: null,
   created: 1710000000000,
   createdBy: "user-1",
   updated: 1710000060000,

@@ -7,6 +7,7 @@ import {
   JobSchema,
   JobStatusEnum,
   JobTypeEnum,
+  JobWaitingReasonEnum,
 } from "../models/job.model.js";
 import {
   PaginatedResponsePayloadSchema,
@@ -132,6 +133,9 @@ export const JobUpdateEventSchema = z.object({
    *  stops, after the cancel. Set while the stream waits for that result: a
    *  client keeps listening until an event arrives without it. */
   resultPending: z.boolean().optional(),
+  /** #1459: set on the event that announces a job deferred under its
+   *  organization's cap; omitted otherwise. */
+  waitingReason: JobWaitingReasonEnum.nullable().optional(),
 });
 
 export type JobUpdateEvent = z.infer<typeof JobUpdateEventSchema>;

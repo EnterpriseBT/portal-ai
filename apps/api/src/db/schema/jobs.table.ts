@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  check,
   index,
   integer,
   jsonb,
@@ -81,11 +82,27 @@ export const jobs = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    // Why a `pending` job hasn't started (#1459): `org_limit` while the
+    // worker defers it under its organization's per-key cap. Cleared when
+    // the job starts. NULL otherwise, including a job no worker has picked
+    // up yet. Text with a CHECK rather than a pgEnum, so a later value is a
+    // constraint swap instead of an `ALTER TYPE … ADD VALUE`.
+    waitingReason: text("waiting_reason", { enum: ["org_limit"] }),
   },
   (table) => [
     // Only live jobs lock, so only live rows are indexed.
     index("jobs_lock_scopes_live_idx")
       .using("gin", table.lockScopes)
       .where(sql`${table.status} NOT IN ('completed', 'failed', 'cancelled')`),
+    // The worker counts an organization's running jobs under one cap key on
+    // every activation (#1459). Only running rows are indexed, so the count
+    // reads a handful of entries, not the organization's whole job history.
+    index("jobs_org_type_active_idx")
+      .on(table.organizationId, table.type)
+      .where(sql`${table.status} = 'active'`),
+    check(
+      "jobs_waiting_reason_check",
+      sql`${table.waitingReason} IN ('org_limit')`
+    ),
   ]
 );

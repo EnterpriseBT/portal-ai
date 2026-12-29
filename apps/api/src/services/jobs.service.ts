@@ -107,6 +107,10 @@ export class JobsService {
       // the insert, so the field must be set here too (#464).
       lostExecutions: 0,
       lockScopes: jobLockScopes(params.type, params.metadata).map(lockScopeKey),
+      // A new job isn't waiting on anything yet; the worker sets a reason
+      // when it defers the job (#1459). Required by the model, like
+      // `lostExecutions`.
+      waitingReason: null,
       maxAttempts,
     });
 

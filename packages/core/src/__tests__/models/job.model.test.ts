@@ -1,4 +1,6 @@
 import {
+  JOB_CAP_KEY,
+  JOB_QUEUE_CLASS,
   JobModel,
   JobModelFactory,
   JobProgressDetailSchema,
@@ -40,6 +42,7 @@ function buildValidJob(overrides: Partial<Job> = {}): Partial<Job> {
     lostExecutions: 0,
     lockScopes: [],
     progressDetail: null,
+    waitingReason: null,
     ...overrides,
   };
 }
@@ -112,6 +115,42 @@ describe("JobSchema", () => {
     const { lockScopes: _omit, ...withoutLockScopes } = buildValidJob();
     const result = JobSchema.safeParse(withoutLockScopes);
     expect(result.success).toBe(false);
+  });
+});
+
+describe("JobSchema.waitingReason (#1459)", () => {
+  it("accepts null and org_limit", () => {
+    expect(JobSchema.safeParse(buildValidJob()).success).toBe(true);
+    expect(
+      JobSchema.safeParse(buildValidJob({ waitingReason: "org_limit" })).success
+    ).toBe(true);
+  });
+
+  it("rejects any other reason", () => {
+    expect(
+      JobSchema.safeParse(buildValidJob({ waitingReason: "capacity" as never }))
+        .success
+    ).toBe(false);
+  });
+});
+
+describe("JOB_QUEUE_CLASS and JOB_CAP_KEY (#1459)", () => {
+  const BULK = ["bulk_transform", "bulk_geocode", "bulk_action", "sql_query"];
+
+  it("puts the four bulk types in the bulk class and every other type in pipeline", () => {
+    for (const type of JobTypeEnum.options) {
+      expect(JOB_QUEUE_CLASS[type]).toBe(
+        BULK.includes(type) ? "bulk" : "pipeline"
+      );
+    }
+  });
+
+  it("caps sql_query under its own key and every other type under its class", () => {
+    for (const type of JobTypeEnum.options) {
+      expect(JOB_CAP_KEY[type]).toBe(
+        type === "sql_query" ? "query" : JOB_QUEUE_CLASS[type]
+      );
+    }
   });
 });
 
@@ -278,6 +317,7 @@ describe("JobModelFactory", () => {
         lostExecutions: 0,
         lockScopes: [],
         progressDetail: null,
+        waitingReason: null,
         updated: null,
         updatedBy: null,
         deleted: null,

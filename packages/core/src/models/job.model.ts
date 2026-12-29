@@ -969,6 +969,54 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   bulk_action: "Bulk action",
 };
 
+// --- Queue classes and per-org caps (#1459) ---
+
+/**
+ * Which queue and worker a job type runs on. `bulk` work (agent-driven bulk
+ * writes and long queries) runs on its own worker, so it can never fill the
+ * slots syncs, imports and system jobs need; `pipeline` keeps the worker whose
+ * concurrency bounds the XLSX/CSV parsers' memory. Exhaustive, so a new job
+ * type fails type-check until it's classed.
+ */
+export const JobQueueClassEnum = z.enum(["bulk", "pipeline"]);
+export type JobQueueClass = z.infer<typeof JobQueueClassEnum>;
+
+export const JOB_QUEUE_CLASS: Record<JobType, JobQueueClass> = {
+  bulk_transform: "bulk",
+  bulk_geocode: "bulk",
+  bulk_action: "bulk",
+  sql_query: "bulk",
+  connector_sync: "pipeline",
+  file_upload_parse: "pipeline",
+  layout_plan_commit: "pipeline",
+  entity_record_clear: "pipeline",
+  revalidation: "pipeline",
+  dissolve_precompute: "pipeline",
+  entity_data_delete: "pipeline",
+  system_check: "pipeline",
+};
+
+/**
+ * The count a job type is capped under: an organization may have at most
+ * its cap of `active` jobs per key, fleet-wide. A type's class, except
+ * `sql_query`, which has its own key so an agent turn awaiting a query never
+ * waits behind the organization's running bulk transform.
+ */
+export const JobCapKeyEnum = z.enum(["bulk", "query", "pipeline"]);
+export type JobCapKey = z.infer<typeof JobCapKeyEnum>;
+
+export const JOB_CAP_KEY: Record<JobType, JobCapKey> = {
+  ...JOB_QUEUE_CLASS,
+  sql_query: "query",
+};
+
+/**
+ * Why a `pending` job hasn't started, when the worker knows: `org_limit` =
+ * its organization already has its cap of running jobs under the same key.
+ * A job no worker has picked up yet has no reason stored.
+ */
+export const JobWaitingReasonEnum = z.enum(["org_limit"]);
+
 // --- Lock scopes (#769) ---
 
 /**
@@ -1112,6 +1160,10 @@ export const JobSchema = CoreSchema.extend({
   // `jobLockScopes` at creation. No Zod default, like `lostExecutions`: the
   // creation site sets it, and the DB column defaults to '{}'.
   lockScopes: z.array(z.string()),
+  // Why a `pending` job is waiting to start (#1459), written by the worker
+  // when it defers the job and cleared when the job starts. No Zod default,
+  // like `lostExecutions`: the creation site sets it explicitly.
+  waitingReason: JobWaitingReasonEnum.nullable(),
 });
 
 export type Job = z.infer<typeof JobSchema>;

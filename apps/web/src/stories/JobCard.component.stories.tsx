@@ -19,6 +19,7 @@ const baseJob: Job = {
   maxAttempts: 3,
   lostExecutions: 0,
   lockScopes: [],
+  waitingReason: null,
   progressDetail: null,
   created: 1710000000000,
   createdBy: "user-1",
