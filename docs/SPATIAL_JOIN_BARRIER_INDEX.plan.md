@@ -136,6 +136,8 @@ Each slice runs the same loop:
 
 **Risk:** the lock window (spec, Migration). Record it in the PR body so the release journal carries it, along with the read-only pre-release org check.
 
+**Release (decided 2026-12-29):** `deleted` is dropped in this release, and wide-table errors from old tasks are accepted while they drain; deploy at a quiet time. Pre-release, on prod: zero wide-table rows whose `organization_id` differs from their entity's (spec, Migration → Release).
+
 ---
 
 ## Slice 5 — Views that hide nothing drop guard and barrier

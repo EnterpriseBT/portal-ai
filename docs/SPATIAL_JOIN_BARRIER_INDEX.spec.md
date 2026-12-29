@@ -204,6 +204,8 @@ A second run finds no table with `deleted` and does nothing.
 
 **Rolling deploy.** Old tasks still read and write `deleted` until they drain. Their session reads and tombstone writes fail during that window. A table an old task creates is healed by the next `ensureTable`: boot reconcile, or that entity's next sync.
 
+**Release (decided 2026-12-29).** The migration shipped as `0175_wide-table-live-rows-only` (#1459 holds `0174`). `deleted` is dropped in this release. Wide-table reads and writes from old tasks fail until those tasks drain, and that is accepted; the deploy runs at a quiet time. Before the release, run the pre-release check above on prod: zero wide-table rows whose `organization_id` differs from their entity's.
+
 No seed change.
 
 ## TDD test plan
