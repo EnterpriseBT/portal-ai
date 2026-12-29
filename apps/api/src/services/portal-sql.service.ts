@@ -543,7 +543,7 @@ export interface SessionViewBuild {
  * Empty otherwise, and for SQL that doesn't parse.
  *
  * A statement with a spatial condition (a join of two views on one, or a
- * WHERE against a constant shape) qualifies only once
+ * WHERE against a point or envelope built from numbers) qualifies only once
  * {@link SpatialPredicateCheckService} has passed: the condition then
  * returns on every shape a wide table can hold.
  *

@@ -730,7 +730,7 @@ function isCountStar(node: Node): boolean {
   return funcname?.length === 1 && str(funcname[0]).toLowerCase() === "count";
 }
 
-/** An integer or decimal literal's value; null for anything else. */
+/** A finite integer or decimal literal's value; null for anything else. */
 function numberLiteral(node: Node): number | null {
   const c = node.A_Const as
     | {
@@ -754,35 +754,18 @@ function numberLiteral(node: Node): number | null {
 const isSrid4326 = (node: Node | undefined) =>
   !!node && numberLiteral(node) === 4326;
 
-/** A constant shape in SRID 4326, in one of the four spellings allowed. */
+/**
+ * A constant shape in SRID 4326 whose kind and coordinates the statement
+ * itself fixes: a point from two numbers, or an envelope from four (#1470).
+ * Each number is a finite literal. A shape written as text is valid SQL but
+ * isn't one of these, so it keeps the views' barriers.
+ */
 function isGeometryConstant(node: Node): boolean {
-  const cast = node.TypeCast as
-    | { arg?: Node; typeName?: { names?: Node[]; typmods?: unknown } }
-    | undefined;
-  if (cast) {
-    const text = (cast.arg?.A_Const as { sval?: { sval?: string } } | undefined)
-      ?.sval?.sval;
-    const names = cast.typeName?.names ?? [];
-    return (
-      text !== undefined &&
-      /^srid=4326;/i.test(text) &&
-      !cast.typeName?.typmods &&
-      names.length === 1 &&
-      str(names[0]).toLowerCase() === "geometry"
-    );
-  }
   const call = plainCall(node);
   if (!call) return false;
   const { name, args } = call;
   const numbers = (ns: Node[]) => ns.every((n) => numberLiteral(n) !== null);
   switch (name) {
-    case "st_geomfromtext":
-      return (
-        args.length === 2 &&
-        (args[0]!.A_Const as { sval?: unknown } | undefined)?.sval !==
-          undefined &&
-        isSrid4326(args[1])
-      );
     case "st_setsrid": {
       const point = args.length === 2 && plainCall(args[0]!);
       return (

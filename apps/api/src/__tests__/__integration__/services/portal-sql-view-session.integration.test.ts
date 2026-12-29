@@ -866,6 +866,34 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         expect(lifted).toEqual([]);
       });
 
+      it.each([
+        [
+          "a shape from text",
+          `ST_GeomFromText('POINT(0.001 0)', 4326)`,
+          [] as string[],
+        ],
+        [
+          "an EWKT shape",
+          `'SRID=4326;POINT(0.001 0)'::geometry`,
+          [] as string[],
+        ],
+        [
+          "a point built from numbers",
+          `ST_SetSRID(ST_MakePoint(0.001, 0), 4326)`,
+          ["parcels_view"],
+        ],
+      ])(
+        "a match against %s lifts the filtered view only when its shape is built from numbers, and still hides the row",
+        async (_label, shape, expected) => {
+          await setFilterSql(SQL_FILTER, ["name"]);
+          const { rows, lifted } = await run(
+            `SELECT "c_name" FROM parcels_view WHERE ST_Intersects("c_location", ${shape})`
+          );
+          expect(rows.map((r) => r.c_name)).toEqual(["near"]);
+          expect(lifted).toEqual(expected);
+        }
+      );
+
       it("a join of a filtered and an unfiltered view lifts the filtered one", async () => {
         await setFormFilter(FORM_FILTER);
         const { rows, lifted } = await run(JOINS[0]![1]);

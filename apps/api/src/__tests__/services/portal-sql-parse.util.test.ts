@@ -1089,14 +1089,6 @@ describe("rowSafeStatement: the join form and spatial conditions (#1470)", () =>
       `ST_Intersects(c_geom, ST_MakeEnvelope(-1, -1.5, 1, 1.5, 4326))`,
     ],
     [
-      "an EWKT shape",
-      `ST_Intersects(c_geom, 'SRID=4326;POINT(1 1)'::geometry)`,
-    ],
-    [
-      "a shape from text",
-      `ST_Contains(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4326), c_geom)`,
-    ],
-    [
       "a point",
       `ST_DWithin(c_geom, ST_SetSRID(ST_MakePoint(1.5, -2), 4326), 1000)`,
     ],
@@ -1105,6 +1097,50 @@ describe("rowSafeStatement: the join form and spatial conditions (#1470)", () =>
     const safe = check(`SELECT c_name FROM parcels WHERE ${cond}`);
     expect(safe?.views).toEqual(["parcels"]);
     expect(safe?.spatial).toBe(true);
+  });
+
+  // #1470: only a constant shape whose kind and coordinates are known from
+  // the statement itself lets the views run without their barriers. A shape
+  // written as text is still valid SQL; it just keeps them.
+  it.each([
+    [
+      "an EWKT shape",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, 'SRID=4326;POINT(1 1)'::geometry)`,
+    ],
+    [
+      "a shape from text",
+      `SELECT c_name FROM parcels WHERE ST_Contains(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4326), c_geom)`,
+    ],
+    [
+      "a shape from text with coordinates past any number",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, ST_GeomFromText('POINT(1e999 0)', 4326))`,
+    ],
+    [
+      "a shape from text in a join's WHERE",
+      `SELECT p.c_name ${JOIN} WHERE ST_Intersects(p.c_geom, ST_GeomFromText('POINT(1 1)', 4326))`,
+    ],
+    [
+      "an EWKT shape in a join's WHERE",
+      `SELECT p.c_name ${JOIN} WHERE ST_Intersects(z.c_area, 'SRID=4326;POINT(1 1)'::geometry)`,
+    ],
+    [
+      "a point past any number",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, ST_SetSRID(ST_MakePoint(1e999, 0), 4326))`,
+    ],
+    [
+      "an envelope past any number",
+      `SELECT c_name FROM parcels WHERE c_geom && ST_MakeEnvelope(0, 0, 1e999, 1, 4326)`,
+    ],
+  ])("keeps the barrier for a constant shape that is %s", (_label, query) => {
+    expect(check(query)).toBeNull();
+  });
+
+  it("passes a join's WHERE against a point or an envelope", () => {
+    expect(
+      check(
+        `SELECT p.c_name ${JOIN} WHERE ST_DWithin(p.c_geom, ST_SetSRID(ST_MakePoint(1, 1), 4326), 0.5) AND z.c_area && ST_MakeEnvelope(0, 0, 1, 1, 4326)`
+      )?.views
+    ).toEqual(["parcels", "zones"]);
   });
 
   it("passes a count and an order by an output column on one view", () => {
