@@ -2558,8 +2558,10 @@ const options: swaggerJsdoc.Options = {
                 'The scopes the job locks (#769): "entity:<id>" / "instance:<id>". Present on the connector, entity and column-definition running-jobs lists and in 409 ENTITY_LOCKED_BY_JOB details.',
             },
             waitingReason: {
-              type: ["string", "null"],
-              enum: ["org_limit", null],
+              oneOf: [
+                { type: "string", enum: ["org_limit"] },
+                { type: "null" },
+              ],
               description:
                 'Why a pending job hasn\'t started (#1459): "org_limit" while its organization runs its limit of jobs of its kind; null otherwise. Present wherever lockScopes is.',
             },
