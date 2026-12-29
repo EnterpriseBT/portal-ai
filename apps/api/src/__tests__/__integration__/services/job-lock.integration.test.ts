@@ -465,6 +465,49 @@ describe("JobLockService (#769)", () => {
       ]);
     });
 
+    // #1459: a job that hasn't started reads as waiting, in the lock
+    // alert's words, not as running.
+    it.each([
+      ["held back by its organization's limit", "org_limit", null],
+      ["no worker has started", null, null],
+    ])(
+      "a job %s reads as waiting to start",
+      async (_label, waitingReason, startedAt) => {
+        const id = await job("bulk_transform", [`entity:${E1}`], "pending");
+        await db
+          .update(schema.jobs)
+          .set({ waitingReason, startedAt } as never)
+          .where(eq(schema.jobs.id, id));
+        const err = await JobLockService.withUnlocked(
+          { kind: "record", connectorEntityId: E1 },
+          ctx(),
+          async () => "never"
+        ).catch((e) => e);
+        expect(err).toMatchObject({
+          status: 409,
+          code: ApiCode.ENTITY_LOCKED_BY_JOB,
+          message:
+            "Bulk transform is waiting to start on this entity. Try again when it finishes.",
+        });
+      }
+    );
+
+    it("a pending job retrying after a failed attempt still reads as running", async () => {
+      const id = await job("bulk_transform", [`entity:${E1}`], "pending");
+      await db
+        .update(schema.jobs)
+        .set({ startedAt: Date.now() })
+        .where(eq(schema.jobs.id, id));
+      const err = await JobLockService.withUnlocked(
+        { kind: "record", connectorEntityId: E1 },
+        ctx(),
+        async () => "never"
+      ).catch((e) => e);
+      expect(err.message).toBe(
+        "Bulk transform is running on this entity. Try again when it finishes."
+      );
+    });
+
     it("an instance-wide job reads as running on this connector", async () => {
       await job("connector_sync", [`instance:${I1}`]);
       const err = await JobLockService.withUnlocked(

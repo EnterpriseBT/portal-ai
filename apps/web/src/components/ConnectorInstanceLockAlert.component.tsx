@@ -9,8 +9,11 @@ import { Link } from "@tanstack/react-router";
 
 import type { RunningJobSummary } from "@portalai/core/contracts";
 
+import { isJobWaitingToStart } from "@portalai/core/models";
+
 import { runningJobLabel } from "../utils/running-job-label.util";
 import { joinRunningJobLabels } from "../utils/running-job-label.util";
+import { lockVerb } from "../utils/running-job-label.util";
 import { isOlderThan } from "../utils/relative-time.util";
 import { DateTimeText } from "@portalai/core/ui";
 import { type DisplayZone } from "@portalai/core/utils";
@@ -52,7 +55,8 @@ export interface ConnectorInstanceLockAlertUIProps {
  * line linking to the job detail view, where the Cancel affordance
  * lives — because a stranded job's promise of completion will only be
  * kept by the reconciliation sweep, and the user shouldn't have to
- * wait for it.
+ * wait for it. A job waiting to start (#1459) says so, with when it was
+ * queued, and never gets the hint.
  *
  * Pure UI by the application-wide component file policy: takes the
  * running-jobs list via props, no SDK / SSE wiring of its own. The
@@ -70,18 +74,33 @@ export const ConnectorInstanceLockAlertUI: React.FC<
   if (runningJobs.length === 0) return null;
   const phrase = joinRunningJobLabels(runningJobs);
   const isPlural = runningJobs.length > 1;
-  const anyStale = runningJobs.some((j) =>
-    isOlderThan(j.startedAt ?? j.created, STALE_JOB_HINT_MS)
-  );
+  // #1459: a job waiting to start isn't stuck: it starts by itself when its
+  // turn comes, so it never gets the hint.
+  const isStale = (j: RunningJobSummary) =>
+    !isJobWaitingToStart(j) &&
+    isOlderThan(j.startedAt ?? j.created, STALE_JOB_HINT_MS);
+  const anyStale = runningJobs.some(isStale);
   return (
     <Box mb={2}>
       <Alert severity="info" variant="outlined">
         <AlertTitle>
-          {phrase} {isPlural ? "are" : "is"} running
+          {phrase} {lockVerb(runningJobs)}
         </AlertTitle>
         {runningJobs.map((j) => {
+          if (isJobWaitingToStart(j)) {
+            return (
+              <Typography key={j.id} variant="body2" component="div">
+                {runningJobLabel(j)}, waiting to start (queued{" "}
+                <DateTimeText
+                  value={j.created}
+                  zone={zone}
+                  variant="relative"
+                />
+                )
+              </Typography>
+            );
+          }
           const startedEpoch = j.startedAt ?? j.created;
-          const isStale = isOlderThan(startedEpoch, STALE_JOB_HINT_MS);
           return (
             <Typography key={j.id} variant="body2" component="div">
               {runningJobLabel(j)} — started{" "}
@@ -90,7 +109,7 @@ export const ConnectorInstanceLockAlertUI: React.FC<
                 zone={zone}
                 variant="relative"
               />
-              {isStale && (
+              {isStale(j) && (
                 <>
                   {" — this job may be stuck. "}
                   <Link to="/jobs/$jobId" params={{ jobId: j.id }}>

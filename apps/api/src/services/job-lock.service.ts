@@ -24,6 +24,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   JOB_TYPE_LABELS,
+  isJobWaitingToStart,
   jobLockScopes,
   lockScopeKey,
   type JobType,
@@ -150,10 +151,12 @@ function lockedError(
   } else {
     where = holdsEntity ? "on this entity" : "on this connector";
   }
+  // #1459: a job that hasn't started says so, as the web's lock alert does.
+  const doing = isJobWaitingToStart(job) ? "is waiting to start" : "is running";
   return new ApiError(
     409,
     ApiCode.ENTITY_LOCKED_BY_JOB,
-    `${label} is running ${where}. Try again when it finishes.`,
+    `${label} ${doing} ${where}. Try again when it finishes.`,
     {
       recommendation:
         ApiCodeDefaultRecommendation[ApiCode.ENTITY_LOCKED_BY_JOB],

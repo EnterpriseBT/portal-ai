@@ -8,6 +8,8 @@ import {
   JobStatusEnum,
   JobTypeEnum,
   TERMINAL_JOB_STATUSES,
+  isJobWaitingToStart,
+  jobWaitState,
 } from "../../models/job.model.js";
 import {
   UUID_REGEX,
@@ -151,6 +153,56 @@ describe("JOB_QUEUE_CLASS and JOB_CAP_KEY (#1459)", () => {
         type === "sql_query" ? "query" : JOB_QUEUE_CLASS[type]
       );
     }
+  });
+});
+
+// #1459: why a pending job hasn't started, read the same way by the lock
+// alerts, the Jobs pages and the API's lock refusal.
+describe("jobWaitState and isJobWaitingToStart (#1459)", () => {
+  const pending = {
+    status: "pending" as const,
+    waitingReason: null,
+    startedAt: null,
+  };
+
+  it("is org_limit for a job held back by its organization's limit, started before or not", () => {
+    expect(jobWaitState({ ...pending, waitingReason: "org_limit" })).toBe(
+      "org_limit"
+    );
+    expect(
+      jobWaitState({ ...pending, waitingReason: "org_limit", startedAt: 1 })
+    ).toBe("org_limit");
+  });
+
+  it("is capacity for a pending job no worker has started", () => {
+    expect(jobWaitState(pending)).toBe("capacity");
+  });
+
+  it("is retrying for a pending job that started before", () => {
+    expect(jobWaitState({ ...pending, startedAt: 1 })).toBe("retrying");
+  });
+
+  it("is null for any status but pending", () => {
+    for (const status of JobStatusEnum.options.filter((s) => s !== "pending")) {
+      expect(
+        jobWaitState({ status, waitingReason: "org_limit", startedAt: null })
+      ).toBeNull();
+    }
+  });
+
+  it("counts a job as waiting to start unless it has run or is past pending", () => {
+    expect(
+      isJobWaitingToStart({ ...pending, waitingReason: "org_limit" })
+    ).toBe(true);
+    expect(isJobWaitingToStart(pending)).toBe(true);
+    expect(isJobWaitingToStart({ ...pending, startedAt: 1 })).toBe(false);
+    expect(
+      isJobWaitingToStart({
+        status: "active",
+        waitingReason: null,
+        startedAt: 1,
+      })
+    ).toBe(false);
   });
 });
 

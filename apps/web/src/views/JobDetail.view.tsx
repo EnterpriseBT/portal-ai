@@ -29,7 +29,7 @@ import { SyncResultSummaryUI } from "../components/SyncResultSummary.component";
 import { BulkActionSummaryUI } from "../components/BulkActionSummary.component";
 import { sdk } from "../api/sdk";
 import { formatJobProgress } from "../utils/job-progress.util";
-import { runningJobLabel } from "../utils/running-job-label.util";
+import { jobWaitLine, runningJobLabel } from "../utils/running-job-label.util";
 import { decideActionGate } from "../utils/action-gate.util";
 import { useViewerTimeZone } from "../utils/time-zone.util";
 
@@ -109,6 +109,14 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                   ? stream.completedAt
                   : job.completedAt;
                 const isTerminal = JobModel.isTerminalStatus(status);
+                // #1459: why a pending job hasn't started, beside its badge.
+                const waitLine = jobWaitLine({
+                  status,
+                  startedAt,
+                  waitingReason: hasStreamData
+                    ? stream.waitingReason
+                    : job.waitingReason,
+                });
                 // #689: `capabilities.delete` is the cancel rule (the job's
                 // creator, or unconditional job control).
                 const cancelGate = decideActionGate({
@@ -150,6 +158,14 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                             value: (
                               <Box>
                                 <StatusBadge status={status} />
+                                {waitLine && (
+                                  <Typography
+                                    variant="body2"
+                                    color="text.secondary"
+                                  >
+                                    {waitLine}
+                                  </Typography>
+                                )}
                               </Box>
                             ),
                           },

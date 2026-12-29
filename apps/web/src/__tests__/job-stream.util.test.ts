@@ -125,6 +125,7 @@ describe("useJobStream", () => {
       result: null,
       startedAt: null,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "idle",
     });
   });
@@ -177,6 +178,7 @@ describe("useJobStream", () => {
       result: null,
       startedAt: 1000,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "connected",
     });
   });
@@ -198,6 +200,44 @@ describe("useJobStream", () => {
       processed: 1000,
       total: 4000,
     });
+  });
+
+  // #1459: why a pending job hasn't started, from the snapshot and the
+  // deferral's update, cleared once it runs.
+  it("follows the waiting reason from the snapshot and updates", async () => {
+    const { result } = renderHook(() => useJobStream("job-123"));
+    const es = await waitForConnection();
+
+    act(() => {
+      es.__emit("snapshot", {
+        ...SNAPSHOT_ACTIVE,
+        status: "pending",
+        startedAt: null,
+        waitingReason: "org_limit",
+      });
+    });
+    expect(result.current.waitingReason).toBe("org_limit");
+
+    // A pending update without the field keeps it.
+    act(() => {
+      es.__emit("update", {
+        jobId: "job-123",
+        status: "pending",
+        progress: 0,
+        timestamp: 2000,
+      });
+    });
+    expect(result.current.waitingReason).toBe("org_limit");
+
+    act(() => {
+      es.__emit("update", {
+        jobId: "job-123",
+        status: "active",
+        progress: 0,
+        timestamp: 3000,
+      });
+    });
+    expect(result.current.waitingReason).toBeNull();
   });
 
   it("replaces progressDetail monotonically on updates — a stale lower count is ignored", async () => {

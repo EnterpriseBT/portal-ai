@@ -66,6 +66,29 @@ export const Pending: Story = {
   },
 };
 
+// #1459: a pending job says why it hasn't started.
+export const WaitingForOrganizationLimit: Story = {
+  args: {
+    job: {
+      ...baseJob,
+      type: "bulk_transform",
+      status: "pending",
+      waitingReason: "org_limit",
+    },
+  },
+};
+
+export const RetryingAfterFailedAttempt: Story = {
+  args: {
+    job: {
+      ...baseJob,
+      status: "pending",
+      attempts: 1,
+      startedAt: 1710000000000,
+    },
+  },
+};
+
 export const Active: Story = {
   args: {
     job: {

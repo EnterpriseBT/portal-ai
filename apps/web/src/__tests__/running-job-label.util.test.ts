@@ -2,6 +2,7 @@ import { JobTypeEnum } from "@portalai/core/models";
 
 import {
   jobLockReason,
+  jobWaitLine,
   joinRunningJobLabels,
   runningJobLabel,
 } from "../utils/running-job-label.util";
@@ -35,7 +36,13 @@ describe("runningJobLabel (#769)", () => {
 });
 
 describe("jobLockReason (#769)", () => {
-  const job = (type: string, lockScopes: string[]) => ({ type, lockScopes });
+  const job = (type: string, lockScopes: string[]) => ({
+    type,
+    lockScopes,
+    status: "active",
+    startedAt: 1,
+    waitingReason: null,
+  });
 
   it("is null when nothing is running", () => {
     expect(jobLockReason([], { kind: "connectorEntity", id: "e1" })).toBeNull();
@@ -86,6 +93,30 @@ describe("jobLockReason (#769)", () => {
     );
   });
 
+  // #1459: in the API's 409 words.
+  it("says a job that hasn't started is waiting to start", () => {
+    const waiting = {
+      ...job("bulk_transform", ["entity:e1"]),
+      status: "pending",
+      startedAt: null,
+      waitingReason: "org_limit",
+    };
+    expect(
+      jobLockReason([waiting], { kind: "connectorEntity", id: "e1" })
+    ).toBe(
+      "Bulk transform is waiting to start on this entity — try again when it finishes."
+    );
+    // One running job among them, and they read as running.
+    expect(
+      jobLockReason([waiting, job("revalidation", ["entity:e1"])], {
+        kind: "connectorEntity",
+        id: "e1",
+      })
+    ).toBe(
+      "Bulk transform and Revalidation are running on this entity — try again when they finish."
+    );
+  });
+
   it("joins several jobs", () => {
     expect(
       jobLockReason(
@@ -98,5 +129,25 @@ describe("jobLockReason (#769)", () => {
     ).toBe(
       "Import and Sync are running on this connector — try again when they finish."
     );
+  });
+});
+
+describe("jobWaitLine (#1459)", () => {
+  const pending = { status: "pending", startedAt: null, waitingReason: null };
+
+  it("says why a pending job hasn't started", () => {
+    expect(jobWaitLine({ ...pending, waitingReason: "org_limit" })).toBe(
+      "Waiting to start: your organization's other job finishes first."
+    );
+    expect(jobWaitLine(pending)).toBe("Waiting for a free worker.");
+    expect(jobWaitLine({ ...pending, startedAt: 1 })).toBe(
+      "Retrying after a failed attempt."
+    );
+  });
+
+  it("is null for a job that isn't pending", () => {
+    expect(
+      jobWaitLine({ status: "active", startedAt: 1, waitingReason: null })
+    ).toBeNull();
   });
 });

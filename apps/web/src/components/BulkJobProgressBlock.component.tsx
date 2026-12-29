@@ -33,7 +33,9 @@ export interface BulkJobProgressContent {
 /** #1417: a whole-source transform's phase; null for a paged job. */
 export type BulkJobPhase = "computing" | "writing" | null;
 
-type JobStatus = "running" | "completed" | "failed" | "cancelled";
+/** #1459: `queued` while the job waits for its organization's running bulk
+ *  job, until a worker starts it. */
+type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
 interface State {
   status: JobStatus;
@@ -91,6 +93,10 @@ type Action =
       writesByTarget?: BulkTransformTargetWrites[];
     }
   | { kind: "cancel-requested" }
+  /** #1459: the job waits for its organization's running bulk job, then
+   *  starts, from the snapshot or an `update`. */
+  | { kind: "queued" }
+  | { kind: "started" }
   /** #1417: the job's reported phase, from an `update` event or the
    *  snapshot's `progressDetail`. */
   | { kind: "phase"; phase: "computing" | "writing"; totalRecords?: number }
@@ -122,9 +128,20 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
         ),
         totalRecords: action.totalRecords ?? state.totalRecords,
       };
+    case "queued":
+      // Only a job that hasn't written can be waiting: a late event never
+      // moves a running job back.
+      return state.status === "running" && state.batchCount === 0
+        ? { ...state, status: "queued" }
+        : state;
+    case "started":
+      return state.status === "queued"
+        ? { ...state, status: "running" }
+        : state;
     case "batch":
       return {
         ...state,
+        status: state.status === "queued" ? "running" : state.status,
         phase: state.phase === null ? null : "writing",
         // Live and in order, so it's taken as given: a retried attempt
         // starts its batches over (#1444 review).
@@ -162,6 +179,8 @@ export function bulkJobProgressReducer(state: State, action: Action): State {
 /** A job event's payload: the recovery `snapshot`, or an `update`. */
 export interface BulkJobEventPayload {
   status: string;
+  /** #1459: why a `pending` job hasn't started. */
+  waitingReason?: string | null;
   /** The progress stored on the job (#1417 phase, #1444 count). */
   progressDetail?: {
     processed?: number;
@@ -186,6 +205,19 @@ export interface BulkJobEventPayload {
  */
 export function jobEventEndsStream(payload: BulkJobEventPayload): boolean {
   return terminalActionFromJobEvent(payload) !== null && !payload.resultPending;
+}
+
+/**
+ * #1459: whether a job event says the job is waiting for its organization's
+ * running bulk job (`queued`) or has started (`started`); null otherwise.
+ */
+export function waitActionFromJobEvent(
+  payload: BulkJobEventPayload
+): BulkJobProgressAction | null {
+  if (payload.status === "pending" && payload.waitingReason) {
+    return { kind: "queued" };
+  }
+  return payload.status === "active" ? { kind: "started" } : null;
 }
 
 /**
@@ -267,7 +299,12 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
 
   const computing = state.status === "running" && state.phase === "computing";
 
+  const queued = state.status === "queued";
+  // Cancel stays while the job waits or runs.
+  const live = queued || state.status === "running";
+
   const statusChip = (() => {
+    if (queued) return <Chip size="small" label="Queued" />;
     if (state.status === "running")
       return <Chip size="small" label="Running" color="info" />;
     if (state.status === "completed")
@@ -292,6 +329,12 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
         <Typography variant="subtitle2">Bulk transform</Typography>
         {statusChip}
       </Stack>
+
+      {queued && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          {"Starts when your organization's running bulk job finishes."}
+        </Typography>
+      )}
 
       {computing ? (
         <LinearProgress
@@ -363,7 +406,7 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
       )}
 
       {/* #1422: a cancelled or failed job keeps the batches it wrote. */}
-      {state.status !== "running" &&
+      {!live &&
         state.writesByTarget.some(
           (w) => w.matchedBy === "key" || w.matchedBy === "column"
         ) && (
@@ -379,7 +422,7 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
           </List>
         )}
 
-      {state.status === "running" && (
+      {live && (
         <Box sx={{ mt: 1.5 }}>
           <Button
             size="small"
@@ -469,6 +512,8 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
             });
           }
           // #1422: the live terminal update carries the job's result.
+          const wait = waitActionFromJobEvent(payload);
+          if (wait) dispatch(wait);
           const progress = progressActionFromJobEvent(payload);
           if (progress) dispatch(progress);
           const terminal = terminalActionFromJobEvent(payload);
@@ -511,6 +556,8 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
               totalRecords: payload.progressDetail?.total ?? undefined,
             });
           }
+          const wait = waitActionFromJobEvent(payload);
+          if (wait) dispatch(wait);
           const progress = progressActionFromJobEvent(payload);
           if (progress) dispatch(progress);
           const terminal = terminalActionFromJobEvent(payload);

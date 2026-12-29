@@ -28,6 +28,8 @@ export interface JobStreamState {
   result: Record<string, unknown> | null;
   startedAt: number | null;
   completedAt: number | null;
+  /** #1459: why a `pending` job hasn't started; null once it runs. */
+  waitingReason: string | null;
   connectionStatus: ConnectionStatus;
 }
 
@@ -40,6 +42,7 @@ const INITIAL_STATE: JobStreamState = {
   result: null,
   startedAt: null,
   completedAt: null,
+  waitingReason: null,
   connectionStatus: "idle",
 };
 
@@ -148,6 +151,7 @@ export const useJobStream = (
           result: data.result,
           startedAt: data.startedAt,
           completedAt: data.completedAt,
+          waitingReason: data.waitingReason ?? null,
           connectionStatus: "connected",
         });
 
@@ -185,6 +189,14 @@ export const useJobStream = (
             progressDetail,
             error: data.error ?? prev.error,
             result: data.result ?? prev.result,
+            // An update names the reason when a job is held back; a later
+            // pending one keeps it, and any other status clears it.
+            waitingReason:
+              data.waitingReason !== undefined
+                ? data.waitingReason
+                : status === "pending"
+                  ? prev.waitingReason
+                  : null,
             connectionStatus: "connected",
           };
         });

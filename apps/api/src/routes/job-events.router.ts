@@ -237,6 +237,7 @@ jobEventsRouter.get(
           : null,
         startedAt: current.startedAt,
         completedAt: current.completedAt,
+        waitingReason: current.waitingReason,
       };
       const awaiting = holdsForResult && awaitsCancelledResult(current);
       if (awaiting) snapshot.resultPending = true;

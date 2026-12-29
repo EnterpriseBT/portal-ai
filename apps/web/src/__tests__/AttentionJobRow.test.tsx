@@ -18,6 +18,7 @@ const idle: JobStreamState = {
   result: null,
   startedAt: null,
   completedAt: null,
+  waitingReason: null,
   connectionStatus: "idle",
 };
 let mockStream: JobStreamState = idle;

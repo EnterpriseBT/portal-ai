@@ -115,6 +115,10 @@ export const JobSnapshotEventSchema = z.object({
    *  stops, after the cancel. Set while the stream waits for that result: a
    *  client keeps listening until an event arrives without it. */
   resultPending: z.boolean().optional(),
+  /** #1459: why a `pending` job hasn't started (`org_limit` while its
+   *  organization runs its limit of jobs of its kind). Optional so a client
+   *  reading an older server's snapshot still parses it. */
+  waitingReason: JobWaitingReasonEnum.nullable().optional(),
 });
 
 export type JobSnapshotEvent = z.infer<typeof JobSnapshotEventSchema>;

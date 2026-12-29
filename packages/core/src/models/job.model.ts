@@ -1017,6 +1017,34 @@ export const JOB_CAP_KEY: Record<JobType, JobCapKey> = {
  */
 export const JobWaitingReasonEnum = z.enum(["org_limit"]);
 
+/**
+ * Why a `pending` job hasn't started, or null for any other status (#1459):
+ * `org_limit` while its organization runs its limit of jobs of its kind,
+ * `capacity` while no worker has picked it up, `retrying` when it ran
+ * before and waits for its next attempt. Read by the lock alerts, the Jobs
+ * pages and the API's lock refusal alike, so they agree.
+ */
+export type JobWaitState = "org_limit" | "capacity" | "retrying";
+
+interface JobWaitFields {
+  status: string;
+  startedAt: number | null;
+  waitingReason?: string | null;
+}
+
+export function jobWaitState(job: JobWaitFields): JobWaitState | null {
+  if (job.status !== "pending") return null;
+  if (job.waitingReason === "org_limit") return "org_limit";
+  return job.startedAt == null ? "capacity" : "retrying";
+}
+
+/** Whether a job is waiting to start: pending, and held back or not yet
+ *  picked up, as opposed to running or retrying after an attempt (#1459). */
+export function isJobWaitingToStart(job: JobWaitFields): boolean {
+  const state = jobWaitState(job);
+  return state === "org_limit" || state === "capacity";
+}
+
 // --- Lock scopes (#769) ---
 
 /**

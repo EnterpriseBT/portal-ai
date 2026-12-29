@@ -27,6 +27,7 @@ let currentStreamState: JobStreamState = {
   result: null,
   startedAt: null,
   completedAt: null,
+  waitingReason: null,
   connectionStatus: "idle",
 };
 
@@ -96,6 +97,7 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: null,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "idle",
     };
   });
@@ -252,6 +254,7 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "connected",
     };
 
@@ -314,6 +317,7 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "connected",
     };
 
@@ -342,6 +346,7 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "connected",
     };
 
@@ -372,6 +377,7 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
       connectionStatus: "connected",
     };
 
@@ -584,6 +590,64 @@ describe("JobDetailView", () => {
         })
       );
       expect(screen.queryByText("Bulk action summary")).toBeNull();
+    });
+  });
+
+  // #1459: a pending job says why it hasn't started, beside its badge.
+  describe("why a pending job hasn't started (#1459)", () => {
+    const show = (job: ReturnType<typeof makeJob>) => {
+      currentGetQuery = {
+        data: { job },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as Partial<GetQuery>;
+      render(<JobDetailView jobId="job-1" />);
+    };
+    const pending = {
+      status: "pending" as const,
+      startedAt: null,
+      completedAt: null,
+      result: null,
+    };
+
+    it.each([
+      [
+        "held back by its organization's limit",
+        { waitingReason: "org_limit" as const },
+        "Waiting to start: your organization's other job finishes first.",
+      ],
+      ["no worker has started", {}, "Waiting for a free worker."],
+      [
+        "retrying after a failed attempt",
+        { startedAt: 1710000000000 },
+        "Retrying after a failed attempt.",
+      ],
+    ])("says so for a job %s", (_label, overrides, line) => {
+      show(makeJob({ ...pending, ...overrides }));
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.getByText("Pending")).toBeInTheDocument();
+    });
+
+    it("follows the live stream, and says nothing once the job runs", () => {
+      currentStreamState = {
+        ...currentStreamState,
+        jobId: "job-1",
+        status: "pending",
+        waitingReason: "org_limit",
+        connectionStatus: "connected",
+      };
+      show(makeJob({ ...pending }));
+      expect(
+        screen.getByText(
+          "Waiting to start: your organization's other job finishes first."
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("says nothing for a running job", () => {
+      show(makeJob({ status: "active", completedAt: null, result: null }));
+      expect(screen.queryByText(/Waiting|Retrying/)).toBeNull();
     });
   });
 });

@@ -50,6 +50,7 @@ const idleStream: JobStreamState = {
   result: null,
   startedAt: null,
   completedAt: null,
+  waitingReason: null,
   connectionStatus: "idle",
 };
 let mockStreams: Record<string, Partial<JobStreamState>> = {};

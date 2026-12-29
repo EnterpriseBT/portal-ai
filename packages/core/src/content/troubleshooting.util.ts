@@ -317,6 +317,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
     aliases: [
       "is running on this entity",
+      "is waiting to start on this entity",
       "locked by a job",
       "entity locked",
       "can't edit while syncing",
