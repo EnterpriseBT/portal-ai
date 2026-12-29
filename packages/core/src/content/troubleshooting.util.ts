@@ -264,8 +264,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "An import finished but no records appeared",
     cause:
-      "The import ran, but the layout plan's regions matched no rows: for example, the header row moved, or a region points at an empty range.",
-    fix: "Open the connector and review its layout plan against the current file. Check each region's range and header row, then commit the plan again.",
+      "The import ran, but the layout plan's regions matched no rows: for example, the header row moved, or a region points at an empty range. Or the file held only its header row, so the entity was created with its fields and no records.",
+    fix: "Open the connector and review its layout plan against the current file. Check each region's range and header row, then commit the plan again. A region drawn over the header row alone won't read rows added later: open Modify Layout Plan, then draw the region larger or set its Extent to grow, before syncing. If the source has since been emptied, a sync removes its records.",
     related: [
       { surface: "faq", title: "How do I connect my first data source?" },
       { surface: "glossary", title: "Connector Entity" },
@@ -277,6 +277,17 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "import produced nothing",
       "zero rows",
     ],
+  },
+  // #1458: an upload with no data is refused, naming the file.
+  {
+    symptom: "A file upload says the file has no data",
+    cause:
+      "The file is empty, or holds only blank lines, so there is nothing to import. A workbook counts as empty when none of its sheets has any cells.",
+    fix: "Add rows to the file and upload it again, or upload a different file. A file with only its header row is accepted: the entity is created with its fields and no records.",
+    related: [
+      { surface: "faq", title: "How do I connect my first data source?" },
+    ],
+    aliases: ["file has no data", "empty file", "blank file", "upload refused"],
   },
   {
     symptom: "It says “You don’t have permission to …”",
