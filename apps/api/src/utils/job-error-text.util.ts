@@ -15,6 +15,7 @@
  * error, the stall reason (#468).
  */
 
+import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "../services/http.service.js";
 
 /** SQLSTATE → a category a reader can act on. Anything else is generic. */
@@ -125,14 +126,27 @@ export function jobErrorText(err: unknown): string {
 }
 
 /**
- * #1458: the structured details of the API error that failed a job, so a
- * client reads them as a field rather than out of the message. The first
- * `ApiError` in the cause chain that carries `details`; null otherwise.
+ * #1458: the structured details of the error that failed a job, served to
+ * every job viewer as `jobs.error_details`. Only an allowlisted refusal's
+ * known fields pass: an empty-file refusal's `fileNames` (an array of
+ * strings). Any other error, a 500 included, stores none, since an error's
+ * details can hold a request's URL, headers or credentials.
  */
 export function jobErrorDetails(err: unknown): Record<string, unknown> | null {
   if (!(err instanceof Error)) return null;
   for (const e of causeChain(err)) {
-    if (e instanceof ApiError && e.details) return e.details;
+    if (!(e instanceof ApiError)) continue;
+    if (
+      e.code !== ApiCode.FILE_UPLOAD_PARSE_EMPTY ||
+      (e.status ?? 500) >= 500
+    ) {
+      return null;
+    }
+    const fileNames = e.details?.fileNames;
+    return Array.isArray(fileNames) &&
+      fileNames.every((name) => typeof name === "string")
+      ? { fileNames }
+      : null;
   }
   return null;
 }
