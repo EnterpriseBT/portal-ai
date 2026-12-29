@@ -50,6 +50,7 @@ jest.unstable_mockModule("bullmq", () => ({
   // The real UnrecoverableError is what BullMQ throws on stall exhaustion;
   // the worker must recognise it by class, not by message text.
   UnrecoverableError: class UnrecoverableError extends Error {},
+  DelayedError: class DelayedError extends Error {},
 }));
 
 const mockTransition = jest.fn<
@@ -60,9 +61,18 @@ const mockTransition = jest.fn<
   ) => Promise<void>
 >(async () => {});
 
+// #1459: the opening `active` transition goes through the per-org cap; here
+// it always admits and records the patch as an `active` transition.
 jest.unstable_mockModule("../../services/job-events.service.js", () => ({
   JobEventsService: {
     transition: mockTransition,
+    activateWithinOrgCap: async (
+      jobId: string,
+      patch: Record<string, unknown>
+    ) => {
+      await mockTransition(jobId, "active", patch);
+      return true;
+    },
     publishCustomEvent: jest.fn(async () => {}),
   },
 }));

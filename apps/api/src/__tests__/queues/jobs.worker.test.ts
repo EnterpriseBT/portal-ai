@@ -8,7 +8,7 @@ import type { Job as BullJob } from "bullmq";
  * Capturing it lets the handler be invoked directly, so the terminal-status
  * decision is tested for real rather than grepped for in the source.
  */
-type Handler = (job: BullJob) => Promise<unknown>;
+type Handler = (job: BullJob, token?: string) => Promise<unknown>;
 let captured: Handler | undefined;
 /** Event handlers registered via `worker.on(...)`, keyed by event name —
  *  lets the `progress` / `failed` hooks be invoked directly (#458). */
@@ -34,6 +34,7 @@ jest.unstable_mockModule("bullmq", () => ({
   // #441: the worker imports this to exempt stall-limit exhaustion from the
   // retry-aware terminal decision, so the mock has to provide it.
   UnrecoverableError: class UnrecoverableError extends Error {},
+  DelayedError: class DelayedError extends Error {},
 }));
 
 const mockTransition = jest.fn<
@@ -64,14 +65,34 @@ const mockTransitionUnlessCancelled = jest.fn<
   ) => Promise<boolean>
 >(async () => true);
 
+// #1459: whether the per-org cap admits the job. When it does, the opening
+// patch is recorded as an `active` transition, as before the cap.
+let admit = true;
+const mockActivateWithinOrgCap = jest.fn(
+  async (jobId: string, patch: Record<string, unknown>) => {
+    if (!admit) return false;
+    await mockTransition(jobId, "active", patch);
+    return true;
+  }
+);
+
 jest.unstable_mockModule("../../services/job-events.service.js", () => ({
   JobEventsService: {
     transition: mockTransition,
+    activateWithinOrgCap: mockActivateWithinOrgCap,
     transitionIfNonTerminal: mockTransitionIfNonTerminal,
     transitionUnlessCancelled: mockTransitionUnlessCancelled,
     publishCustomEvent: jest.fn(async () => {}),
     updateProgress: mockUpdateProgress,
   },
+}));
+
+// The worker reads the job row before each attempt and in its failure hook.
+// No row exists here; without this mock each read went to the unreachable
+// test DATABASE_URL, and the reads slowed as the suite went on, until the
+// later cases ran past Jest's timeout (#1459).
+jest.unstable_mockModule("../../services/db.service.js", () => ({
+  DbService: { repository: { jobs: { findById: async () => undefined } } },
 }));
 
 jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
@@ -91,7 +112,8 @@ jest.unstable_mockModule("../../services/portal.service.js", () => ({
 }));
 
 const { createJobsWorker } = await import("../../queues/jobs.worker.js");
-const { UnrecoverableError } = await import("bullmq");
+const { UnrecoverableError, DelayedError } = await import("bullmq");
+const { environment } = await import("../../environment.js");
 
 const job = (type: string): BullJob =>
   ({ data: { jobId: "job-1", type } }) as unknown as BullJob;
@@ -99,6 +121,67 @@ const job = (type: string): BullJob =>
 /** The status the worker transitioned to, ignoring the earlier `active`. */
 const terminalCall = () =>
   mockTransition.mock.calls.filter((c) => c[1] !== "active").at(-1);
+
+/**
+ * #1459: an organization at its cap of running jobs under the job's cap key
+ * isn't started. The job goes back to BullMQ's delayed set for
+ * JOB_ORG_DEFER_MS and the handler throws DelayedError, which BullMQ treats
+ * as neither a failure nor a spent attempt.
+ */
+describe("jobs worker defers a job over its organization's cap (#1459)", () => {
+  beforeEach(() => {
+    captured = undefined;
+    admit = true;
+    mockTransition.mockClear();
+    mockActivateWithinOrgCap.mockClear();
+  });
+
+  const queued = (type = "bulk_geocode") => {
+    const moveToDelayed = jest.fn(async (_ts: number, _token?: string) => {});
+    const bullJob = {
+      data: { jobId: "job-1", type },
+      moveToDelayed,
+    } as unknown as BullJob;
+    return { bullJob, moveToDelayed };
+  };
+
+  it("moves a job over the cap to the delayed set and doesn't run it", async () => {
+    admit = false;
+    const processor = jest.fn(async () => ({}));
+    createJobsWorker({ bulk_geocode: processor } as never);
+    const { bullJob, moveToDelayed } = queued();
+
+    const before = Date.now();
+    await expect(captured!(bullJob, "token-1")).rejects.toBeInstanceOf(
+      DelayedError
+    );
+
+    expect(moveToDelayed).toHaveBeenCalledTimes(1);
+    const [until, token] = moveToDelayed.mock.calls[0]!;
+    expect(token).toBe("token-1");
+    expect(until).toBeGreaterThanOrEqual(before + environment.JOB_ORG_DEFER_MS);
+    expect(processor).not.toHaveBeenCalled();
+    // A deferral is not a failed attempt: nothing but the cap check ran.
+    expect(mockTransition).not.toHaveBeenCalled();
+  });
+
+  it("runs a job the cap admits", async () => {
+    const processor = jest.fn(async () => ({
+      recordCounts: { created: 0, updated: 0, unchanged: 0, deleted: 0 },
+    }));
+    createJobsWorker({ connector_sync: processor });
+    const { bullJob, moveToDelayed } = queued("connector_sync");
+
+    await captured!(bullJob, "token-1");
+
+    expect(mockActivateWithinOrgCap).toHaveBeenCalledWith(
+      "job-1",
+      expect.objectContaining({ progress: 0, error: null })
+    );
+    expect(processor).toHaveBeenCalledTimes(1);
+    expect(moveToDelayed).not.toHaveBeenCalled();
+  });
+});
 
 /**
  * #410 — the worker used to transition every non-throwing processor to

@@ -1,4 +1,12 @@
-import { eq, and, arrayOverlaps, inArray, notInArray, sql } from "drizzle-orm";
+import {
+  eq,
+  and,
+  arrayOverlaps,
+  inArray,
+  isNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { TERMINAL_JOB_STATUSES, jobTypesLocking } from "@portalai/core/models";
 import { jobs } from "../schema/index.js";
 import { db } from "../client.js";
@@ -324,6 +332,54 @@ export class JobsRepository extends Repository<
           notInArray(jobs.status, TERMINAL_JOB_STATUSES),
           this.notDeleted()
         )
+      )
+      .returning({ id: jobs.id });
+    return rows.length > 0;
+  }
+
+  /**
+   * How many of an organization's jobs of `types` are `active`, leaving out
+   * `excludeJobId` (#1459). The per-org cap's count: a job re-delivered
+   * after its process died is still `active` and mustn't count itself.
+   * Served by the partial index `jobs_org_type_active_idx`.
+   */
+  async countActiveForOrg(
+    organizationId: string,
+    types: JobSelect["type"][],
+    excludeJobId: string,
+    client: DbClient = db
+  ): Promise<number> {
+    const [row] = await (client as typeof db)
+      .select({ count: sql<number>`count(*)::int` })
+      .from(this.table)
+      .where(
+        and(
+          eq(jobs.organizationId, organizationId),
+          inArray(jobs.type, types),
+          eq(jobs.status, "active"),
+          sql`${jobs.id} <> ${excludeJobId}`,
+          this.notDeleted()
+        )
+      );
+    return row?.count ?? 0;
+  }
+
+  /**
+   * Record why a job is waiting to start (#1459), only if no reason is
+   * recorded yet. Returns whether it wrote, so only the first deferral bumps
+   * `updated` and announces the wait; a job re-checked every few seconds
+   * costs no further writes.
+   */
+  async markWaiting(
+    id: string,
+    reason: NonNullable<JobSelect["waitingReason"]>,
+    client: DbClient = db
+  ): Promise<boolean> {
+    const rows = await (client as typeof db)
+      .update(this.table)
+      .set({ waitingReason: reason, updated: Date.now() })
+      .where(
+        and(eq(jobs.id, id), isNull(jobs.waitingReason), this.notDeleted())
       )
       .returning({ id: jobs.id });
     return rows.length > 0;

@@ -10,8 +10,8 @@
  */
 
 import type { JobStatus } from "@portalai/core/models";
-import { TERMINAL_JOB_STATUSES } from "@portalai/core/models";
-import { and, eq, notInArray } from "drizzle-orm";
+import { JOB_CAP_KEY, TERMINAL_JOB_STATUSES } from "@portalai/core/models";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import type { JobUpdateEvent } from "@portalai/core/contracts";
 
 import type { Redis } from "ioredis";
@@ -22,7 +22,9 @@ import type { JobSelect } from "../db/schema/zod.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
+import { orgJobCap } from "../config/job-scheduling.config.js";
 import { DbService } from "./db.service.js";
+import { JOB_ORG_CAP_LOCK_NAMESPACE } from "./sync-lock.service.js";
 
 const logger = createLogger({ module: "job-events" });
 
@@ -124,6 +126,111 @@ export class JobEventsService {
     const redis = getRedisClient();
     await redis.publish(`${JOB_CHANNEL_PREFIX}${jobId}`, JSON.stringify(event));
     logger.debug({ jobId, status }, "Job event published");
+  }
+
+  /**
+   * Start a job, unless its organization already runs its cap of jobs under
+   * the job's cap key (#1459). This is the worker's opening `active`
+   * transition, with `patch` as for {@link transition}.
+   *
+   * One transaction takes a per-organization, per-key advisory lock, counts
+   * the organization's `active` jobs under the key (leaving out this job, so
+   * a re-delivery after a lost execution never waits behind itself), and
+   * either applies the `active` patch, clearing any waiting reason, or marks
+   * the row `org_limit`. The lock is what keeps two workers, in any process,
+   * from both admitting the job that goes over the cap. Events are published
+   * after commit: `active` on admission, and `pending` with the waiting
+   * reason the first time a job is held back.
+   *
+   * Returns whether the job was admitted. A row that can't be found is
+   * admitted, leaving the worker's existing handling of it unchanged. A
+   * database error propagates: the check fails closed, and the attempt is
+   * retried rather than started unchecked.
+   */
+  static async activateWithinOrgCap(
+    jobId: string,
+    patch: Parameters<typeof JobEventsService.transition>[2] = {}
+  ): Promise<boolean> {
+    const row = await DbService.repository.jobs.findById(jobId);
+    if (!row) {
+      await this.transition(jobId, "active", patch);
+      return true;
+    }
+    const capKey = JOB_CAP_KEY[row.type];
+    const capTypes = (Object.keys(JOB_CAP_KEY) as JobSelect["type"][]).filter(
+      (type) => JOB_CAP_KEY[type] === capKey
+    );
+    const cap = orgJobCap(capKey);
+
+    const now = SystemUtilities.utc.now().getTime();
+    const outcome = await DbService.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${JOB_ORG_CAP_LOCK_NAMESPACE}::int, hashtext(${`${row.organizationId}:${capKey}`}))`
+      );
+      const running = await DbService.repository.jobs.countActiveForOrg(
+        row.organizationId,
+        capTypes,
+        jobId,
+        tx
+      );
+      if (running >= cap) {
+        const marked = await DbService.repository.jobs.markWaiting(
+          jobId,
+          "org_limit",
+          tx
+        );
+        return { admitted: false, marked } as const;
+      }
+      await DbService.repository.jobs.update(
+        jobId,
+        {
+          ...patch,
+          status: "active",
+          startedAt: now,
+          updated: now,
+          waitingReason: null,
+        } as never,
+        tx
+      );
+      return { admitted: true, marked: false } as const;
+    });
+
+    if (outcome.admitted) {
+      await this.publish({
+        jobId,
+        status: "active",
+        progress: patch.progress ?? 0,
+        error: patch.error ?? null,
+        result: patch.result ?? null,
+        timestamp: now,
+      });
+    } else if (outcome.marked) {
+      // Best-effort: the row already says why the job waits.
+      try {
+        await this.publish({
+          jobId,
+          status: row.status,
+          progress: row.progress,
+          error: null,
+          result: null,
+          timestamp: now,
+          waitingReason: "org_limit",
+        });
+      } catch (err) {
+        logger.warn(
+          { jobId, err },
+          "Waiting reason stored but the event publish failed — the row is authoritative"
+        );
+      }
+    }
+    return outcome.admitted;
+  }
+
+  private static async publish(event: JobUpdateEvent): Promise<void> {
+    await getRedisClient().publish(
+      `${JOB_CHANNEL_PREFIX}${event.jobId}`,
+      JSON.stringify(event)
+    );
   }
 
   /**

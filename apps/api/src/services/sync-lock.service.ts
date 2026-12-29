@@ -102,6 +102,16 @@ export const BILLING_CHECKOUT_LOCK_NAMESPACE = 0x4243_484b;
  */
 export const BULK_ACTION_LOCK_NAMESPACE = 0x424c_4b41;
 
+/**
+ * Namespace for the per-organization job cap (#1459), keyed by
+ * `<organizationId>:<cap key>`. Transaction-scoped and exclusive: a job's
+ * activation takes it, counts the organization's running jobs under the
+ * key, and starts the job or marks it waiting in the same transaction, so
+ * two workers can't both admit the job that goes over the cap.
+ * `0x4a4f_4243` is ASCII "JOBC".
+ */
+export const JOB_ORG_CAP_LOCK_NAMESPACE = 0x4a4f_4243;
+
 export type SyncLockOutcome<T> =
   | { acquired: true; value: T }
   | { acquired: false };

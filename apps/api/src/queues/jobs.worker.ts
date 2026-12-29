@@ -1,4 +1,9 @@
-import { Worker, Job as BullJob, UnrecoverableError } from "bullmq";
+import {
+  DelayedError,
+  Worker,
+  Job as BullJob,
+  UnrecoverableError,
+} from "bullmq";
 
 import type { JobType, JobTypeMap, JobStatus } from "@portalai/core/models";
 import {
@@ -14,6 +19,7 @@ import { syncRetryBackoff } from "./sync-retry-backoff.util.js";
 import { jobErrorText } from "../utils/job-error-text.util.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { environment } from "../environment.js";
 
 const logger = createLogger({ module: "jobs-worker" });
 
@@ -244,7 +250,7 @@ export const createJobsWorker = (
 ): Worker => {
   const worker = new Worker(
     queueName,
-    async (bullJob) => {
+    async (bullJob, token) => {
       const { jobId, type } = bullJob.data;
       const processor = processors[type];
       const JobEventsService = await getJobEventsService();
@@ -287,7 +293,12 @@ export const createJobsWorker = (
         return { skipped: true, status: terminalStatus };
       }
 
-      await JobEventsService.transition(jobId, "active", {
+      // #1459: the job starts only if its organization is under its cap of
+      // running jobs for the job's cap key. Otherwise it goes back to
+      // BullMQ's delayed set and is re-checked after JOB_ORG_DEFER_MS.
+      // `DelayedError` is neither a failure nor a spent attempt, and it is
+      // thrown before the `try`, so no failure path below sees a deferral.
+      const admitted = await JobEventsService.activateWithinOrgCap(jobId, {
         progress: 0,
         // #1444: every transform stores a per-batch count, and a retry starts
         // its batches over, so the previous attempt's count is cleared.
@@ -307,6 +318,13 @@ export const createJobsWorker = (
           1,
         ...lostExecutionsPatch,
       });
+      if (!admitted) {
+        await bullJob.moveToDelayed(
+          Date.now() + environment.JOB_ORG_DEFER_MS,
+          token
+        );
+        throw new DelayedError();
+      }
       try {
         // #777: checked inside the try so the catch writes the row. Thrown
         // before it, nothing did: the row stayed `pending` and held its locks
