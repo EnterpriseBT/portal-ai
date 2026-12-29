@@ -321,6 +321,7 @@ export const RegionReviewCardUI: React.FC<RegionReviewCardUIProps> = ({
         (chip.columnDefinitionId ?? "").toLowerCase().includes(trimmedFilter)
     );
   }, [chips, trimmedFilter]);
+  const headerOnly = isHeaderOnlyRegion(region);
   const showIdentityPanel =
     identityLocatorOptions !== undefined &&
     onIdentityUpdate !== undefined &&
@@ -552,16 +553,11 @@ export const RegionReviewCardUI: React.FC<RegionReviewCardUIProps> = ({
         </>
       )}
 
-      {/* #1458: a warning, never a blocker; Commit stays enabled. */}
-      {isHeaderOnlyRegion(region) && (
-        <Box sx={{ mt: 1 }}>
-          <HeaderOnlyRegionNoticeUI />
-        </Box>
-      )}
-
-      {region.warnings && region.warnings.length > 0 && (
+      {(headerOnly || (region.warnings && region.warnings.length > 0)) && (
         <Stack spacing={0.75} sx={{ mt: 1 }}>
-          {region.warnings.map((w, i) => (
+          {/* #1458: a warning, never a blocker; Commit stays enabled. */}
+          {headerOnly && <HeaderOnlyRegionNoticeUI />}
+          {region.warnings?.map((w, i) => (
             <WarningRowUI key={i} warning={w} onJump={onJump} />
           ))}
         </Stack>
