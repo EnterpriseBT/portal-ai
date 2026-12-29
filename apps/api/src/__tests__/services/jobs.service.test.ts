@@ -28,13 +28,21 @@ const mockAdd = jest.fn<(...a: unknown[]) => Promise<unknown>>(
     id: (opts as { jobId?: string } | undefined)?.jobId ?? "bull-1",
   })
 );
+// #1459: dispatch adds to the queue the type's class names; cancel looks the
+// entry up on every queue.
+const mockQueueFor = jest.fn((_type: string) => ({ add: mockAdd }));
+const mockRemove = jest.fn(async () => {});
+const mockFindQueuedJob = jest.fn(
+  async (_id: string): Promise<unknown> => undefined
+);
 jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
-  getJobsQueue: () => ({ add: mockAdd }),
-  JOBS_QUEUE_NAME: "jobs",
+  queueFor: mockQueueFor,
+  findQueuedJob: mockFindQueuedJob,
 }));
 
+const mockTransition = jest.fn(async (..._a: unknown[]) => {});
 jest.unstable_mockModule("../../services/job-events.service.js", () => ({
-  JobEventsService: { transition: jest.fn(async () => {}) },
+  JobEventsService: { transition: mockTransition },
 }));
 
 const { JobsService } = await import("../../services/jobs.service.js");
@@ -171,6 +179,42 @@ describe("JobsService.dispatch — the BullMQ id is the row id (#852)", () => {
     expect(mockJobsUpdate).toHaveBeenCalledWith("job-1", {
       bullJobId: "job-1",
     });
+  });
+});
+
+describe("JobsService queue routing (#1459)", () => {
+  beforeEach(() => {
+    mockAdd.mockClear();
+    mockQueueFor.mockClear();
+    mockFindQueuedJob.mockClear();
+    mockRemove.mockClear();
+  });
+
+  it("dispatch adds the job to the queue its type names", async () => {
+    await JobsService.dispatch({
+      id: "job-7",
+      type: "bulk_geocode",
+      maxAttempts: 3,
+      metadata: {},
+    } as never);
+    expect(mockQueueFor).toHaveBeenCalledWith("bulk_geocode");
+    expect(mockAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancel removes the entry from whichever queue holds it", async () => {
+    const findById = jest.spyOn(JobsService, "findById").mockResolvedValue({
+      id: "job-8",
+      status: "pending",
+      bullJobId: "job-8",
+    } as never);
+    mockFindQueuedJob.mockResolvedValueOnce({ remove: mockRemove });
+
+    await JobsService.cancel("job-8");
+
+    expect(mockFindQueuedJob).toHaveBeenCalledWith("job-8");
+    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(mockTransition).toHaveBeenCalledWith("job-8", "cancelled");
+    findById.mockRestore();
   });
 });
 

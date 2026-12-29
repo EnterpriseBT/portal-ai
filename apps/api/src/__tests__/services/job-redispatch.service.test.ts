@@ -16,11 +16,25 @@ import type { JobSelect } from "../../db/schema/zod.js";
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: { repository: { jobs: {} } },
 }));
+// #1459: the default deps route an add by the row's class and look an
+// entry up on every queue.
+const mockQueueAdd = jest.fn(async (..._a: unknown[]) => ({}));
+const mockQueueFor = jest.fn((_type: string) => ({ add: mockQueueAdd }));
+const mockFindQueuedJob = jest.fn(
+  async (_id: string): Promise<unknown> => undefined
+);
 jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
-  getJobsQueue: () => ({}),
+  queueFor: mockQueueFor,
+  findQueuedJob: mockFindQueuedJob,
 }));
 jest.unstable_mockModule("../../services/jobs.service.js", () => ({
-  JobsService: {},
+  JobsService: {
+    queuePayload: (r: { id: string }) => ({ jobId: r.id }),
+    queueOptions: (r: { id: string }, attempts: number) => ({
+      jobId: r.id,
+      attempts,
+    }),
+  },
 }));
 jest.unstable_mockModule("../../services/sync-lock.service.js", () => ({
   SyncLockService: { withAdvisoryLock: jest.fn() },
@@ -213,5 +227,34 @@ describe("redispatchOrphans — entries that will never run (#852 review)", () =
     });
     await runRedispatch({ dryRun: true }, d);
     expect(stale.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("JobRedispatchService default deps route by queue class (#1459)", () => {
+  beforeEach(() => {
+    mockQueueAdd.mockClear();
+    mockQueueFor.mockClear();
+    mockFindQueuedJob.mockClear();
+  });
+
+  it("re-adds a bulk row on the queue its type's class names", async () => {
+    await JobRedispatchService.DEFAULT_DEPS.add(
+      row("job-b", { type: "bulk_transform", attempts: 0 } as never)
+    );
+    expect(mockQueueFor).toHaveBeenCalledWith("bulk_transform");
+    expect(mockQueueAdd).toHaveBeenCalledWith(
+      "bulk_transform",
+      { jobId: "job-b" },
+      { jobId: "job-b", attempts: 3 }
+    );
+  });
+
+  it("looks a row's entry up on every queue", async () => {
+    const entryOnBulk = { data: { jobId: "job-b" } };
+    mockFindQueuedJob.mockResolvedValueOnce(entryOnBulk);
+    await expect(
+      JobRedispatchService.DEFAULT_DEPS.getQueuedJob("job-b")
+    ).resolves.toBe(entryOnBulk);
+    expect(mockFindQueuedJob).toHaveBeenCalledWith("job-b");
   });
 });

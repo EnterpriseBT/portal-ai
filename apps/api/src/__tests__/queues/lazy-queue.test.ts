@@ -28,8 +28,13 @@ class MockQueue {
 
 jest.unstable_mockModule("bullmq", () => ({ Queue: MockQueue }));
 
-const { getJobsQueue, closeJobsQueue, JOBS_QUEUE_NAME } =
-  await import("../../queues/jobs.queue.js");
+const {
+  getJobsQueue,
+  closeJobsQueue,
+  queueFor,
+  JOBS_QUEUE_NAME,
+  BULK_JOBS_QUEUE_NAME,
+} = await import("../../queues/jobs.queue.js");
 const { getMaintenanceQueue, closeMaintenanceQueue, MAINTENANCE_QUEUE_NAME } =
   await import("../../queues/maintenance.queue.js");
 
@@ -59,6 +64,22 @@ describe("lazy BullMQ queue construction (#220)", () => {
 
     getJobsQueue();
     expect(countFor(JOBS_QUEUE_NAME)).toBe(before + 2); // reconstructed
+    await closeJobsQueue();
+  });
+
+  it("the bulk-jobs queue constructs once, and closeJobsQueue closes it too (#1459)", async () => {
+    const before = countFor(BULK_JOBS_QUEUE_NAME);
+
+    const a = queueFor("bulk_transform");
+    expect(queueFor("bulk_geocode")).toBe(a);
+    expect(countFor(BULK_JOBS_QUEUE_NAME)).toBe(before + 1);
+
+    mockClose.mockClear();
+    await closeJobsQueue();
+    expect(mockClose).toHaveBeenCalledTimes(1);
+
+    queueFor("bulk_transform");
+    expect(countFor(BULK_JOBS_QUEUE_NAME)).toBe(before + 2);
     await closeJobsQueue();
   });
 

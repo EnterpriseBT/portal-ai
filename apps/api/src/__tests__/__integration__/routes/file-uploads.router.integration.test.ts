@@ -134,7 +134,10 @@ const mockJobsQueue = {
 };
 jest.unstable_mockModule("../../../queues/jobs.queue.js", () => ({
   JOBS_QUEUE_NAME: "async-jobs",
+  BULK_JOBS_QUEUE_NAME: "bulk-jobs",
   getJobsQueue: () => mockJobsQueue,
+  queueFor: () => mockJobsQueue,
+  findQueuedJob: (id: string) => mockJobsQueue.getJob(id),
   closeJobsQueue: jest.fn(),
 }));
 

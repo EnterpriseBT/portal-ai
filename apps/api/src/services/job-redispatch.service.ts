@@ -1,7 +1,7 @@
 import type { JobType } from "@portalai/core/models";
 
 import type { JobSelect } from "../db/schema/zod.js";
-import { getJobsQueue } from "../queues/jobs.queue.js";
+import { findQueuedJob, queueFor } from "../queues/jobs.queue.js";
 import { createLogger } from "../utils/logger.util.js";
 import { DbService } from "./db.service.js";
 import { JobsService } from "./jobs.service.js";
@@ -91,14 +91,14 @@ export class JobRedispatchService {
   static readonly DEFAULT_DEPS: RedispatchDeps = {
     findCandidates: (cursor, limit) =>
       DbService.repository.jobs.findRedispatchCandidates(cursor, limit),
-    getQueuedJob: async (bullJobId) =>
-      (await getJobsQueue().getJob(bullJobId)) ?? undefined,
+    // #1459: an entry on either queue counts as queued.
+    getQueuedJob: (bullJobId) => findQueuedJob(bullJobId),
     markRedispatched: (id) => DbService.repository.jobs.markRedispatched(id),
     add: async (row) => {
       // What the row has left of its budget: a sync that spent 2 of 3
       // attempts on the old queue gets 1 more, not a fresh 3 (#852 review).
       const spent = Math.min(row.attempts ?? 0, row.maxAttempts - 1);
-      await getJobsQueue().add(
+      await queueFor(row.type).add(
         row.type,
         JobsService.queuePayload(row, { attemptOffset: spent }),
         JobsService.queueOptions(row, row.maxAttempts - spent)

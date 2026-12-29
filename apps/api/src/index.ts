@@ -15,7 +15,7 @@ import {
 import { logger } from "./utils/logger.util.js";
 import { closeRedis } from "./utils/redis.util.js";
 import { gracefulShutdown } from "./utils/shutdown.util.js";
-import { closeJobsQueue } from "./queues/jobs.queue.js";
+import { BULK_JOBS_QUEUE_NAME, closeJobsQueue } from "./queues/jobs.queue.js";
 import { createJobsWorker } from "./queues/jobs.worker.js";
 import {
   closeMaintenanceQueue,
@@ -52,11 +52,13 @@ import {
 import { publicUrlWarnings } from "./utils/public-url.util.js";
 import { requireSystemId } from "./utils/system.util.js";
 import { assertKeyRing } from "./utils/crypto.util.js";
+import { assertJobSchedulingConfig } from "./config/job-scheduling.config.js";
 
 // Created in start() after the boot guards (#956 review): a BullMQ worker
 // starts pulling jobs as soon as it's constructed, so one built at module load
 // would run jobs (writing createdBy) in a task about to refuse to boot.
 let jobsWorker: Worker | null = null;
+let bulkJobsWorker: Worker | null = null;
 let maintenanceWorker: Worker | null = null;
 
 // #391: an unhandled promise rejection crashes Node by default, and the
@@ -139,6 +141,18 @@ async function start() {
     logger.fatal(
       { err, code: ApiCode.OUTBOUND_ALLOWLIST_CONFIG_INVALID },
       "Outbound private-host allow-list is invalid — refusing to start"
+    );
+    process.exit(1);
+  }
+
+  // #1459: a bulk worker concurrency the worker can't run with refuses boot
+  // rather than starting a worker that takes no jobs.
+  try {
+    assertJobSchedulingConfig();
+  } catch (err) {
+    logger.fatal(
+      { err },
+      "Job scheduling config is invalid — refusing to start"
     );
     process.exit(1);
   }
@@ -295,6 +309,12 @@ async function start() {
 
   // Every boot guard has passed: only now take jobs.
   jobsWorker = createJobsWorker(processors);
+  // #1459: bulk work on a worker of its own, so it never fills the slots
+  // syncs, imports and system jobs run in.
+  bulkJobsWorker = createJobsWorker(processors, {
+    queueName: BULK_JOBS_QUEUE_NAME,
+    concurrency: environment.JOBS_BULK_WORKER_CONCURRENCY,
+  });
   maintenanceWorker = createMaintenanceWorker();
 
   // #897: Express 5 hands the server's 'error' event (EADDRINUSE, EACCES) to
@@ -397,7 +417,11 @@ async function shutdown() {
   await gracefulShutdown({
     server: server || undefined,
     closeWorker: async () => {
-      await Promise.all([jobsWorker?.close(), maintenanceWorker?.close()]);
+      await Promise.all([
+        jobsWorker?.close(),
+        bulkJobsWorker?.close(),
+        maintenanceWorker?.close(),
+      ]);
     },
     closeQueue: async () => {
       await Promise.all([closeJobsQueue(), closeMaintenanceQueue()]);

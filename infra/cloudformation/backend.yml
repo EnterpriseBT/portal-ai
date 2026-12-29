@@ -46,6 +46,11 @@ Parameters:
   DesiredCount:
     Type: Number
     Default: 1
+  JobsBulkWorkerConcurrency:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    Description: How many bulk-class jobs (bulk transform, geocode, action, query) each API task runs at once, on the worker of their own (#1459). Syncs, imports and system jobs run on a separate worker at 2. app-dev states 1 (half of prod's CPU on one task); prod keeps the default.
   ImageTag:
     Type: String
     Default: latest
@@ -716,6 +721,8 @@ Resources:
               Value: !Ref BuildVersion
             - Name: BUILD_SHA
               Value: !Ref BuildSha
+            - Name: JOBS_BULK_WORKER_CONCURRENCY
+              Value: !Ref JobsBulkWorkerConcurrency
             - Name: UPLOAD_S3_BUCKET
               Value: !Ref UploadBucket
             - Name: UPLOAD_S3_REGION

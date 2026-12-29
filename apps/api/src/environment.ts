@@ -332,6 +332,13 @@ export const environment = {
     process.env.JOB_STRANDED_SWEEP_INTERVAL_MS || String(5 * 60 * 1000),
     10
   ),
+  // How many bulk-class jobs (bulk transform, geocode, action, query) one
+  // API process runs at once, on the worker of their own (#1459). The
+  // pipeline worker (syncs, imports, system jobs) stays at 2. `Number`, not
+  // `parseInt`, so "1.5" or a typo reaches the boot guard and refuses.
+  JOBS_BULK_WORKER_CONCURRENCY: Number(
+    process.env.JOBS_BULK_WORKER_CONCURRENCY || "2"
+  ),
   // How long a re-delivered layout_plan_commit pass waits for the instance
   // sync lock before giving the attempt back to BullMQ (#461). Must exceed
   // any plausible commit duration — a timeout here means the holder is

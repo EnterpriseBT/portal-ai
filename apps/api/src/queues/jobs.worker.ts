@@ -215,11 +215,35 @@ function statusForFailedAttempt(
   return thisAttempt >= max ? "failed" : "pending";
 }
 
+/**
+ * The pipeline worker's concurrency. Capped at 2 to bound concurrent memory
+ * pressure from streaming XLSX / CSV parsers (each holds an exceljs
+ * sharedStrings cache for the duration of a workbook). Bulk work runs on its
+ * own worker (#1459), so raising this is a parser-memory question only.
+ */
+const PIPELINE_WORKER_CONCURRENCY = 2;
+
+/** Which queue a jobs worker consumes, and how many jobs it runs at once. */
+interface JobsWorkerOptions {
+  queueName: string;
+  concurrency: number;
+}
+
+/**
+ * Create a jobs worker. The API runs two (#1459): the pipeline worker on
+ * `async-jobs` and the bulk worker on `bulk-jobs`. Both take the full
+ * processor map, so either runs any job type it finds on its queue: a bulk
+ * job queued on `async-jobs` before the split drains there.
+ */
 export const createJobsWorker = (
-  processors: Record<string, JobProcessor>
+  processors: Record<string, JobProcessor>,
+  { queueName, concurrency }: JobsWorkerOptions = {
+    queueName: JOBS_QUEUE_NAME,
+    concurrency: PIPELINE_WORKER_CONCURRENCY,
+  }
 ): Worker => {
   const worker = new Worker(
-    JOBS_QUEUE_NAME,
+    queueName,
     async (bullJob) => {
       const { jobId, type } = bullJob.data;
       const processor = processors[type];
@@ -388,11 +412,7 @@ export const createJobsWorker = (
     },
     {
       connection: redisConnection(),
-      // Capped at 2 to bound concurrent memory pressure from streaming XLSX /
-      // CSV parsers (each holds an exceljs sharedStrings cache for the
-      // duration of a workbook). All job types share this worker; cranking
-      // back up requires separate workers per type.
-      concurrency: 2,
+      concurrency,
       // #1310: a sync job's backoff type (`SYNC_BACKOFF_TYPE`) is resolved
       // here, so a rate-limited sync retries when the upstream's
       // Retry-After says to. Built-in types never reach it.

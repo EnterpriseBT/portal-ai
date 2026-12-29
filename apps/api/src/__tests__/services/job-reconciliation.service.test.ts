@@ -23,10 +23,12 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   },
 }));
 
+// #1459: the sweep looks a job up on every queue, so one queued on the
+// other queue (bulk vs pipeline, or before the split) is never reaped.
 const mockGetJob = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 
 jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
-  getJobsQueue: () => ({ getJob: mockGetJob }),
+  findQueuedJob: mockGetJob,
 }));
 
 const mockTransitionIfNonTerminal =
@@ -98,6 +100,18 @@ describe("JobReconciliationService.sweepStrandedJobs (#391)", () => {
 
     expect(mockGetJob).not.toHaveBeenCalled();
     expect(summary.reaped).toBe(1);
+  });
+
+  it("looks the entry up on every queue, by its bullJobId (#1459)", async () => {
+    mockFindStrandedCandidates.mockResolvedValue([
+      row({ type: "bulk_transform", bullJobId: "bull-9" }),
+    ]);
+    mockGetJob.mockResolvedValue({ id: "bull-9" });
+
+    const summary = await JobReconciliationService.sweepStrandedJobs();
+
+    expect(mockGetJob).toHaveBeenCalledWith("bull-9");
+    expect(summary.reaped).toBe(0);
   });
 
   it("does not reap a candidate whose BullMQ entry still exists", async () => {

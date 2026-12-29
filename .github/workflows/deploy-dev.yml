@@ -261,6 +261,10 @@ jobs:
           # Omitting these is how the stack sat at 256/512 for four months
           # while the template said 8 GB.
           #
+          # JobsBulkWorkerConcurrency=1 (#1459): app-dev's single task runs
+          # half of prod's CPU, so it takes one bulk job at a time; syncs and
+          # imports keep their own two slots. The update step below inherits it.
+          #
           # This note lives ABOVE the command on purpose: a `#` line inside a
           # `\`-continued argument list is joined onto the previous line and
           # comments out the REST of it — which silently truncated this
@@ -277,6 +281,7 @@ jobs:
               FrontendOrigin=https://app-dev.portalsai.io \
               Cpu=512 \
               Memory=4096 \
+              JobsBulkWorkerConcurrency=1 \
               SecretArnDatabaseUrl=${{ secrets.DEV_SECRET_ARN_DATABASE_URL }} \
               SecretArnEncryptionKey=${{ secrets.DEV_SECRET_ARN_ENCRYPTION_KEY }} \
               SecretArnAnthropicApiKey=${{ secrets.DEV_SECRET_ARN_ANTHROPIC_API_KEY }} \

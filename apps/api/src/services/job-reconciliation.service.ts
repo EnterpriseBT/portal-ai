@@ -1,5 +1,5 @@
 import { environment } from "../environment.js";
-import { getJobsQueue } from "../queues/jobs.queue.js";
+import { findQueuedJob } from "../queues/jobs.queue.js";
 import { createLogger } from "../utils/logger.util.js";
 import { DbService } from "./db.service.js";
 import { JobEventsService } from "./job-events.service.js";
@@ -80,7 +80,8 @@ export class JobReconciliationService {
         stranded = true;
       } else {
         try {
-          const bullJob = await getJobsQueue().getJob(job.bullJobId);
+          // #1459: on every queue, so a job on the other one isn't reaped.
+          const bullJob = await findQueuedJob(job.bullJobId);
           stranded = bullJob === undefined;
         } catch (err) {
           // Absence must be positively observed — an unreachable queue is
