@@ -305,3 +305,15 @@ export async function checkStack({ cfg, root, readCheckout }) {
   }
   return webUrl;
 }
+
+/** Runs `work` against a running stack. One that was already up is left up;
+ *  one started for this is stopped again, whether or not `work` succeeds. */
+export async function withStack({ isUp, start, stop }, work) {
+  if (await isUp()) return work();
+  try {
+    await start();
+    return await work();
+  } finally {
+    await stop();
+  }
+}

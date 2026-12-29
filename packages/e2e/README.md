@@ -23,7 +23,7 @@ Put these in `packages/e2e/.env` (git-ignored — copy `.env.example`) so they l
 | `E2E_AUTH0_PASSWORD` | its password | — (required) |
 | `E2E_AUTH0_USERNAME_ADMIN` / `_PASSWORD_ADMIN` | the admin identity (#620) | — (multi-role only) |
 | `E2E_AUTH0_USERNAME_MEMBER` / `_PASSWORD_MEMBER` | the member identity (#620) | — (multi-role only) |
-| `E2E_BASE_URL` | the running web app (local target only) | `http://localhost:3000` |
+| `E2E_BASE_URL` | the running web app (local target only); `worktree:up` sets a worktree's | `http://localhost:3000` |
 | `E2E_TARGET` | `local` · `app-dev` · `prod` | `local` |
 | `E2E_SIGN_IN_VIA` | `dev` (`/?e2e=1`) · `qa` (`/login?qa=1`); deployed targets are always `qa` | `dev` locally |
 | `E2E_IDENTITY` | the identity `e2e:auth` and the `login` spec sign in as | the owner |
@@ -56,12 +56,16 @@ npm run --workspace @portalai/e2e e2e:auth:all  # owner + admin + member
 npm run --workspace @portalai/e2e e2e:seed
 #   db:seed:org --name e2e-fixture --owner-email $E2E_AUTH0_USERNAME \
 #     --admin-email $E2E_AUTH0_USERNAME_ADMIN --member-email $E2E_AUTH0_USERNAME_MEMBER \
-#     --all-toolpacks
+#     --all-toolpacks --tier enterprise
 ```
+
+**In a worktree,** `npm run worktree:up -- --e2e` does both steps against the worktree's own stack, starting it if needed (`docs/LOCAL_DEVELOPMENT.md` → "Worktree stacks"). A saved sign-in belongs to one port, so each worktree has its own.
 
 `e2e:auth*` is idempotent — re-run any identity when its session expires; it overwrites that identity's `storageState`. `e2e:seed` is idempotent-by-name and **convergent**: re-running against an existing `e2e-fixture` org re-applies the admin/member role memberships (owner is fixed at creation). The seeded admin/member memberships use `lastLogin: 0` so they never hijack each user's current-org selector; switch into `e2e-fixture` in-app or via `portalai member switch` when a walk needs it.
 
 `--all-toolpacks` (#629) enables **every** built-in toolpack on each of the fixture org's stations, not the scoped packs provisioning gives them (#848, #1044: Administrate gets the access, Members and Help packs, Playground the data-query, entity, view and Help packs) — so an agent-guided smoke walk can exercise any pack's features (rbac_management, entity_management, gis, …). It is a fixture concern; production org provisioning keeps its scoped packs. Since #1050 that includes the Help pack, so fixture stations answer product questions through `platform_help` while a station without it doesn't. Re-run `e2e:seed` after a new built-in pack lands to enable it on an existing fixture (the enablement reconciles, so it's a safe no-op otherwise).
+
+`--tier enterprise` (#1237) entitles the org to every built-in pack and to SQL view filters, so a walk needs no database edits. Tiers come from `portalops tier apply`: on a database that has only `standard`, run `npx portalops local provision --env local --yes` first, or the seed stops with `Tier "enterprise" not found`.
 
 ### Switching the MCP identity
 

@@ -94,6 +94,16 @@ auth0 users roles add <user-id> --roles <role-id>
 auth0 apps update <client-id> --json         # callbacks, grant types
 ```
 
+### Worktree sign-in addresses (local tenant, once)
+
+Each worktree stack (`docs/LOCAL_DEVELOPMENT.md` → "Worktree stacks") serves the web app on its own port. Auth0 documents wildcards only for subdomains, so each address is listed. In the **local** tenant's web application, add these to **Allowed Callback URLs**, **Allowed Logout URLs** and **Allowed Web Origins**, keeping what is there:
+
+```
+http://localhost:3010, http://localhost:3020, http://localhost:3030, http://localhost:3040, http://localhost:3050, http://localhost:3060, http://localhost:3070, http://localhost:3080
+```
+
+The dashboard is the safer way: `auth0 apps update` replaces a whole list. Never add them to the app-dev or prod tenant.
+
 ## RBAC note
 
 Auth0 **roles/permissions are manageable here**, but the app does **not** read them. Authorization is org membership plus the app's own policies, roles, groups and grants, stored in its database and checked by `PermissionService`; assigning an Auth0 role doesn't change app access.

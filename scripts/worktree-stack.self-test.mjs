@@ -23,6 +23,7 @@ import {
   readSlots,
   releaseSlot,
   slotConfig,
+  withStack,
   writeEnvFile,
 } from "./worktree-stack.lib.mjs";
 
@@ -48,6 +49,17 @@ function fakeDeps(over = {}) {
 }
 
 const down = (dir, cwdRoot, slot, deps) => downSlot({ dir, cwdRoot, slot, deps });
+
+/** Runs `withStack` over a stack that is up or not, recording each step. */
+async function stackRun({ up, work = async () => {} }) {
+  const calls = [];
+  const step = (name) => async () => void calls.push(name);
+  const run = withStack({ isUp: async () => up, start: step("start"), stop: step("stop") }, async () => {
+    calls.push("work");
+    await work();
+  });
+  return { calls, error: await run.then(() => null, (err) => err) };
+}
 
 /** `checkStack` for slot 1 in /mine, with what the API and web report. */
 const check = (api, web) =>
@@ -248,6 +260,22 @@ const CASES = {
     await assert.rejects(check(null, null), /API and web .*aren't running/);
     await assert.rejects(check(at("/mine"), null), /web .*isn't running/);
     await assert.rejects(check(undefined, at("/mine")), /API.*doesn't say/);
+  },
+
+  "--e2e uses a running stack and leaves it running": async () => {
+    assert.deepEqual((await stackRun({ up: true })).calls, ["work"]);
+  },
+
+  "--e2e starts a stopped stack, and stops it even when the work fails": async () => {
+    assert.deepEqual((await stackRun({ up: false })).calls, ["start", "work", "stop"]);
+    const failed = await stackRun({
+      up: false,
+      work: async () => {
+        throw new Error("sign-in failed");
+      },
+    });
+    assert.deepEqual(failed.calls, ["start", "work", "stop"]);
+    assert.match(failed.error.message, /sign-in failed/);
   },
 };
 

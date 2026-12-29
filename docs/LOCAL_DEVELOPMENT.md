@@ -21,6 +21,8 @@ npm run worktree:up        # a few minutes the first time, seconds after that
 npm run dev                # or dev:agent, which logs to /tmp/portalai-dev-w<slot>.log
 ```
 
+For a browser walk, use `npm run worktree:up -- --e2e`: it also signs in the test users and creates the `e2e-fixture` org, starting the stack for that if it isn't running. It needs the slot's address in the local Auth0 tenant ([one-time step](./AUTH0_CLI_OPS.md)) and the test users in the main checkout's `packages/e2e/.env`.
+
 `worktree:up` takes the lowest free slot, copies the main checkout's env files with that slot's values, installs and builds, creates the databases, then migrates, seeds and applies tiers. Run it again after pulling new migrations; it keeps your data.
 
 | | Main checkout | Slot 1 | Slot *n* (1–8) |

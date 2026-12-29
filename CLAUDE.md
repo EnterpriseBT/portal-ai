@@ -37,6 +37,7 @@ This file holds what applies everywhere. A nested `CLAUDE.md` loads only when Cl
 ```bash
 npm run dev              # Start all dev servers (web :3000, api :3001)
 npm run dev:agent        # The same, teeing all output to /tmp/portalai-dev.log (agent smoke walks read it)
+npm run worktree:up      # In a git worktree: give it its own stack; also :status, :check, :down (docs/LOCAL_DEVELOPMENT.md)
 npm run build            # Build all packages
 npm run lint / lint:fix   # ESLint across monorepo
 npm run format           # Prettier across monorepo
@@ -176,6 +177,8 @@ Two themes via `@portalai/core`: Brand (default, light) and Brand Dark. Persiste
 | Swagger Docs | http://localhost:3001/api/docs |
 | Core Storybook | http://localhost:7006 |
 | Web Storybook | http://localhost:7007 |
+
+A worktree's stack adds 10 × its slot to each port: slot 1 serves web on 3010 and the API on 3011.
 
 ## Operating the Portal CLIs (`portalops` / `portalai`)
 

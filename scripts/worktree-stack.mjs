@@ -4,7 +4,9 @@
  * env files (#1237). See docs/LOCAL_DEVELOPMENT.md → "Worktree stacks".
  *
  * Usage, from inside the worktree:
- *   npm run worktree:up                 set it up, or bring it up to date
+ *   npm run worktree:up [-- --e2e]      set it up, or bring it up to date;
+ *                                       --e2e also signs in the test users and
+ *                                       creates the e2e-fixture org
  *   npm run worktree:status             every slot and who holds it
  *   npm run worktree:down [-- <slot>]   remove its data and free the slot
  *   npm run worktree:check              fail unless this checkout serves its own
@@ -16,11 +18,12 @@
  * worktree-stack.lib.mjs.
  */
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv } from "node:util";
 
 import {
@@ -37,6 +40,7 @@ import {
   releaseSlot,
   slotConfig,
   slotOf,
+  withStack,
   writeEnvFile,
 } from "./worktree-stack.lib.mjs";
 
@@ -175,7 +179,7 @@ const say = (text) => console.log(`[worktree] ${text}`);
 
 /** `slotEnv` is set explicitly, so a DATABASE_URL exported in the shell can't
  *  send a migration to the main database. */
-function run(label, command, args, slotEnv = {}) {
+function run(label, command, args, slotEnv = {}, fix = "fix the error above") {
   say(label);
   const { status } = spawnSync(command, args, {
     cwd: root,
@@ -183,7 +187,7 @@ function run(label, command, args, slotEnv = {}) {
     stdio: ["ignore", "inherit", "inherit"],
   });
   if (status !== 0) {
-    throw new StackError(`${label} failed`, "fix the error above, then run npm run worktree:up again");
+    throw new StackError(`${label} failed`, `${fix}, then run the same command again`);
   }
 }
 
@@ -226,7 +230,85 @@ async function claim(main) {
   return cfg;
 }
 
-async function up() {
+// ── Test sign-in ────────────────────────────────────────────────────────────
+
+/** `--e2e` needs the test users' credentials; checked before any work. */
+function checkTestUsers() {
+  const file = path.join(mainRoot, "packages/e2e/.env");
+  const env = fs.existsSync(file) ? parseEnv(fs.readFileSync(file, "utf8")) : {};
+  const missing = ["", "_ADMIN", "_MEMBER"]
+    .flatMap((who) => [`E2E_AUTH0_USERNAME${who}`, `E2E_AUTH0_PASSWORD${who}`])
+    .filter((key) => !env[key]);
+  if (missing.length) {
+    throw new StackError(`${file} has no ${missing.join(", ")}`, "see packages/e2e/README.md");
+  }
+}
+
+/** This slot's dev stack, started in its own process group so that stopping it
+ *  reaches every server. */
+function devStack(cfg) {
+  let child;
+  const isUp = async () => {
+    if ((await portsInUse([cfg.webPort, cfg.apiPort])).length === 0) return false;
+    // Something answers: only this checkout's own stack will do.
+    await checkStack({ cfg, root, readCheckout });
+    return true;
+  };
+  const start = async () => {
+    say(`starting the stack (log: ${cfg.logPath})`);
+    const log = fs.openSync(cfg.logPath, "w");
+    child = spawn("npm", ["run", "dev"], {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+    fs.closeSync(log);
+    for (const deadline = Date.now() + 180_000; ; await sleep(1000)) {
+      const ready = await checkStack({ cfg, root, readCheckout }).catch(() => null);
+      if (ready) return;
+      if (child.exitCode !== null || Date.now() > deadline) {
+        throw new StackError("the stack didn't start", `read ${cfg.logPath}`);
+      }
+    }
+  };
+  const stop = async () => {
+    if (!child) return;
+    say("stopping the stack");
+    for (const signal of ["SIGTERM", "SIGKILL"]) {
+      try {
+        process.kill(-child.pid, signal);
+      } catch {
+        // The group is already gone.
+      }
+      for (let i = 0; i < 15; i += 1) {
+        if ((await portsInUse(portsOf(cfg))).length === 0) return;
+        await sleep(1000);
+      }
+    }
+    throw new StackError("the stack didn't stop", `stop what holds its ports: ${portsOf(cfg)}`);
+  };
+  return { isUp, start, stop };
+}
+
+/** The users' rows are created by signing in, so the org comes second. */
+async function setUpTestOrg(cfg, slotEnv) {
+  const stack = devStack(cfg);
+  const interrupted = () => stack.stop().finally(() => process.exit(1));
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  await withStack(stack, async () => {
+    const e2e = (label, script, fix) =>
+      run(label, "npm", ["run", "--workspace", "@portalai/e2e", script], slotEnv, fix);
+    e2e(
+      "signing in the test users",
+      "e2e:auth:all",
+      `if Auth0 refused the callback, add http://localhost:${cfg.webPort} to the local tenant (docs/AUTH0_CLI_OPS.md)`
+    );
+    e2e("creating the e2e-fixture org", "e2e:seed");
+  });
+}
+
+async function up(flag) {
   if (root === mainRoot) {
     throw new StackError(
       "this is the main checkout, which already has its own stack",
@@ -234,6 +316,7 @@ async function up() {
     );
   }
   const main = mainUrls();
+  if (flag) checkTestUsers();
   await checkServices(main);
   const cfg = await claim(main);
   say(`slot ${cfg.slot}`);
@@ -247,7 +330,8 @@ async function up() {
     });
     if (wrote) say(`wrote ${file}`);
   }
-  const slotEnv = files.find((f) => f.file === "apps/api/.env").keys;
+  const keysOf = (file) => files.find((f) => f.file === file).keys;
+  const slotEnv = { ...keysOf("apps/api/.env"), ...keysOf("packages/e2e/.env") };
 
   if (!isInstalled()) run("installing packages", "npm", ["ci", "--no-audit", "--no-fund"]);
   run("building shared packages", "npx", [
@@ -274,6 +358,7 @@ async function up() {
     ["packages/devops-cli/dist/bin.js", "local", "provision", "--env", "local", "--yes"],
     slotEnv
   );
+  if (flag) await setUpTestOrg(cfg, slotEnv);
 
   say(`ready. Start it with: npm run dev
   web   http://localhost:${cfg.webPort}
@@ -367,13 +452,14 @@ async function check() {
   console.log(await checkStack({ cfg: ownConfig(), root, readCheckout }));
 }
 
-const COMMANDS = { up: [up, 0], status: [status, 0], down: [down, 1], check: [check, 0], "log-path": [logPath, 0] };
+const COMMANDS = { up: [up, 1], status: [status, 0], down: [down, 1], check: [check, 0], "log-path": [logPath, 0] };
 
 const [name, ...args] = process.argv.slice(2);
 const [command, maxArgs] = COMMANDS[name] ?? [];
 const badSlot = name === "down" && args.length > 0 && !SLOTS.includes(Number(args[0]));
-if (!command || args.length > maxArgs || badSlot) {
-  console.error("usage: npm run worktree:up | worktree:status | worktree:down [-- <slot 1-8>] | worktree:check");
+const badFlag = name === "up" && args.length > 0 && args[0] !== "--e2e";
+if (!command || args.length > maxArgs || badSlot || badFlag) {
+  console.error("usage: npm run worktree:up [-- --e2e] | worktree:status | worktree:down [-- <slot 1-8>] | worktree:check");
   process.exit(2);
 }
 try {
