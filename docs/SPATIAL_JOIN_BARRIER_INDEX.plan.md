@@ -282,6 +282,21 @@ Each slice runs the same loop:
 
 **Done when:** every Acceptance criterion except the app-dev and prod log lines is checked. Those lines are smoke steps.
 
+**Measured (2026-12-29).** Scratch schema on the slot-1 dev database: Postgres 17.10, PostGIS 3.5.4, GEOS 3.14.1. Points spread uniformly over a 10° square, 1K zones tiling it, 1% of rows deleted, filters hiding about half. Each session shape is rebuilt as views over the same tables: before #1469, with #1469, and this branch (a live-rows table, unfiltered views with no condition, filtered views lifted where the statement allows). One warm-up, then the median of 5 `EXPLAIN ANALYZE` execution times, no parallel workers, a 30 s limit per run. Milliseconds:
+
+| Query | 1M × 1K: before #1469 | with #1469 | branch | 100K × 1K: before #1469 | with #1469 | branch |
+|---|---|---|---|---|---|---|
+| `ST_Intersects` join, unfiltered | 1,152 | > 30 s (5 of 5 stopped) | 843 | 71 | 10,182 | 58 |
+| `ST_Intersects` join, both filtered | 29,260¹ | 25,356¹ | 364 | 2,597 | 2,573 | 21 |
+| `ILIKE '%abc1%'`, unfiltered | 1.32 | 357 | 1.37 | 0.08 | 34 | 0.07 |
+| `ST_DWithin` around one point, unfiltered | 0.12 | 207 | 0.04 | 0.04 | 55 | 0.02 |
+| Tile, SQL that can fail on a row, unfiltered | 0.07 | 150 | 0.04 | 0.03 | 14 | 0.01 |
+| Tile over a view whose SQL filter can fail on a row | 0.06 | 148 | 0.04 | 0.03 | 14 | 0.01 |
+
+The unfiltered 1M join is within 1.5× of before #1469 (0.73×), the filtered one is under 1.5 s, and the other four are within 2×, so the three timing criteria hold.
+
+¹ Median of the runs that finished: 2 of these two cells' 10 runs reached the 30 s limit. Before #1469 and with it the filtered join runs the same views, so those two columns differ only by noise on a shared server.
+
 ---
 
 ## Sequence summary
