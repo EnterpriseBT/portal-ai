@@ -4,7 +4,7 @@
 
 Spec: `docs/SPATIAL_JOIN_BARRIER_INDEX.spec.md`. Discovery: `docs/SPATIAL_JOIN_BARRIER_INDEX.discovery.md`. Issue: #1470. It builds on #1469 (this branch's base, unmerged), which merges first; both ship in one release.
 
-The work is nine slices. Each sits behind a green test suite, leaves the repo compilable, and lands as **one commit on `fix/1470-spatial-join-barrier-index`**. Everything goes in one PR (`docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
+The work is eight slices. Each sits behind a green test suite, leaves the repo compilable, and lands as **one commit on `fix/1470-spatial-join-barrier-index`**. Everything goes in one PR (`docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
 
 Run only the touched files; CI shards the rest:
 
@@ -17,14 +17,14 @@ Each slice runs the same loop:
 1. Write the failing tests.
 2. Make the smallest change that greens them.
 3. Run the focused tests.
-4. `npm run lint && npm run type-check` at the boundary.
+4. `npm run lint && npm run type-check` at the boundary, and `npm run lint:unused` from the repo root (it needs a build): every slice passes it on its own.
 5. Move on to the next slice.
 
 **Sequencing rationale**
 - **1–4 make the data structural.** Deleted rows leave wide tables, then the `deleted` column goes, then the org check is added, then the migration brings existing tables along. Views still carry their guards and barriers throughout, so each step is safe alone.
 - **5** removes the guards and barriers that now hide nothing. It needs 1–4, because a view with no guard is only correct once the table holds nothing to hide.
-- **6–8** build the join lift: the grammar (pure), the boot check, then the wiring.
-- **9** is docs, the prompt and the measurement.
+- **6–7** build the join lift: the grammar (pure), then the boot check together with its only consumer, the wiring, so no commit leaves an unused export.
+- **8** is docs, the prompt and the measurement.
 
 ---
 
@@ -185,47 +185,27 @@ Each slice runs the same loop:
 
 **Done when:** the full accept/refuse table passes, and no session lifts a join yet.
 
-**Risk:** none at runtime; nothing lifts a join until slice 8.
+**Risk:** none at runtime; nothing lifts a join until slice 7.
 
 ---
 
-## Slice 7 — Boot check for spatial predicates
+## Slice 7 — Boot check and lifting in every caller-SQL session
 
-**What it delivers:** `SpatialPredicateCheckService`, the shared `SPATIAL_SHAPE_CORPUS`, and `void SpatialPredicateCheckService.checkAtBoot()` in `index.ts` beside the reader-role check.
-
-**Files**
-- New `services/spatial-predicate-check.service.ts`.
-- New `constants/spatial-shape-corpus.constants.ts`.
-- Edit `src/index.ts`.
-- New test files `__tests__/services/spatial-predicate-check.service.test.ts` and `__integration__/services/spatial-predicate-corpus.integration.test.ts`.
-
-**Steps**
-1. **Tests (spec Unit boot check ≈ 6; Integration corpus ≈ 6).**
-   - Unit: the version compare; a query error gives `ok: false` and never throws; `joinsAllowed()` is false before the probe.
-   - Integration: each predicate × every corpus pair returns without error on CI's GEOS, and the probe passes there.
-
-   Run; they fail.
-2. **Implement.** Green.
-3. Lint and type-check.
-
-**Done when:** the boot log shows `portal-sql.spatial-join-lift-ok` locally.
-
-**Risk:** `joinsAllowed` has no caller until slice 8. `lint:unused` is a PR-level gate, so the boundary is fine.
-
----
-
-## Slice 8 — Lift in every caller-SQL session
-
-**What it delivers:**
-- `barriersSafeToLift` replaces `viewSafeWithoutBarrier`.
+**What it delivers:** the check and its only consumer land together, so no commit leaves an unused export (each slice passes `lint:unused` alone).
+- `SpatialPredicateCheckService` and the shared `SPATIAL_SHAPE_CORPUS`, with `void SpatialPredicateCheckService.checkAtBoot()` in `index.ts` beside the reader-role check.
+- `barriersSafeToLift` replaces `viewSafeWithoutBarrier` and allows the join form only while `joinsAllowed()` is true.
 - `OpenSqlSessionOptions.liftBarriersOf` replaces `liftBarrierOf`, and `openSqlSession` resets each view's barrier.
 - The callers: `runSqlQuery` (lifts nothing when `params.view` is set), `explainSqlQuery` (same lift as the run), tiles (`{ geometryColumn: "geom" }`) and both dissolve sessions.
 
 **Files**
-- Edit `services/portal-sql.service.ts`, `services/portal-map-tile.service.ts:1281`, and `queues/processors/dissolve-precompute.processor.ts:284`, `:308`.
+- New `services/spatial-predicate-check.service.ts` and `constants/spatial-shape-corpus.constants.ts`.
+- Edit `src/index.ts`, `services/portal-sql.service.ts`, `services/portal-map-tile.service.ts:1281`, and `queues/processors/dissolve-precompute.processor.ts:284`, `:308`.
+- New tests `__tests__/services/spatial-predicate-check.service.test.ts` and `__integration__/services/spatial-predicate-corpus.integration.test.ts`.
 
 **Steps**
-1. **Tests (spec Integration view-session, cases 2, 4 and 5; Unit map tile ≈ 4; dissolve ≈ 1).**
+1. **Tests (spec Unit boot check ≈ 6, map tile ≈ 4; Integration corpus ≈ 6, view-session cases 2, 4 and 5, dissolve ≈ 1).**
+   - Boot check unit: the version compare; a query error gives `ok: false` and never throws; `joinsAllowed()` is false before the probe.
+   - Corpus integration: each predicate × every corpus pair returns without error on CI's GEOS, and the probe passes there.
    - View-session integration:
      - a filtered-view `ST_Intersects` join returns only rows visible on both sides;
      - with `SpatialPredicateCheckService.resetForTests()`, the join lifts nothing;
@@ -235,16 +215,21 @@ Each slice runs the same loop:
    - The dissolve integration suite: a filtered-view dissolve still builds.
 
    Run; they fail.
-2. **Implement.** Green.
-3. Lint and type-check.
+2. **Implement** the check first, then the lift and its four callers. Green.
+3. Lint, type-check, and `npm run lint:unused` (needs a build).
 
-**Done when:** every `openSqlSession` caller that runs caller SQL passes `liftBarriersOf`, and `liftBarrierOf` is gone.
+**Done when:**
+- every `openSqlSession` caller that runs caller SQL passes `liftBarriersOf`;
+- `liftBarrierOf` and `viewSafeWithoutBarrier` are gone;
+- the boot log shows `portal-sql.spatial-join-lift-ok` locally.
 
-**Risk:** a server wrapper that adds a condition on a row would make a lift unsafe. Only the four wrappers the spec names run in a lifted session; a test pins `params.view`.
+**Risk:**
+- A server wrapper that adds a condition on a row would make a lift unsafe. Only the four wrappers the spec names run in a lifted session, and a test pins `params.view`.
+- This is the largest slice; the check and its consumer can't be split without an unused export.
 
 ---
 
-## Slice 9 — Docs, prompt and measurement
+## Slice 8 — Docs, prompt and measurement
 
 **Files**
 - Edit `docs/DEPLOYMENT_SECURITY_REVIEW.md` `:97`, `:158`, behaviour-only:
@@ -274,9 +259,8 @@ Each slice runs the same loop:
 | 4 | Migration (number from main) | migration suite, `lint:migrations` |
 | 5 | Guard-free, barrier-free unfiltered and `__src` views | view-session suite |
 | 6 | `rowSafeStatement` join grammar | parse unit suite |
-| 7 | Boot check + corpus | check unit + corpus integration |
-| 8 | `barriersSafeToLift` in four callers | view-session, tile, dissolve suites |
-| 9 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
+| 7 | Boot check + corpus + `barriersSafeToLift` in four callers | check unit, corpus, view-session, tile, dissolve suites, `lint:unused` |
+| 8 | Security review, README, prompt; measurement in PR | guards, Acceptance table |
 
 ## Cross-slice notes
 
@@ -288,4 +272,4 @@ Each slice runs the same loop:
 
 ## Next step
 
-Implementation starts on this branch with slice 1, tests first, one commit per slice, now that discovery, spec and plan are confirmed. After slice 9, `/maid` cleans up the branch, then `/code-review`.
+Implementation starts on this branch with slice 1, tests first, one commit per slice, now that discovery, spec and plan are confirmed. After slice 8, `/maid` cleans up the branch, then `/code-review`.
