@@ -6,7 +6,7 @@ The change's surfaces: the worker's admission (`JobEventsService.activateWithinO
 
 ## Preflight
 
-Same as [the smoke suite](./ORG_BULK_JOBS_FILL_WORKER.smoke.md#preflight): migration 0174, `npm run dev:agent`, org A (`e2e-fixture`, owner) and org B (the member's own org), the `smoke_1459_a1`…`a3` and `smoke_1459_b1` entities with 20 records each, and the psql recipe for holding a job running. Reset: roll back every open psql session, delete `smoke_1459*` job rows you inserted, restore any env you changed and restart the API.
+Same as [the smoke suite](./ORG_BULK_JOBS_FILL_WORKER.smoke.md#preflight): migration 0175, `npm run dev:agent`, org A (`e2e-fixture`, owner) and org B (the member's own org), the `smoke_1459_a1`…`a3` and `smoke_1459_b1` entities with 20 records each, and the psql recipe for holding a job running. Reset: roll back every open psql session, delete `smoke_1459*` job rows you inserted, restore any env you changed and restart the API.
 
 ## §1 — Concurrency & races
 

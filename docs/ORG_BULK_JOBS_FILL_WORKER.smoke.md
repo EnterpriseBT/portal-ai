@@ -12,7 +12,7 @@ Run **§Preflight** once. Sections are independent after it, except that each on
 
 - [ ] `git checkout fix/1459-org-bulk-jobs-fill-worker && git pull --ff-only`
 - [ ] `npm install && npm run build --workspace=packages/core` (core gained `JOB_QUEUE_CLASS`, `JOB_CAP_KEY`, `jobWaitState` and the waiting copy).
-- [ ] Migration **`0174_job-waiting-reason`**: `npm run worktree:up -- --e2e` in a worktree (or `cd apps/api && npm run db:migrate` in the main checkout). It adds `jobs.waiting_reason` (CHECK `IN ('org_limit')`) and the partial indexes `jobs_org_type_active_idx` and `jobs_org_type_waiting_idx`. A database that applied an earlier draft of 0174/0175 has to be reset first. — backend
+- [ ] Migration **`0175_job-waiting-reason`** (after main's `0174_job-error-details`): `npm run worktree:up -- --e2e` in a worktree (or `cd apps/api && npm run db:migrate` in the main checkout). It adds `jobs.waiting_reason` (CHECK `IN ('org_limit')`) and the partial indexes `jobs_org_type_active_idx` and `jobs_org_type_waiting_idx`. A database that recorded this change as an earlier 0174 has to be reset first. — backend
 - [ ] `npm run dev:agent` boots cleanly. The API log shows one "Jobs worker started" line per queue: `queue: "async-jobs"` with `concurrency: 2`, and `queue: "bulk-jobs"` with `JOBS_BULK_WORKER_CONCURRENCY` (default 2). — backend
 - [ ] The caps are at their defaults: `JOBS_PER_ORG_CAP_BULK=1`, `JOBS_PER_ORG_CAP_QUERY=3`, `JOBS_PER_ORG_CAP_PIPELINE=1`, `JOB_ORG_DEFER_MS=5000` (unset in `apps/api/.env`). — backend
 
