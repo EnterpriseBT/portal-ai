@@ -23,7 +23,9 @@ import {
 } from "../services/cost-acknowledgement.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
+import { JobEventsService } from "../services/job-events.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
+import { queuedOrFalse, withQueuedNote } from "./queued-job.util.js";
 import { MAX_BULK_RECORDS } from "@portalai/core/constants";
 
 const logger = createLogger({ module: "transform-entity-records-tool" });
@@ -267,6 +269,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
     "When the user says what to match on (the target's `source_id` or one of its columns), match on that. " +
     "It returns a jobId, an ETA and `targets` at once: each target's `summary` says how it's matched and whether it can add records, so describe the job from it. The user sees a progress widget and the chat is locked until the job ends. " +
+    "If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself: say it's queued, not started. " +
     "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; " +
     "a window such as `SUM(x) OVER (ORDER BY d)` is computed over every source record the filter selects, and an aggregate needs `OVER`) " +
     "and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in " +
@@ -910,16 +913,32 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             labels,
           });
 
+          // #1459: a job queued behind the organization's running bulk
+          // job says so, so the agent doesn't say it started.
+          const queued = await queuedOrFalse(
+            () =>
+              JobEventsService.atOrgCap(
+                organizationId,
+                "bulk_transform",
+                job.id
+              ),
+            { jobId: job.id, tool: "transform_entity_records" }
+          );
+
           return {
             jobId: job.id,
             expectedRecords,
             estimatedSeconds,
-            message: [
-              wholeSource
-                ? `Computing over ${expectedRecords} records, then writing them.`
-                : `Importing ${expectedRecords} records. ETA ${estimatedSeconds}s.`,
-              ...targets.map((t) => t.summary),
-            ].join(" "),
+            queued,
+            message: withQueuedNote(
+              [
+                wholeSource
+                  ? `Computing over ${expectedRecords} records, then writing them.`
+                  : `Importing ${expectedRecords} records. ETA ${estimatedSeconds}s.`,
+                ...targets.map((t) => t.summary),
+              ].join(" "),
+              queued
+            ),
             targets,
             blockKind: "bulk-job-progress",
             blockContent: {

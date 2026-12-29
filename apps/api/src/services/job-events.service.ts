@@ -10,8 +10,8 @@
  */
 
 import type { JobStatus } from "@portalai/core/models";
-import { TERMINAL_JOB_STATUSES } from "@portalai/core/models";
-import { and, eq, notInArray } from "drizzle-orm";
+import { JOB_CAP_KEY, TERMINAL_JOB_STATUSES } from "@portalai/core/models";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import type { JobUpdateEvent } from "@portalai/core/contracts";
 
 import type { Redis } from "ioredis";
@@ -22,17 +22,33 @@ import type { JobSelect } from "../db/schema/zod.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
+import { orgJobCap } from "../config/job-scheduling.config.js";
 import { DbService } from "./db.service.js";
+import { JOB_ORG_CAP_LOCK_NAMESPACE } from "./sync-lock.service.js";
 
 const logger = createLogger({ module: "job-events" });
 
 const JOB_CHANNEL_PREFIX = "job:events:";
+
+/** Every job type counted under `type`'s cap key (#1459). */
+function typesUnderCapKey(type: JobSelect["type"]): JobSelect["type"][] {
+  return (Object.keys(JOB_CAP_KEY) as JobSelect["type"][]).filter(
+    (t) => JOB_CAP_KEY[t] === JOB_CAP_KEY[type]
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Shared subscriber — one Redis connection for all job event subscriptions
 // ---------------------------------------------------------------------------
 
 type EventCallback = (event: JobUpdateEvent) => void;
+
+/**
+ * #1459: an event carries the attempt count when its transition sets one,
+ * so a job page opened before the job started shows the attempt it ran.
+ */
+const attemptsOf = (patch: { attempts?: number }): { attempts?: number } =>
+  patch.attempts === undefined ? {} : { attempts: patch.attempts };
 
 let sharedSubscriber: Redis | null = null;
 const channelListeners = new Map<string, Set<EventCallback>>();
@@ -63,6 +79,13 @@ function getSharedSubscriber(): Redis {
   }
   return sharedSubscriber;
 }
+
+/**
+ * What {@link JobEventsService.activateWithinOrgCap} did with a job (#1459):
+ * `started` it, held it `waiting` for its organization's limit, or found it
+ * `ended` (cancelled or otherwise terminal), so there is nothing to run.
+ */
+export type JobAdmission = "started" | "waiting" | "ended";
 
 export class JobEventsService {
   /**
@@ -126,10 +149,159 @@ export class JobEventsService {
       errorDetails: patch.errorDetails ?? null,
       result: patch.result ?? null,
       timestamp: now,
+      ...attemptsOf(patch),
     };
     const redis = getRedisClient();
     await redis.publish(`${JOB_CHANNEL_PREFIX}${jobId}`, JSON.stringify(event));
     logger.debug({ jobId, status }, "Job event published");
+  }
+
+  /**
+   * Whether `jobId` would wait for a slot under `type`'s cap key: the
+   * organization's running jobs and its older waiting ones fill its cap
+   * (#1459). The agent's bulk tools read it after enqueueing, to say a job
+   * will wait rather than that it started. Unlocked and advisory:
+   * {@link activateWithinOrgCap} is what admits or holds a job.
+   */
+  static async atOrgCap(
+    organizationId: string,
+    type: JobSelect["type"],
+    jobId: string
+  ): Promise<boolean> {
+    const ahead = await DbService.repository.jobs.countAheadForOrg(
+      organizationId,
+      typesUnderCapKey(type),
+      jobId
+    );
+    return ahead >= orgJobCap(JOB_CAP_KEY[type]);
+  }
+
+  /**
+   * Start a job, unless its organization already runs its cap of jobs under
+   * the job's cap key (#1459). This is the worker's opening `active`
+   * transition, with `patch` as for {@link transition}.
+   *
+   * One transaction takes a per-organization, per-key advisory lock, then
+   * locks the row and re-reads its status, so a user's cancel (or any
+   * terminal write) between the worker's read and this check is never
+   * written back to `active`. A terminal row ends the job: the worker drops
+   * it without running it. Otherwise it counts the jobs ahead of this one
+   * under the key (the organization's `active` jobs, and its waiting ones
+   * created before this one, so slots go out in creation order), and either
+   * applies the `active` patch, clearing any waiting reason, or marks the
+   * row `org_limit`. The advisory lock is what keeps two workers, in any
+   * process, from both admitting the job that goes over the cap.
+   *
+   * A row already `active` is a re-delivery after a lost execution: it
+   * already holds its slot, so it resumes without a check. Counting it
+   * against the others would hold back every re-delivered job of an
+   * organization over its cap (a lowered cap, rows started before the cap)
+   * while their rows stayed active.
+   *
+   * Events are published after commit: `active` on admission, and `pending`
+   * with the waiting reason the first time a job is held back. A row that
+   * can't be found is started, leaving the worker's existing handling of it
+   * unchanged. A database error propagates: the check fails closed, and the
+   * attempt is retried rather than started unchecked.
+   */
+  static async activateWithinOrgCap(
+    jobId: string,
+    patch: Parameters<typeof JobEventsService.transition>[2] = {}
+  ): Promise<JobAdmission> {
+    const row = await DbService.repository.jobs.findById(jobId);
+    if (!row) {
+      await this.transition(jobId, "active", patch);
+      return "started";
+    }
+    if (row.status === "active") {
+      const resumed = await this.transitionIfNonTerminal(
+        jobId,
+        "active",
+        patch
+      );
+      return resumed ? "started" : "ended";
+    }
+    const capKey = JOB_CAP_KEY[row.type];
+    const capTypes = typesUnderCapKey(row.type);
+    const cap = orgJobCap(capKey);
+
+    const now = SystemUtilities.utc.now().getTime();
+    const outcome = await DbService.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${JOB_ORG_CAP_LOCK_NAMESPACE}::int, hashtext(${`${row.organizationId}:${capKey}`}))`
+      );
+      const current = await DbService.repository.jobs.findByIdForUpdate(
+        jobId,
+        tx
+      );
+      if (!current || TERMINAL_JOB_STATUSES.includes(current.status)) {
+        return { admission: "ended", marked: false } as const;
+      }
+      const ahead = await DbService.repository.jobs.countAheadForOrg(
+        row.organizationId,
+        capTypes,
+        jobId,
+        tx
+      );
+      if (ahead >= cap) {
+        const marked = await DbService.repository.jobs.markWaiting(
+          jobId,
+          "org_limit",
+          tx
+        );
+        return { admission: "waiting", marked } as const;
+      }
+      await DbService.repository.jobs.update(
+        jobId,
+        {
+          ...patch,
+          status: "active",
+          startedAt: now,
+          updated: now,
+          waitingReason: null,
+        } as never,
+        tx
+      );
+      return { admission: "started", marked: false } as const;
+    });
+
+    if (outcome.admission === "started") {
+      await this.publish({
+        jobId,
+        status: "active",
+        progress: patch.progress ?? 0,
+        error: patch.error ?? null,
+        result: patch.result ?? null,
+        timestamp: now,
+        ...attemptsOf(patch),
+      });
+    } else if (outcome.marked) {
+      // Best-effort: the row already says why the job waits.
+      try {
+        await this.publish({
+          jobId,
+          status: row.status,
+          progress: row.progress,
+          error: null,
+          result: null,
+          timestamp: now,
+          waitingReason: "org_limit",
+        });
+      } catch (err) {
+        logger.warn(
+          { jobId, err },
+          "Waiting reason stored but the event publish failed — the row is authoritative"
+        );
+      }
+    }
+    return outcome.admission;
+  }
+
+  private static async publish(event: JobUpdateEvent): Promise<void> {
+    await getRedisClient().publish(
+      `${JOB_CHANNEL_PREFIX}${event.jobId}`,
+      JSON.stringify(event)
+    );
   }
 
   /**
@@ -240,6 +412,7 @@ export class JobEventsService {
       errorDetails: patch.errorDetails ?? null,
       result: patch.result ?? null,
       timestamp: now,
+      ...attemptsOf(patch),
     };
     try {
       const redis = getRedisClient();

@@ -522,6 +522,23 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     query: "my pinned view was deleted",
     expect: "troubleshooting:a-pin-says-its-source-was-deleted",
   },
+  // #1459: a job waiting for its organization's running job, or for a worker.
+  {
+    query: "job pending not started",
+    expect: "troubleshooting:my-job-says-pending-and-hasn-t-started",
+  },
+  {
+    query: "my bulk job is queued",
+    expect: "troubleshooting:my-job-says-pending-and-hasn-t-started",
+  },
+  {
+    query: "waiting to start",
+    expect: "troubleshooting:my-job-says-pending-and-hasn-t-started",
+  },
+  {
+    query: "job stuck in pending",
+    expect: "troubleshooting:my-job-says-pending-and-hasn-t-started",
+  },
 ];
 
 /** Queries nothing in the help content covers: each must return no match. */

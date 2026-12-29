@@ -24,6 +24,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   JOB_TYPE_LABELS,
+  isJobWaitingToStart,
   jobLockScopes,
   lockScopeKey,
   type JobType,
@@ -61,6 +62,9 @@ export interface RunningJobSummary {
   startedAt: number | null;
   created: number;
   lockScopes: string[];
+  /** Why a `pending` job hasn't started (#1459): `"org_limit"` while its
+   *  organization runs its limit of jobs of its kind. */
+  waitingReason: JobSelect["waitingReason"];
 }
 
 /**
@@ -78,6 +82,7 @@ function toSummary(row: JobSelect, visible: string[]): RunningJobSummary {
     startedAt: row.startedAt,
     created: row.created,
     lockScopes: row.lockScopes.filter((k) => visible.includes(k)),
+    waitingReason: row.waitingReason,
   };
 }
 
@@ -146,10 +151,12 @@ function lockedError(
   } else {
     where = holdsEntity ? "on this entity" : "on this connector";
   }
+  // #1459: a job that hasn't started says so, as the web's lock alert does.
+  const doing = isJobWaitingToStart(job) ? "is waiting to start" : "is running";
   return new ApiError(
     409,
     ApiCode.ENTITY_LOCKED_BY_JOB,
-    `${label} is running ${where}. Try again when it finishes.`,
+    `${label} ${doing} ${where}. Try again when it finishes.`,
     {
       recommendation:
         ApiCodeDefaultRecommendation[ApiCode.ENTITY_LOCKED_BY_JOB],

@@ -1,4 +1,12 @@
-import { eq, and, arrayOverlaps, inArray, notInArray, sql } from "drizzle-orm";
+import {
+  eq,
+  and,
+  arrayOverlaps,
+  inArray,
+  isNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { TERMINAL_JOB_STATUSES, jobTypesLocking } from "@portalai/core/models";
 import { jobs } from "../schema/index.js";
 import { db } from "../client.js";
@@ -322,6 +330,74 @@ export class JobsRepository extends Repository<
         and(
           eq(jobs.id, id),
           notInArray(jobs.status, TERMINAL_JOB_STATUSES),
+          this.notDeleted()
+        )
+      )
+      .returning({ id: jobs.id });
+    return rows.length > 0;
+  }
+
+  /**
+   * How many of an organization's jobs of `types` stand ahead of `jobId` for
+   * a slot under their cap key (#1459): every `active` one, and every one
+   * created before it that is already waiting (`pending` with a waiting
+   * reason), so slots go out in creation order. `jobId` never counts itself:
+   * a job re-delivered after its process died is still `active`. A job
+   * whose row isn't found counts no waiting jobs. Served by the partial
+   * indexes `jobs_org_type_active_idx` and `jobs_org_type_waiting_idx`.
+   */
+  async countAheadForOrg(
+    organizationId: string,
+    types: JobSelect["type"][],
+    jobId: string,
+    client: DbClient = db
+  ): Promise<number> {
+    const scope = and(
+      eq(jobs.organizationId, organizationId),
+      inArray(jobs.type, types),
+      sql`${jobs.id} <> ${jobId}`,
+      this.notDeleted()
+    );
+    const active = (client as typeof db)
+      .select({ count: sql<number>`count(*)::int`.as("count") })
+      .from(this.table)
+      .where(and(scope, eq(jobs.status, "active")));
+    const waiting = (client as typeof db)
+      .select({ count: sql<number>`count(*)::int`.as("count") })
+      .from(this.table)
+      .where(
+        and(
+          scope,
+          eq(jobs.status, "pending"),
+          sql`${jobs.waitingReason} IS NOT NULL`,
+          sql`(${jobs.created}, ${jobs.id}) < (SELECT j.created, j.id FROM jobs j WHERE j.id = ${jobId})`
+        )
+      );
+    const [row] = await (client as typeof db).execute<{ count: number }>(
+      sql`SELECT (${active}) + (${waiting}) AS count`
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  /**
+   * Record why a `pending` job is waiting to start (#1459), only if no reason is
+   * recorded yet. Returns whether it wrote, so only the first deferral bumps
+   * `updated` and announces the wait; a job re-checked every few seconds
+   * costs no further writes.
+   */
+  async markWaiting(
+    id: string,
+    reason: NonNullable<JobSelect["waitingReason"]>,
+    client: DbClient = db
+  ): Promise<boolean> {
+    const rows = await (client as typeof db)
+      .update(this.table)
+      .set({ waitingReason: reason, updated: Date.now() })
+      .where(
+        and(
+          eq(jobs.id, id),
+          eq(jobs.status, "pending"),
+          isNull(jobs.waitingReason),
           this.notDeleted()
         )
       )

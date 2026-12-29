@@ -332,6 +332,26 @@ export const environment = {
     process.env.JOB_STRANDED_SWEEP_INTERVAL_MS || String(5 * 60 * 1000),
     10
   ),
+  // How many bulk-class jobs (bulk transform, geocode, action) one API
+  // process runs at once, on the worker of their own (#1459). The pipeline
+  // worker (syncs, imports, queries, system jobs) stays at 2. `Number`, not
+  // `parseInt`, so "1.5" or a typo reaches the boot guard and refuses.
+  JOBS_BULK_WORKER_CONCURRENCY: Number(
+    process.env.JOBS_BULK_WORKER_CONCURRENCY || "2"
+  ),
+  // How many jobs one organization may run at once under each cap key,
+  // across every API process (#1459): bulk writes, agent queries, and the
+  // pipeline (syncs, imports, system jobs). A job over its cap waits in
+  // BullMQ's delayed set and is re-checked every JOB_ORG_DEFER_MS. Prod sets
+  // the pipeline cap to 2 (backend stack parameter JobsPerOrgCapPipeline).
+  JOBS_PER_ORG_CAP_BULK: Number(process.env.JOBS_PER_ORG_CAP_BULK || "1"),
+  // Queries default to 3: an escalated query is awaited inside the agent's
+  // turn, so one organization's queries shouldn't queue one at a time.
+  JOBS_PER_ORG_CAP_QUERY: Number(process.env.JOBS_PER_ORG_CAP_QUERY || "3"),
+  JOBS_PER_ORG_CAP_PIPELINE: Number(
+    process.env.JOBS_PER_ORG_CAP_PIPELINE || "1"
+  ),
+  JOB_ORG_DEFER_MS: Number(process.env.JOB_ORG_DEFER_MS || "5000"),
   // How long a re-delivered layout_plan_commit pass waits for the instance
   // sync lock before giving the attempt back to BullMQ (#461). Must exceed
   // any plausible commit duration — a timeout here means the holder is

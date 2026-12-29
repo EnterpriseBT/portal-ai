@@ -1,4 +1,10 @@
-import { JOB_TYPE_LABELS, type JobType } from "@portalai/core/models";
+import {
+  JOB_TYPE_LABELS,
+  isJobWaitingToStart,
+  jobWaitState,
+  type JobType,
+  type JobWaitState,
+} from "@portalai/core/models";
 import type { RunningJobSummary } from "@portalai/core/contracts";
 
 /**
@@ -45,7 +51,10 @@ export type LockedObject =
  * endpoint, so every job in it already blocks the page.
  */
 export function jobLockReason(
-  jobs: Pick<RunningJobSummary, "type" | "lockScopes">[],
+  jobs: Pick<
+    RunningJobSummary,
+    "type" | "lockScopes" | "status" | "startedAt" | "waitingReason"
+  >[],
   here: LockedObject
 ): string | null {
   if (jobs.length === 0) return null;
@@ -65,5 +74,60 @@ export function jobLockReason(
       break;
   }
   const many = jobs.length > 1;
-  return `${joinRunningJobLabels(jobs)} ${many ? "are" : "is"} running on ${where} — try again when ${many ? "they finish" : "it finishes"}.`;
+  return `${joinRunningJobLabels(jobs)} ${lockVerb(jobs)} on ${where} — try again when ${many ? "they finish" : "it finishes"}.`;
+}
+
+/**
+ * #1459: "is running" / "are running", or "is waiting to start" / "are
+ * waiting to start" when none of the jobs has started, as the API's lock
+ * refusal says it. One running job makes the list read as running.
+ */
+export function lockVerb(
+  jobs: Pick<RunningJobSummary, "status" | "startedAt" | "waitingReason">[]
+): string {
+  const verb = jobs.length > 1 ? "are" : "is";
+  return jobs.length > 0 && jobs.every(isJobWaitingToStart)
+    ? `${verb} waiting to start`
+    : `${verb} running`;
+}
+
+/**
+ * How long a job runs, or waits for a worker, before the UI says it may be
+ * stuck and offers to cancel it. A job held back by its organization's limit
+ * never gets the hint: it starts by itself (#1459).
+ */
+export const STALE_JOB_HINT_MS = 15 * 60 * 1000;
+
+const STUCK_WAIT_LINE =
+  "Not picked up after 15 minutes, so it may be stuck. Cancel it to release its data.";
+
+const JOB_WAIT_LINES: Record<JobWaitState, string> = {
+  org_limit: "Waiting to start: your organization's other job finishes first.",
+  capacity: "Waiting for a free worker.",
+  retrying: "Retrying after a failed attempt.",
+};
+
+/**
+ * #1459: the line under a pending job's status on the Jobs pages, saying why
+ * it hasn't started; null for any other status. A job no worker has picked
+ * up within `STALE_JOB_HINT_MS` of `created` may be stuck, and says so.
+ */
+export function jobWaitLine(
+  job: {
+    status: string;
+    startedAt: number | null;
+    waitingReason: string | null;
+    created?: number;
+  },
+  now: number = Date.now()
+): string | null {
+  const state = jobWaitState(job);
+  if (
+    state === "capacity" &&
+    job.created !== undefined &&
+    now - job.created > STALE_JOB_HINT_MS
+  ) {
+    return STUCK_WAIT_LINE;
+  }
+  return state ? JOB_WAIT_LINES[state] : null;
 }

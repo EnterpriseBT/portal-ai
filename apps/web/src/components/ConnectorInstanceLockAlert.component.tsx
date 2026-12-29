@@ -9,21 +9,15 @@ import { Link } from "@tanstack/react-router";
 
 import type { RunningJobSummary } from "@portalai/core/contracts";
 
+import { isJobWaitingToStart } from "@portalai/core/models";
+
 import { runningJobLabel } from "../utils/running-job-label.util";
 import { joinRunningJobLabels } from "../utils/running-job-label.util";
+import { lockVerb } from "../utils/running-job-label.util";
+import { STALE_JOB_HINT_MS } from "../utils/running-job-label.util";
 import { isOlderThan } from "../utils/relative-time.util";
 import { DateTimeText } from "@portalai/core/ui";
 import { type DisplayZone } from "@portalai/core/utils";
-
-/**
- * Age past which a running job's line carries a "may be stuck" hint with a
- * link to the job detail (where Cancel lives). Deliberately a frontend
- * constant, not plumbed from the backend's JOB_STRANDED_THRESHOLD_MS — it
- * is a hint, not a contract, and the two drifting slightly is harmless
- * (#391 discovery Q4). The reconciliation sweep is the actual fix; this is
- * the honest surface during its window.
- */
-export const STALE_JOB_HINT_MS = 15 * 60 * 1000;
 
 export interface ConnectorInstanceLockAlertUIProps {
   /**
@@ -52,7 +46,8 @@ export interface ConnectorInstanceLockAlertUIProps {
  * line linking to the job detail view, where the Cancel affordance
  * lives — because a stranded job's promise of completion will only be
  * kept by the reconciliation sweep, and the user shouldn't have to
- * wait for it.
+ * wait for it. A job waiting to start (#1459) says so, with when it was
+ * queued, and never gets the hint.
  *
  * Pure UI by the application-wide component file policy: takes the
  * running-jobs list via props, no SDK / SSE wiring of its own. The
@@ -70,27 +65,59 @@ export const ConnectorInstanceLockAlertUI: React.FC<
   if (runningJobs.length === 0) return null;
   const phrase = joinRunningJobLabels(runningJobs);
   const isPlural = runningJobs.length > 1;
-  const anyStale = runningJobs.some((j) =>
-    isOlderThan(j.startedAt ?? j.created, STALE_JOB_HINT_MS)
-  );
+  // #1459: a job held back by its organization's limit isn't stuck: it
+  // starts by itself when its turn comes, so it never gets the hint. One no
+  // worker has picked up may be stranded, so it does, by when it was queued.
+  const isStale = (j: RunningJobSummary) =>
+    !isJobWaitingToStart(j) &&
+    isOlderThan(j.startedAt ?? j.created, STALE_JOB_HINT_MS);
+  const notStarted = (j: RunningJobSummary) =>
+    j.status === "pending" && j.startedAt == null;
+  const anyStale = runningJobs.some(isStale);
   return (
     <Box mb={2}>
       <Alert severity="info" variant="outlined">
         <AlertTitle>
-          {phrase} {isPlural ? "are" : "is"} running
+          {phrase} {lockVerb(runningJobs)}
         </AlertTitle>
         {runningJobs.map((j) => {
+          if (isJobWaitingToStart(j)) {
+            return (
+              <Typography key={j.id} variant="body2" component="div">
+                {runningJobLabel(j)}, waiting to start (queued{" "}
+                <DateTimeText
+                  value={j.created}
+                  zone={zone}
+                  variant="relative"
+                />
+                )
+              </Typography>
+            );
+          }
           const startedEpoch = j.startedAt ?? j.created;
-          const isStale = isOlderThan(startedEpoch, STALE_JOB_HINT_MS);
           return (
             <Typography key={j.id} variant="body2" component="div">
-              {runningJobLabel(j)} — started{" "}
-              <DateTimeText
-                value={startedEpoch}
-                zone={zone}
-                variant="relative"
-              />
-              {isStale && (
+              {notStarted(j) ? (
+                <>
+                  {runningJobLabel(j)}, not started yet (queued{" "}
+                  <DateTimeText
+                    value={j.created}
+                    zone={zone}
+                    variant="relative"
+                  />
+                  )
+                </>
+              ) : (
+                <>
+                  {runningJobLabel(j)} — started{" "}
+                  <DateTimeText
+                    value={startedEpoch}
+                    zone={zone}
+                    variant="relative"
+                  />
+                </>
+              )}
+              {isStale(j) && (
                 <>
                   {" — this job may be stuck. "}
                   <Link to="/jobs/$jobId" params={{ jobId: j.id }}>

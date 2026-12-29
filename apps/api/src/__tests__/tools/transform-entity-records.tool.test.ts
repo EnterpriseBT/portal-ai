@@ -51,6 +51,14 @@ jest.unstable_mockModule("../../services/job-lock.service.js", () => ({
   },
 }));
 
+// #1459: whether the organization already runs its cap of bulk jobs.
+const mockAtOrgCap = jest
+  .fn<(orgId: string, type: string, jobId: string) => Promise<boolean>>()
+  .mockResolvedValue(false);
+jest.unstable_mockModule("../../services/job-events.service.js", () => ({
+  JobEventsService: { atOrgCap: mockAtOrgCap },
+}));
+
 jest.unstable_mockModule("../../utils/resolve-capabilities.util.js", () => ({
   assertStationScope: mockAssertStationScope,
   assertWriteCapability: jest.fn<() => Promise<void>>().mockResolvedValue(),
@@ -198,6 +206,7 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     mockCountSourceRows.mockReset().mockResolvedValue(100);
     mockExplain.mockReset().mockResolvedValue(undefined);
     mockEnqueueExclusive.mockReset().mockResolvedValue({ id: "job-created-1" });
+    mockAtOrgCap.mockReset().mockResolvedValue(false);
     // Reset the wide-table cache + cast-check mocks so per-target
     // `.mockResolvedValueOnce` / `.mockImplementation` calls in slice-2
     // tests don't leak forward; restore the broad default that the
@@ -230,6 +239,44 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     expect(result.expectedRecords).toBe(100);
     expect(mockEnqueueExclusive).toHaveBeenCalledTimes(1);
     expect(mockEnqueueExclusive.mock.calls[0][1].type).toBe("bulk_transform");
+  });
+
+  // #1459: a job enqueued while the organization already runs its cap of
+  // bulk jobs waits; the result says so, so the agent doesn't say it started.
+  it.each([
+    [false, /^Importing 100 records/],
+    [
+      true,
+      /^Queued: it starts by itself when your organization's running bulk job finishes\. Importing 100 records/,
+    ],
+  ])(
+    "reports queued: %s from the organization's running jobs",
+    async (queued, message) => {
+      mockAtOrgCap.mockResolvedValue(queued);
+      const result = (await exec()) as { queued: boolean; message: string };
+
+      expect(mockAtOrgCap).toHaveBeenCalledWith(
+        ORG_ID,
+        "bulk_transform",
+        "job-created-1"
+      );
+      expect(result.queued).toBe(queued);
+      expect(result.message).toMatch(message);
+    }
+  );
+
+  // #1459 code review: the job is already queued when this check runs, so
+  // its failure mustn't read as the job not starting.
+  it("reports a queued job as started when the queued check fails", async () => {
+    mockAtOrgCap.mockRejectedValue(new Error("db down"));
+    const result = (await exec()) as {
+      jobId: string;
+      queued: boolean;
+      success?: boolean;
+    };
+    expect(result.jobId).toBe("job-created-1");
+    expect(result.queued).toBe(false);
+    expect(result.success).toBeUndefined();
   });
 
   it("rejects when the source entity isn't found", async () => {

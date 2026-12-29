@@ -1,4 +1,9 @@
-import { Worker, Job as BullJob, UnrecoverableError } from "bullmq";
+import {
+  DelayedError,
+  Worker,
+  Job as BullJob,
+  UnrecoverableError,
+} from "bullmq";
 
 import type { JobType, JobTypeMap, JobStatus } from "@portalai/core/models";
 import {
@@ -14,6 +19,7 @@ import { syncRetryBackoff } from "./sync-retry-backoff.util.js";
 import { jobErrorDetails, jobErrorText } from "../utils/job-error-text.util.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { environment } from "../environment.js";
 
 const logger = createLogger({ module: "jobs-worker" });
 
@@ -217,12 +223,77 @@ function statusForFailedAttempt(
   return thisAttempt >= max ? "failed" : "pending";
 }
 
+/**
+ * Whether a `failed` event ends the job (#1459 code review). BullMQ emits it
+ * after `moveToFailed`, which has already counted the attempt, so
+ * `attemptsMade` here includes it (the in-band catch, before it, adds 1).
+ */
+function failedEventIsFinal(bullJob: BullJob, err: unknown): boolean {
+  if (err instanceof UnrecoverableError) return true;
+  return (bullJob.attemptsMade ?? 0) >= (bullJob.opts?.attempts ?? 1);
+}
+
+/** How often, and how far apart, the worker tries to hold a job back. */
+const HOLD_BACK_TRIES = 3;
+const HOLD_BACK_RETRY_MS = 250;
+
+/**
+ * Send a job over its organization's cap back to the delayed set (#1459).
+ * A failed move is retried: thrown, it would spend one of the job's
+ * attempts on work that never ran. If Redis refuses every try, the job is
+ * still ended as a deferral: BullMQ leaves it active, its lock lapses and
+ * stall recovery re-delivers it to a fresh check, with no attempt spent.
+ */
+async function holdBack(bullJob: BullJob, token: string | undefined) {
+  for (let tryNo = 1; tryNo <= HOLD_BACK_TRIES; tryNo++) {
+    try {
+      await bullJob.moveToDelayed(
+        Date.now() + environment.JOB_ORG_DEFER_MS,
+        token
+      );
+      return;
+    } catch (err) {
+      logger.warn(
+        { jobId: bullJob.data?.jobId, err, tryNo },
+        "Couldn't hold a job back for its organization's limit"
+      );
+      if (tryNo < HOLD_BACK_TRIES) {
+        await new Promise((resolve) => setTimeout(resolve, HOLD_BACK_RETRY_MS));
+      }
+    }
+  }
+}
+
+/**
+ * The pipeline worker's concurrency. Capped at 2 to bound concurrent memory
+ * pressure from streaming XLSX / CSV parsers (each holds an exceljs
+ * sharedStrings cache for the duration of a workbook). Bulk work runs on its
+ * own worker (#1459), so raising this is a parser-memory question only.
+ */
+const PIPELINE_WORKER_CONCURRENCY = 2;
+
+/** Which queue a jobs worker consumes, and how many jobs it runs at once. */
+interface JobsWorkerOptions {
+  queueName: string;
+  concurrency: number;
+}
+
+/**
+ * Create a jobs worker. The API runs two (#1459): the pipeline worker on
+ * `async-jobs` and the bulk worker on `bulk-jobs`. Both take the full
+ * processor map, so either runs any job type it finds on its queue: a bulk
+ * job queued on `async-jobs` before the split drains there.
+ */
 export const createJobsWorker = (
-  processors: Record<string, JobProcessor>
+  processors: Record<string, JobProcessor>,
+  { queueName, concurrency }: JobsWorkerOptions = {
+    queueName: JOBS_QUEUE_NAME,
+    concurrency: PIPELINE_WORKER_CONCURRENCY,
+  }
 ): Worker => {
   const worker = new Worker(
-    JOBS_QUEUE_NAME,
-    async (bullJob) => {
+    queueName,
+    async (bullJob, token) => {
       const { jobId, type } = bullJob.data;
       const processor = processors[type];
       const JobEventsService = await getJobEventsService();
@@ -265,7 +336,12 @@ export const createJobsWorker = (
         return { skipped: true, status: terminalStatus };
       }
 
-      await JobEventsService.transition(jobId, "active", {
+      // #1459: the job starts only if its organization is under its cap of
+      // running jobs for the job's cap key. Otherwise it goes back to
+      // BullMQ's delayed set and is re-checked after JOB_ORG_DEFER_MS.
+      // `DelayedError` is neither a failure nor a spent attempt, and it is
+      // thrown before the `try`, so no failure path below sees a deferral.
+      const admission = await JobEventsService.activateWithinOrgCap(jobId, {
         progress: 0,
         // #1444: every transform stores a per-batch count, and a retry starts
         // its batches over, so the previous attempt's count is cleared.
@@ -286,6 +362,19 @@ export const createJobsWorker = (
           1,
         ...lostExecutionsPatch,
       });
+      if (admission === "ended") {
+        // Cancelled (or otherwise ended) since the read above: nothing to
+        // run, and nothing re-queues it.
+        logger.warn(
+          { jobId, type },
+          "Dropping a queued job whose row ended before it started"
+        );
+        return { skipped: true };
+      }
+      if (admission === "waiting") {
+        await holdBack(bullJob, token);
+        throw new DelayedError();
+      }
       try {
         // #777: checked inside the try so the catch writes the row. Thrown
         // before it, nothing did: the row stayed `pending` and held its locks
@@ -399,17 +488,17 @@ export const createJobsWorker = (
     },
     {
       connection: redisConnection(),
-      // Capped at 2 to bound concurrent memory pressure from streaming XLSX /
-      // CSV parsers (each holds an exceljs sharedStrings cache for the
-      // duration of a workbook). All job types share this worker; cranking
-      // back up requires separate workers per type.
-      concurrency: 2,
+      concurrency,
       // #1310: a sync job's backoff type (`SYNC_BACKOFF_TYPE`) is resolved
       // here, so a rate-limited sync retries when the upstream's
       // Retry-After says to. Built-in types never reach it.
       settings: { backoffStrategy: syncRetryBackoff },
     }
   );
+
+  // #1459: one line per queue at boot, so an operator can see which queues
+  // this process serves and with what concurrency.
+  logger.info({ queue: queueName, concurrency }, "Jobs worker started");
 
   // Forward BullMQ progress events
   // #391: BullMQ emits `error` for connection loss and for operations
@@ -454,8 +543,14 @@ export const createJobsWorker = (
       const DbService = await getDbService();
       const row = await DbService.repository.jobs.findById(jobId);
       if (!row) return;
+      const final = failedEventIsFinal(job as BullJob, err);
+      // A `pending` row with retry budget left is the catch's choice. On the
+      // last attempt it means the attempt died before the catch (the
+      // org-cap check failing, #1459): nothing will run the job again, so
+      // it fails and releases its locks rather than waiting forever.
       const handled =
-        TERMINAL_JOB_STATUSES.includes(row.status) || row.status === "pending";
+        TERMINAL_JOB_STATUSES.includes(row.status) ||
+        (row.status === "pending" && !final);
       if (handled) return;
 
       const reason = jobErrorText(err);
@@ -473,11 +568,27 @@ export const createJobsWorker = (
           ? reason
           : `Attempt ended out-of-band (${reason})`;
       const JobEventsService = await getJobEventsService();
-      await JobEventsService.transition(
+      if (!final) {
+        await JobEventsService.transition(jobId, "pending", { error: message });
+        return;
+      }
+      // The same terminal write the catch makes, so a bulk transform keeps a
+      // user's cancel, and its portal's chat input is released by the hook.
+      const type = job!.data.type as JobType;
+      const wrote = await terminalTransition(JobEventsService, type)(
         jobId,
-        statusForFailedAttempt(job as BullJob, err),
+        "failed",
         { error: message }
       );
+      if (type === "bulk_transform" && wrote) {
+        await runBulkTransformTerminalHook(
+          jobId,
+          job!.data as JobData<"bulk_transform">,
+          null,
+          "failed",
+          message
+        );
+      }
     } catch (recordErr) {
       // Best-effort by construction: this runs after the attempt is already
       // lost, so failing here must not mask the original failure.

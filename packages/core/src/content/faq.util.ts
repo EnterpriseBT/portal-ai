@@ -606,14 +606,14 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What are jobs?",
     answer:
-      "A job is a background task the platform runs for you: a sync, a file import, a revalidation, a bulk geocode or transform, a bulk action, a long query, or deleting an entity's data. The Jobs page lists them with their status and progress. The dashboard's Needs attention section shows your own jobs that are running, stalled or waiting on you, and those that failed in the last 24 hours, each naming the connector or entity it ran on and linking to the job; a job that finishes leaves the section on its own, and a failure leaves once a later run of the same work succeeds. While a job runs, the data it works on is locked from edits, and it unlocks when the job finishes.",
+      "A job is a background task the platform runs for you: a sync, a file import, a revalidation, a bulk geocode or transform, a bulk action, a long query, or deleting an entity's data. The Jobs page lists them with their status and progress. The dashboard's Needs attention section shows your own jobs that are running, stalled or waiting on you, and those that failed in the last 24 hours, each naming the connector or entity it ran on and linking to the job; a job that finishes leaves the section on its own, and a failure leaves once a later run of the same work succeeds. Your organization runs a set number of jobs of each kind at a time, so one organization's work never holds up another's; a job past that number shows as Pending and starts by itself when the one before it finishes. While a job runs or waits, the data it works on is locked from edits, and it unlocks when the job finishes.",
     category: FAQCategory.Jobs,
     relatedGlossaryTerms: ["Job", "Job Status"],
   },
   {
     question: "What do job statuses mean?",
     answer:
-      "Pending — queued, not started yet. Active — currently running. Completed — finished successfully. Failed — stopped because of an error. Stalled — appears stuck and may need attention. Cancelled — stopped by you. Awaiting confirmation — waiting on input from you before continuing.",
+      "Pending — waiting to start: a job waits when your organization already has one of the same kind running, or for a free worker, and starts by itself. Active — currently running. Completed — finished successfully. Failed — stopped because of an error. Stalled — appears stuck and may need attention. Cancelled — stopped by you. Awaiting confirmation — waiting on input from you before continuing.",
     category: FAQCategory.Jobs,
     relatedGlossaryTerms: ["Job Status", "Job"],
   },

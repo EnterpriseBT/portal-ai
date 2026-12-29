@@ -2,6 +2,7 @@ import { JobTypeEnum } from "@portalai/core/models";
 
 import {
   jobLockReason,
+  jobWaitLine,
   joinRunningJobLabels,
   runningJobLabel,
 } from "../utils/running-job-label.util";
@@ -35,7 +36,13 @@ describe("runningJobLabel (#769)", () => {
 });
 
 describe("jobLockReason (#769)", () => {
-  const job = (type: string, lockScopes: string[]) => ({ type, lockScopes });
+  const job = (type: string, lockScopes: string[]) => ({
+    type,
+    lockScopes,
+    status: "active",
+    startedAt: 1,
+    waitingReason: null,
+  });
 
   it("is null when nothing is running", () => {
     expect(jobLockReason([], { kind: "connectorEntity", id: "e1" })).toBeNull();
@@ -86,6 +93,39 @@ describe("jobLockReason (#769)", () => {
     );
   });
 
+  // #1459: in the API's 409 words.
+  it("says a job that hasn't started is waiting to start", () => {
+    const waiting = {
+      ...job("bulk_transform", ["entity:e1"]),
+      status: "pending",
+      startedAt: null,
+      waitingReason: "org_limit",
+    };
+    expect(
+      jobLockReason([waiting], { kind: "connectorEntity", id: "e1" })
+    ).toBe(
+      "Bulk transform is waiting to start on this entity — try again when it finishes."
+    );
+    // A job no worker has picked up isn't known to be waiting its turn.
+    expect(
+      jobLockReason([{ ...waiting, waitingReason: null }], {
+        kind: "connectorEntity",
+        id: "e1",
+      })
+    ).toBe(
+      "Bulk transform is running on this entity — try again when it finishes."
+    );
+    // One running job among them, and they read as running.
+    expect(
+      jobLockReason([waiting, job("revalidation", ["entity:e1"])], {
+        kind: "connectorEntity",
+        id: "e1",
+      })
+    ).toBe(
+      "Bulk transform and Revalidation are running on this entity — try again when they finish."
+    );
+  });
+
   it("joins several jobs", () => {
     expect(
       jobLockReason(
@@ -98,5 +138,48 @@ describe("jobLockReason (#769)", () => {
     ).toBe(
       "Import and Sync are running on this connector — try again when they finish."
     );
+  });
+});
+
+describe("jobWaitLine (#1459)", () => {
+  const pending = { status: "pending", startedAt: null, waitingReason: null };
+
+  it("says why a pending job hasn't started", () => {
+    expect(jobWaitLine({ ...pending, waitingReason: "org_limit" })).toBe(
+      "Waiting to start: your organization's other job finishes first."
+    );
+    expect(jobWaitLine(pending)).toBe("Waiting for a free worker.");
+    expect(jobWaitLine({ ...pending, startedAt: 1 })).toBe(
+      "Retrying after a failed attempt."
+    );
+  });
+
+  it("is null for a job that isn't pending", () => {
+    expect(
+      jobWaitLine({ status: "active", startedAt: 1, waitingReason: null })
+    ).toBeNull();
+  });
+
+  // #1459 code review: a job no worker has picked up in a long time isn't
+  // waiting its turn; it may be stranded, and the user can cancel it.
+  it("says a job no worker has picked up for a long time may be stuck", () => {
+    const now = Date.now();
+    expect(jobWaitLine({ ...pending, created: now - 20 * 60_000 }, now)).toBe(
+      "Not picked up after 15 minutes, so it may be stuck. Cancel it to release its data."
+    );
+    expect(jobWaitLine({ ...pending, created: now - 60_000 }, now)).toBe(
+      "Waiting for a free worker."
+    );
+    // A job held back by its organization's limit starts by itself.
+    expect(
+      jobWaitLine(
+        {
+          ...pending,
+          waitingReason: "org_limit",
+          created: now - 60 * 60_000,
+        },
+        now
+      )
+    ).toBe("Waiting to start: your organization's other job finishes first.");
   });
 });

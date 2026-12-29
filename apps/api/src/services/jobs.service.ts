@@ -9,7 +9,7 @@ import type { JobCreateRequestBody } from "@portalai/core/contracts";
 import { db } from "../db/client.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 import type { JobSelect } from "../db/schema/zod.js";
-import { getJobsQueue } from "../queues/jobs.queue.js";
+import { findQueuedJob, queueFor } from "../queues/jobs.queue.js";
 import { DbService } from "./db.service.js";
 import { JobEventsService } from "./job-events.service.js";
 import { ApiError } from "./http.service.js";
@@ -108,6 +108,10 @@ export class JobsService {
       // the insert, so the field must be set here too (#464).
       lostExecutions: 0,
       lockScopes: jobLockScopes(params.type, params.metadata).map(lockScopeKey),
+      // A new job isn't waiting on anything yet; the worker sets a reason
+      // when it defers the job (#1459). Required by the model, like
+      // `lostExecutions`.
+      waitingReason: null,
       maxAttempts,
     });
 
@@ -163,7 +167,7 @@ export class JobsService {
    */
   static async dispatch(job: JobSelect) {
     try {
-      const bullJob = await getJobsQueue().add(
+      const bullJob = await queueFor(job.type).add(
         job.type,
         JobsService.queuePayload(job),
         JobsService.queueOptions(job)
@@ -236,10 +240,10 @@ export class JobsService {
       );
     }
 
-    // Remove from BullMQ if still queued
+    // Remove from BullMQ if still queued, on whichever queue holds it (#1459)
     if (job.bullJobId) {
       try {
-        const bullJob = await getJobsQueue().getJob(job.bullJobId);
+        const bullJob = await findQueuedJob(job.bullJobId);
         if (bullJob) await bullJob.remove();
       } catch (err) {
         logger.warn(

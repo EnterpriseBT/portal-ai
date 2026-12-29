@@ -25,6 +25,7 @@ const baseJob: Job = {
   lostExecutions: 0,
   errorDetails: null,
   lockScopes: [],
+  waitingReason: null,
   progressDetail: null,
   created: 1710000000000,
   createdBy: "user-1",

@@ -109,3 +109,48 @@ describe("job list: mine and include=target (#1083)", () => {
     ).toBe(false);
   });
 });
+
+describe("JobSnapshotEventSchema.waitingReason (#1459)", () => {
+  const snapshot = {
+    ...baseSnapshot,
+    status: "pending" as const,
+    progressDetail: null,
+  };
+
+  it("accepts a snapshot with or without a waiting reason", () => {
+    expect(JobSnapshotEventSchema.safeParse(snapshot).success).toBe(true);
+    expect(
+      JobSnapshotEventSchema.safeParse({ ...snapshot, waitingReason: null })
+        .success
+    ).toBe(true);
+    expect(
+      JobSnapshotEventSchema.parse({ ...snapshot, waitingReason: "org_limit" })
+        .waitingReason
+    ).toBe("org_limit");
+  });
+});
+
+describe("JobUpdateEventSchema.waitingReason (#1459)", () => {
+  const baseUpdate = {
+    jobId: "job-1",
+    status: "pending" as const,
+    progress: 0,
+    timestamp: 1000,
+  };
+
+  it("accepts an update without waitingReason", () => {
+    expect(JobUpdateEventSchema.safeParse(baseUpdate).success).toBe(true);
+  });
+
+  it("accepts org_limit and null, and rejects another reason", () => {
+    for (const waitingReason of ["org_limit", null]) {
+      expect(
+        JobUpdateEventSchema.safeParse({ ...baseUpdate, waitingReason }).success
+      ).toBe(true);
+    }
+    expect(
+      JobUpdateEventSchema.safeParse({ ...baseUpdate, waitingReason: "busy" })
+        .success
+    ).toBe(false);
+  });
+});

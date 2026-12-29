@@ -27,6 +27,8 @@ let currentStreamState: JobStreamState = {
   result: null,
   startedAt: null,
   completedAt: null,
+  waitingReason: null,
+  attempts: null,
   connectionStatus: "idle",
 };
 
@@ -67,6 +69,7 @@ const makeJob = (
   lostExecutions: 0,
   errorDetails: null,
   lockScopes: [],
+  waitingReason: null,
   created: 1710000000000,
   createdBy: "user-1",
   updated: 1710000060000,
@@ -96,6 +99,8 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: null,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "idle",
     };
   });
@@ -175,6 +180,32 @@ describe("JobDetailView", () => {
     expect(screen.getByText("1 / 3")).toBeInTheDocument();
   });
 
+  // #1459: a page opened while the job waited fetched attempts 0; the stream
+  // carries the attempt the job ran, so the page doesn't keep reading 0.
+  it("shows the stream's attempt count over the first fetch's", () => {
+    const job = makeJob({ status: "pending", attempts: 0, startedAt: null });
+    currentGetQuery = {
+      data: { job },
+      isLoading: false,
+      isError: false,
+      isSuccess: true,
+    } as Partial<GetQuery>;
+    currentStreamState = {
+      ...currentStreamState,
+      jobId: "job-1",
+      status: "completed",
+      progress: 100,
+      startedAt: 1710000000000,
+      completedAt: 1710000060000,
+      attempts: 1,
+      connectionStatus: "closed",
+    };
+
+    render(<JobDetailView jobId="job-1" />);
+    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    expect(screen.queryByText("0 / 3")).not.toBeInTheDocument();
+  });
+
   // #1407: job times are to the second, in the viewer's zone, with the zone.
   it("shows the created time to the second in the viewer's zone", () => {
     currentGetQuery = {
@@ -252,6 +283,8 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -314,6 +347,8 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -342,6 +377,8 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -372,6 +409,8 @@ describe("JobDetailView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -584,6 +623,76 @@ describe("JobDetailView", () => {
         })
       );
       expect(screen.queryByText("Bulk action summary")).toBeNull();
+    });
+  });
+
+  // #1459: a pending job says why it hasn't started, beside its badge.
+  describe("why a pending job hasn't started (#1459)", () => {
+    const show = (job: ReturnType<typeof makeJob>) => {
+      currentGetQuery = {
+        data: { job },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as Partial<GetQuery>;
+      render(<JobDetailView jobId="job-1" />);
+    };
+    const pending = {
+      status: "pending" as const,
+      startedAt: null,
+      completedAt: null,
+      result: null,
+    };
+
+    it.each([
+      [
+        "held back by its organization's limit",
+        { waitingReason: "org_limit" as const },
+        "Waiting to start: your organization's other job finishes first.",
+      ],
+      [
+        "no worker has started",
+        { created: Date.now() - 60_000 },
+        "Waiting for a free worker.",
+      ],
+      // #1459 code review: one no worker has taken in 15 minutes may be
+      // stranded, and the page says so beside its Cancel button.
+      [
+        "no worker has taken in over 15 minutes",
+        { created: Date.now() - 60 * 60_000 },
+        "Not picked up after 15 minutes, so it may be stuck. Cancel it to release its data.",
+      ],
+      [
+        "retrying after a failed attempt",
+        { startedAt: 1710000000000 },
+        "Retrying after a failed attempt.",
+      ],
+    ])("says so for a job %s", (_label, overrides, line) => {
+      show(makeJob({ ...pending, ...overrides }));
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(screen.getByText("Pending")).toBeInTheDocument();
+    });
+
+    it("follows the live stream, and says nothing once the job runs", () => {
+      currentStreamState = {
+        ...currentStreamState,
+        jobId: "job-1",
+        status: "pending",
+        waitingReason: "org_limit",
+        attempts: null,
+        connectionStatus: "connected",
+      };
+      show(makeJob({ ...pending }));
+      expect(
+        screen.getByText(
+          "Waiting to start: your organization's other job finishes first."
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("says nothing for a running job", () => {
+      show(makeJob({ status: "active", completedAt: null, result: null }));
+      expect(screen.queryByText(/Waiting|Retrying/)).toBeNull();
     });
   });
 });

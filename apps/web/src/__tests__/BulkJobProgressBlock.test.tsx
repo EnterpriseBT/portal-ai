@@ -8,6 +8,7 @@ const {
   progressActionFromJobEvent,
   terminalActionFromJobEvent,
   jobEventEndsStream,
+  waitActionFromJobEvent,
 } = await import("../components/BulkJobProgressBlock.component");
 
 type TargetWrites = {
@@ -22,7 +23,7 @@ type TargetWrites = {
 };
 
 type State = {
-  status: "running" | "completed" | "failed" | "cancelled";
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
   recordsProcessed: number;
   totalRecords: number;
   failureCount: number;
@@ -584,6 +585,88 @@ describe("per-target filled and added counts (#1422)", () => {
     const { container } = render(
       <BulkJobProgressBlockUI
         state={completed([summary])}
+        cancelling={false}
+        onCancel={() => {}}
+      />
+    );
+    await expectNoAxeViolations(container);
+  });
+});
+
+// #1459: a job held back by its organization's limit reads as queued until a
+// worker starts it.
+describe("queued behind the organization's limit (#1459)", () => {
+  it("reads queued from a pending event with a waiting reason, and started from active", () => {
+    expect(
+      waitActionFromJobEvent({ status: "pending", waitingReason: "org_limit" })
+    ).toEqual({ kind: "queued" });
+    expect(waitActionFromJobEvent({ status: "pending" })).toBeNull();
+    expect(waitActionFromJobEvent({ status: "active" })).toEqual({
+      kind: "started",
+    });
+    expect(waitActionFromJobEvent({ status: "completed" })).toBeNull();
+  });
+
+  it("goes from queued to running when the job starts or writes a batch", () => {
+    const queued = bulkJobProgressReducer(makeState(), { kind: "queued" });
+    expect(queued.status).toBe("queued");
+    expect(bulkJobProgressReducer(queued, { kind: "started" }).status).toBe(
+      "running"
+    );
+    expect(
+      bulkJobProgressReducer(queued, {
+        kind: "batch",
+        recordsProcessed: 10,
+        totalRecords: 100,
+        batchDurationMs: 5,
+      }).status
+    ).toBe("running");
+    // A late queued event never moves a job back once it has written.
+    const writing = bulkJobProgressReducer(makeState(), {
+      kind: "batch",
+      recordsProcessed: 10,
+      totalRecords: 100,
+      batchDurationMs: 5,
+    });
+    expect(bulkJobProgressReducer(writing, { kind: "queued" }).status).toBe(
+      "running"
+    );
+  });
+
+  it("shows Queued with when it starts, and keeps Cancel", () => {
+    const onCancel = jest.fn();
+    const { rerender } = render(
+      <BulkJobProgressBlockUI
+        state={makeState({ status: "queued" })}
+        cancelling={false}
+        onCancel={onCancel}
+      />
+    );
+    expect(screen.getByText("Queued")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Starts when your organization's running bulk job finishes."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /cancel bulk job/i }));
+    expect(onCancel).toHaveBeenCalled();
+
+    rerender(
+      <BulkJobProgressBlockUI
+        state={makeState({ status: "running" })}
+        cancelling={false}
+        onCancel={onCancel}
+      />
+    );
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.queryByText("Queued")).not.toBeInTheDocument();
+  });
+
+  it("has no axe violations while queued", async () => {
+    const { container } = render(
+      <BulkJobProgressBlockUI
+        state={makeState({ status: "queued" })}
         cancelling={false}
         onCancel={() => {}}
       />

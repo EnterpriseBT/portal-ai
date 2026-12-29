@@ -19,7 +19,7 @@ import { JobModel } from "@portalai/core/models";
 import type { Job, JobProgressDetail, JobStatus } from "@portalai/core/models";
 import type { DisplayZone } from "@portalai/core/utils";
 import { formatJobProgress } from "../utils/job-progress.util";
-import { runningJobLabel } from "../utils/running-job-label.util";
+import { jobWaitLine, runningJobLabel } from "../utils/running-job-label.util";
 import type { JobStreamState } from "../api/jobs.api";
 import { sdk } from "../api/sdk";
 import { ApiError } from "../utils";
@@ -70,6 +70,8 @@ export interface JobCardProps {
   progressDetail?: JobProgressDetail | null;
   /** The title's heading level (#794): 2 directly under a page's h1. Default 3. */
   headingLevel?: 2 | 3;
+  /** Live waiting reason from a stream; falls back to the row's (#1459). */
+  waitingReason?: string | null;
 }
 
 export const JobCard = ({
@@ -79,8 +81,17 @@ export const JobCard = ({
   progress,
   progressDetail,
   headingLevel,
+  waitingReason,
 }: JobCardProps) => {
   const displayStatus = status ?? job.status;
+  // #1459: why a pending job hasn't started.
+  const waitLine = jobWaitLine({
+    status: displayStatus,
+    startedAt: job.startedAt,
+    waitingReason:
+      waitingReason !== undefined ? waitingReason : job.waitingReason,
+    created: job.created,
+  });
   const displayProgress = progress ?? job.progress;
   const displayDetail = progressDetail ?? job.progressDetail;
   const display = formatJobProgress(displayDetail, displayProgress);
@@ -116,6 +127,11 @@ export const JobCard = ({
           )}
         </Box>
       </Stack>
+      {waitLine && (
+        <Typography variant="body2" color="text.secondary">
+          {waitLine}
+        </Typography>
+      )}
     </DetailCard>
   );
 };

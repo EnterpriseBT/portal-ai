@@ -17,6 +17,8 @@ let currentStreamState: JobStreamState = {
   result: null,
   startedAt: null,
   completedAt: null,
+  waitingReason: null,
+  attempts: null,
   connectionStatus: "idle",
 };
 
@@ -52,6 +54,7 @@ const makeJob = (overrides: Partial<Job> = {}): Job => ({
   lostExecutions: 0,
   errorDetails: null,
   lockScopes: [],
+  waitingReason: null,
   created: 1710000000000,
   createdBy: "user-1",
   updated: 1710000060000,
@@ -73,6 +76,8 @@ describe("JobsView", () => {
       result: null,
       startedAt: null,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "idle",
     };
   });
@@ -153,6 +158,31 @@ describe("JobsView", () => {
     expect(screen.getByText("Completed")).toBeInTheDocument();
   });
 
+  // #1459: a pending job's card says why it hasn't started.
+  it("says why a pending job hasn't started", () => {
+    const job = makeJob({
+      status: "pending",
+      startedAt: null,
+      completedAt: null,
+      waitingReason: "org_limit",
+    });
+
+    currentListQuery = {
+      data: { jobs: [job], total: 1, limit: 20, offset: 0 },
+      isLoading: false,
+      isError: false,
+      isSuccess: true,
+    } as Partial<ListQuery>;
+
+    render(<JobsView />);
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Waiting to start: your organization's other job finishes first."
+      )
+    ).toBeInTheDocument();
+  });
+
   it("should display a progress bar for active jobs", () => {
     const job = makeJob({ status: "active", progress: 45 });
 
@@ -187,6 +217,8 @@ describe("JobsView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -217,6 +249,8 @@ describe("JobsView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: null,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "connected",
     };
 
@@ -266,6 +300,8 @@ describe("JobsView", () => {
       result: null,
       startedAt: 1710000000000,
       completedAt: 1710000060000,
+      waitingReason: null,
+      attempts: null,
       connectionStatus: "closed",
     };
 

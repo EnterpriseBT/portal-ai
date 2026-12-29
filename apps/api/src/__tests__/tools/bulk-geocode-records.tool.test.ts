@@ -37,6 +37,7 @@ function build(deps: BulkGeocodeToolDeps) {
       assertEntityInScope: async () => {},
       assertTypeActive: async () => {},
       loadColumns: async () => PARCEL_COLUMNS,
+      isQueued: async () => false,
       ...deps,
     }
   );
@@ -219,6 +220,55 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
       portalId: "portal-1",
       expectedRecords: 250,
     });
+  });
+
+  // #1459: a job enqueued while the organization already runs its cap of
+  // bulk jobs waits; the result says so, so the agent doesn't say it started.
+  it.each([
+    [false, /^Geocoding 250 addresses/],
+    [
+      true,
+      /^Queued: it starts by itself when your organization's running bulk job finishes\. Geocoding 250 addresses/,
+    ],
+  ])(
+    "reports queued: %s from the organization's running jobs",
+    async (queued, message) => {
+      const isQueued = jest.fn(async () => queued);
+      const t = build({
+        validateAck: async () => ({ ok: true }),
+        assertUnlocked: async () => {},
+        countRecords: async () => 250,
+        createJob: async () => ({ id: "job-42" }),
+        isQueued,
+      });
+
+      const out = await run(t, { ...baseInput, acknowledgeCost: true });
+      expect(isQueued).toHaveBeenCalledWith("job-42");
+      expect(out).toMatchObject({ jobId: "job-42", queued });
+      expect(out.message).toMatch(message);
+    }
+  );
+
+  // #1459 code review: the job is already queued when this check runs, so
+  // its failure mustn't read as the job not starting.
+  it("reports a queued job as started when the queued check fails", async () => {
+    const t = build({
+      validateAck: async () => ({ ok: true }),
+      assertUnlocked: async () => {},
+      countRecords: async () => 250,
+      createJob: async () => ({ id: "job-42" }),
+      isQueued: async () => {
+        throw new Error("db down");
+      },
+    });
+
+    const out = await run(t, { ...baseInput, acknowledgeCost: true });
+    expect(out).toMatchObject({
+      jobId: "job-42",
+      queued: false,
+      blockKind: "bulk-job-progress",
+    });
+    expect(out.success).toBeUndefined();
   });
 
   it("acked but validate says stale → COST_ACKNOWLEDGEMENT_INVALID, no enqueue", async () => {

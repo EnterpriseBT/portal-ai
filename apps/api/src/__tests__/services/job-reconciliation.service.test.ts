@@ -23,10 +23,12 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   },
 }));
 
+// #1459: the sweep looks a job up on every queue, so one queued on the
+// other queue (bulk vs pipeline, or before the split) is never reaped.
 const mockGetJob = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 
 jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
-  getJobsQueue: () => ({ getJob: mockGetJob }),
+  findQueuedJob: mockGetJob,
 }));
 
 const mockTransitionIfNonTerminal =
@@ -100,11 +102,26 @@ describe("JobReconciliationService.sweepStrandedJobs (#391)", () => {
     expect(summary.reaped).toBe(1);
   });
 
+  it("looks the entry up on every queue, by its bullJobId (#1459)", async () => {
+    mockFindStrandedCandidates.mockResolvedValue([
+      row({ type: "bulk_transform", bullJobId: "bull-9" }),
+    ]);
+    mockGetJob.mockResolvedValue({ id: "bull-9" });
+
+    const summary = await JobReconciliationService.sweepStrandedJobs();
+
+    expect(mockGetJob).toHaveBeenCalledWith("bull-9");
+    expect(summary.reaped).toBe(0);
+  });
+
   it("does not reap a candidate whose BullMQ entry still exists", async () => {
     // Stale-but-present = a legitimately long-running job (possibly a
     // non-heartbeating type). Existence is the veto.
     mockFindStrandedCandidates.mockResolvedValue([row()]);
-    mockGetJob.mockResolvedValue({ id: "bull-1" });
+    mockGetJob.mockResolvedValue({
+      id: "bull-1",
+      getState: async () => "active",
+    });
 
     const summary = await JobReconciliationService.sweepStrandedJobs();
 
@@ -161,7 +178,7 @@ describe("JobReconciliationService.sweepStrandedJobs (#391)", () => {
       void bullId;
       const call = mockGetJob.mock.calls.length;
       if (call === 1) return undefined; // gone → reap
-      if (call === 2) return { id: "x" }; // alive → leave
+      if (call === 2) return { id: "x", getState: async () => "active" }; // alive → leave
       if (call === 3) throw new Error("flap"); // flaky → skip
       return undefined; // raced → conditional write loses below
     });

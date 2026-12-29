@@ -1,0 +1,84 @@
+/**
+ * Job scheduling config (#1459): the boot guard refuses a setting the
+ * workers couldn't run with, rather than starting a worker that takes no
+ * jobs or a cap that admits none, and `orgJobCap` reads each cap key's
+ * setting. Both take their input explicitly, so the rules are tested
+ * without reloading `environment`.
+ */
+
+import { describe, it, expect } from "@jest/globals";
+
+import {
+  assertJobSchedulingConfig,
+  orgJobCap,
+} from "../../config/job-scheduling.config.js";
+
+const DEFAULTS = {
+  JOBS_BULK_WORKER_CONCURRENCY: 2,
+  JOBS_PER_ORG_CAP_BULK: 1,
+  JOBS_PER_ORG_CAP_QUERY: 3,
+  JOBS_PER_ORG_CAP_PIPELINE: 1,
+  JOB_ORG_DEFER_MS: 5_000,
+};
+
+describe("assertJobSchedulingConfig (#1459)", () => {
+  it("accepts the defaults and app-dev's bulk concurrency of 1", () => {
+    expect(() => assertJobSchedulingConfig(DEFAULTS)).not.toThrow();
+    expect(() =>
+      assertJobSchedulingConfig({
+        ...DEFAULTS,
+        JOBS_BULK_WORKER_CONCURRENCY: 1,
+      })
+    ).not.toThrow();
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])(
+    "refuses a bulk worker concurrency of %p",
+    (value) => {
+      expect(() =>
+        assertJobSchedulingConfig({
+          ...DEFAULTS,
+          JOBS_BULK_WORKER_CONCURRENCY: value,
+        })
+      ).toThrow(/JOBS_BULK_WORKER_CONCURRENCY/);
+    }
+  );
+
+  it.each([
+    "JOBS_PER_ORG_CAP_BULK",
+    "JOBS_PER_ORG_CAP_QUERY",
+    "JOBS_PER_ORG_CAP_PIPELINE",
+    "JOB_ORG_DEFER_MS",
+  ] as const)("refuses a %s of 0 or a fraction", (name) => {
+    for (const value of [0, 2.5]) {
+      expect(() =>
+        assertJobSchedulingConfig({ ...DEFAULTS, [name]: value })
+      ).toThrow(new RegExp(name));
+    }
+  });
+});
+
+describe("orgJobCap (#1459)", () => {
+  it("reads each cap key's own setting", () => {
+    const config = {
+      ...DEFAULTS,
+      JOBS_PER_ORG_CAP_BULK: 3,
+      JOBS_PER_ORG_CAP_QUERY: 4,
+      JOBS_PER_ORG_CAP_PIPELINE: 5,
+    };
+    expect(orgJobCap("bulk", config)).toBe(3);
+    expect(orgJobCap("query", config)).toBe(4);
+    expect(orgJobCap("pipeline", config)).toBe(5);
+  });
+});
+
+// #1459 code review: an escalated query is awaited inside the agent's turn,
+// so an organization runs a few at once rather than queueing each behind
+// the last.
+describe("job scheduling defaults (#1459)", () => {
+  it("lets an organization run 3 queries at once by default", async () => {
+    delete process.env.JOBS_PER_ORG_CAP_QUERY;
+    const { environment } = await import("../../environment.js");
+    expect(environment.JOBS_PER_ORG_CAP_QUERY).toBe(3);
+  });
+});

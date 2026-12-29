@@ -20,6 +20,7 @@ const baseJob: Job = {
   lostExecutions: 0,
   errorDetails: null,
   lockScopes: [],
+  waitingReason: null,
   progressDetail: null,
   created: 1710000000000,
   createdBy: "user-1",
@@ -34,6 +35,8 @@ const meta = {
   component: JobCard,
   parameters: { layout: "padded" },
   tags: ["autodocs"],
+  // JobCard takes the zone its created time is shown in (#1407).
+  args: { zone: { timeZone: "America/New_York", fallback: false } },
   argTypes: {
     status: {
       control: "select",
@@ -63,6 +66,29 @@ type Story = StoryObj<typeof JobCard>;
 export const Pending: Story = {
   args: {
     job: { ...baseJob, status: "pending" },
+  },
+};
+
+// #1459: a pending job says why it hasn't started.
+export const WaitingForOrganizationLimit: Story = {
+  args: {
+    job: {
+      ...baseJob,
+      type: "bulk_transform",
+      status: "pending",
+      waitingReason: "org_limit",
+    },
+  },
+};
+
+export const RetryingAfterFailedAttempt: Story = {
+  args: {
+    job: {
+      ...baseJob,
+      status: "pending",
+      attempts: 1,
+      startedAt: 1710000000000,
+    },
   },
 };
 

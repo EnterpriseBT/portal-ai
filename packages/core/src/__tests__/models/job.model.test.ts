@@ -1,4 +1,6 @@
 import {
+  JOB_CAP_KEY,
+  JOB_QUEUE_CLASS,
   JobModel,
   JobModelFactory,
   JobProgressDetailSchema,
@@ -6,6 +8,8 @@ import {
   JobStatusEnum,
   JobTypeEnum,
   TERMINAL_JOB_STATUSES,
+  isJobWaitingToStart,
+  jobWaitState,
 } from "../../models/job.model.js";
 import {
   UUID_REGEX,
@@ -41,6 +45,7 @@ function buildValidJob(overrides: Partial<Job> = {}): Partial<Job> {
     errorDetails: null,
     lockScopes: [],
     progressDetail: null,
+    waitingReason: null,
     ...overrides,
   };
 }
@@ -113,6 +118,94 @@ describe("JobSchema", () => {
     const { lockScopes: _omit, ...withoutLockScopes } = buildValidJob();
     const result = JobSchema.safeParse(withoutLockScopes);
     expect(result.success).toBe(false);
+  });
+});
+
+describe("JobSchema.waitingReason (#1459)", () => {
+  it("accepts null and org_limit", () => {
+    expect(JobSchema.safeParse(buildValidJob()).success).toBe(true);
+    expect(
+      JobSchema.safeParse(buildValidJob({ waitingReason: "org_limit" })).success
+    ).toBe(true);
+  });
+
+  it("rejects any other reason", () => {
+    expect(
+      JobSchema.safeParse(buildValidJob({ waitingReason: "capacity" as never }))
+        .success
+    ).toBe(false);
+  });
+});
+
+describe("JOB_QUEUE_CLASS and JOB_CAP_KEY (#1459)", () => {
+  const BULK = ["bulk_transform", "bulk_geocode", "bulk_action"];
+
+  it("puts the three bulk types in the bulk class and every other type in pipeline", () => {
+    for (const type of JobTypeEnum.options) {
+      expect(JOB_QUEUE_CLASS[type]).toBe(
+        BULK.includes(type) ? "bulk" : "pipeline"
+      );
+    }
+  });
+
+  it("caps sql_query under its own key and every other type under its class", () => {
+    for (const type of JobTypeEnum.options) {
+      expect(JOB_CAP_KEY[type]).toBe(
+        type === "sql_query" ? "query" : JOB_QUEUE_CLASS[type]
+      );
+    }
+  });
+});
+
+// #1459: why a pending job hasn't started, read the same way by the lock
+// alerts, the Jobs pages and the API's lock refusal.
+describe("jobWaitState and isJobWaitingToStart (#1459)", () => {
+  const pending = {
+    status: "pending" as const,
+    waitingReason: null,
+    startedAt: null,
+  };
+
+  it("is org_limit for a job held back by its organization's limit, started before or not", () => {
+    expect(jobWaitState({ ...pending, waitingReason: "org_limit" })).toBe(
+      "org_limit"
+    );
+    expect(
+      jobWaitState({ ...pending, waitingReason: "org_limit", startedAt: 1 })
+    ).toBe("org_limit");
+  });
+
+  it("is capacity for a pending job no worker has started", () => {
+    expect(jobWaitState(pending)).toBe("capacity");
+  });
+
+  it("is retrying for a pending job that started before", () => {
+    expect(jobWaitState({ ...pending, startedAt: 1 })).toBe("retrying");
+  });
+
+  it("is null for any status but pending", () => {
+    for (const status of JobStatusEnum.options.filter((s) => s !== "pending")) {
+      expect(
+        jobWaitState({ status, waitingReason: "org_limit", startedAt: null })
+      ).toBeNull();
+    }
+  });
+
+  // #1459 code review: only a job held back by its organization's limit is
+  // known to start by itself; one no worker has picked up may be stranded.
+  it("counts only a job held back by its organization's limit as waiting to start", () => {
+    expect(
+      isJobWaitingToStart({ ...pending, waitingReason: "org_limit" })
+    ).toBe(true);
+    expect(isJobWaitingToStart(pending)).toBe(false);
+    expect(isJobWaitingToStart({ ...pending, startedAt: 1 })).toBe(false);
+    expect(
+      isJobWaitingToStart({
+        status: "active",
+        waitingReason: null,
+        startedAt: 1,
+      })
+    ).toBe(false);
   });
 });
 
@@ -280,6 +373,7 @@ describe("JobModelFactory", () => {
         errorDetails: null,
         lockScopes: [],
         progressDetail: null,
+        waitingReason: null,
         updated: null,
         updatedBy: null,
         deleted: null,

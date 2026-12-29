@@ -39,10 +39,19 @@ jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   },
 }));
 
+const mockJobsCancel = jest.fn<(id: string) => Promise<unknown>>(
+  async () => ({})
+);
 jest.unstable_mockModule("../../services/jobs.service.js", () => ({
   JobsService: {
     create: mockJobsCreate,
+    cancel: mockJobsCancel,
   },
+}));
+
+const mockAtOrgCap = jest.fn<() => Promise<boolean>>(async () => false);
+jest.unstable_mockModule("../../services/job-events.service.js", () => ({
+  JobEventsService: { atOrgCap: mockAtOrgCap },
 }));
 
 jest.unstable_mockModule("../../utils/await-job-terminal.util.js", () => ({
@@ -414,6 +423,53 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
       code: ApiCode.SQL_QUERY_JOB_CANCELLED,
     });
   });
+
+  // #1459 code review: an escalated query can wait behind the
+  // organization's other queries, so the turn waits a bounded time: the
+  // query's own 120s plus a queue allowance.
+  it("awaits the job with a deadline covering queue time and the query's timeout", async () => {
+    mockValidateAck.mockResolvedValueOnce({ ok: true });
+    mockJobsCreate.mockResolvedValueOnce({ id: "job-4" });
+    mockAwaitJobTerminal.mockResolvedValueOnce({
+      status: "completed",
+      result: { queryHandle: "qh", rowCount: 1, schema: [], truncated: false },
+      error: null,
+    });
+
+    await execEsc({ acknowledgeCost: true });
+
+    expect(mockAwaitJobTerminal).toHaveBeenCalledWith(
+      "job-4",
+      expect.objectContaining({ deadlineMs: 180_000 })
+    );
+  });
+
+  it.each([true, false])(
+    "answers a query past its deadline with SQL_QUERY_JOB_TIMED_OUT and cancels it (queued: %s)",
+    async (queued) => {
+      mockValidateAck.mockResolvedValueOnce({ ok: true });
+      mockJobsCreate.mockResolvedValueOnce({ id: "job-5" });
+      mockAtOrgCap.mockResolvedValueOnce(queued);
+      mockAwaitJobTerminal.mockResolvedValueOnce({
+        status: queued ? "pending" : "active",
+        result: null,
+        error: null,
+        timedOut: true,
+      });
+
+      const result = await execEsc({ acknowledgeCost: true });
+
+      expect(result).toMatchObject({
+        success: false,
+        code: ApiCode.SQL_QUERY_JOB_TIMED_OUT,
+        details: { jobId: "job-5", queued },
+      });
+      expect(String((result as { message: string }).message)).toMatch(
+        queued ? /Queued/ : /didn't finish/
+      );
+      expect(mockJobsCancel).toHaveBeenCalledWith("job-5");
+    }
+  );
 
   it("surfaces a failed escalated job as SQL_QUERY_JOB_FAILED", async () => {
     mockValidateAck.mockResolvedValueOnce({ ok: true });

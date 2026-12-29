@@ -22,6 +22,7 @@ function job(overrides: Partial<RunningJobSummary> = {}): RunningJobSummary {
     startedAt: 1_700_000_000_000,
     created: 1_700_000_000_000,
     lockScopes: ["instance:ci-1"],
+    waitingReason: null,
     ...overrides,
   };
 }
@@ -172,5 +173,93 @@ describe("ConnectorInstanceLockAlertUI — age + stuck hint (#391)", () => {
       />
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+// ── Waiting to start (#1459) ────────────────────────────────────────
+
+describe("ConnectorInstanceLockAlertUI — waiting to start (#1459)", () => {
+  const waiting = (overrides: Partial<RunningJobSummary> = {}) =>
+    job({
+      id: "waiting",
+      type: "bulk_transform",
+      status: "pending",
+      startedAt: null,
+      waitingReason: "org_limit",
+      ...overrides,
+    });
+
+  it("says a job that hasn't started is waiting to start, with when it was queued", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[waiting({ created: Date.now() - 3 * 60_000 })]}
+      />
+    );
+    expect(
+      screen.getByText(/Bulk transform is waiting to start/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Bulk transform, waiting to start/)
+    ).toHaveTextContent("Bulk transform, waiting to start (queued 3m ago)");
+    expect(screen.queryByText(/is running/i)).not.toBeInTheDocument();
+  });
+
+  it("gives a waiting job no stuck hint, however long it has waited", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[waiting({ created: Date.now() - 60 * 60_000 })]}
+      />
+    );
+    expect(screen.queryByText(/may be stuck/i)).not.toBeInTheDocument();
+  });
+
+  // #1459 code review: a job no worker has picked up isn't known to start by
+  // itself. Past the hint's age it gets the stuck hint and the way to cancel.
+  it("gives a job no worker has picked up the stuck hint once it's old", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[
+          waiting({ waitingReason: null, created: Date.now() - 60 * 60_000 }),
+        ]}
+      />
+    );
+    expect(screen.getByText(/Bulk transform is running/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bulk transform, not started/)).toHaveTextContent(
+      /queued 1h ago\) — this job may be stuck/
+    );
+    expect(screen.getByText("View job")).toBeInTheDocument();
+  });
+
+  it("gives a recently queued job no worker has picked up no stuck hint", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[
+          waiting({ waitingReason: null, created: Date.now() - 3 * 60_000 }),
+        ]}
+      />
+    );
+    expect(screen.getByText(/Bulk transform, not started/)).toHaveTextContent(
+      "Bulk transform, not started yet (queued 3m ago)"
+    );
+    expect(screen.queryByText(/may be stuck/i)).not.toBeInTheDocument();
+  });
+
+  it("titles a running and a waiting job as running", () => {
+    render(
+      <ConnectorInstanceLockAlertUI
+        zone={NY}
+        runningJobs={[job({ id: "j1", type: "connector_sync" }), waiting()]}
+      />
+    );
+    expect(
+      screen.getByText(/Sync and Bulk transform are running/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Bulk transform, waiting to start/)
+    ).toBeInTheDocument();
   });
 });

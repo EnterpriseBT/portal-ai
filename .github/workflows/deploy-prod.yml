@@ -278,6 +278,10 @@ jobs:
           # app-dev has run imports at 4 GB since #424. A whole-workbook import
           # is the risk; back out with Memory=8192 if one exits 137.
           #
+          # JobsPerOrgCapPipeline=2 (#1459): prod's two tasks give four
+          # pipeline slots, so one organization may run two syncs, imports or
+          # system jobs at once and still leave two for everyone else.
+          #
           # Kept ABOVE the command: a `#` line inside a `\`-continued argument
           # list comments out the rest of the joined line, truncating the
           # invocation before `--capabilities`.
@@ -292,6 +296,7 @@ jobs:
               FrontendOrigin=https://app.portalsai.io \
               Cpu=1024 \
               Memory=4096 \
+              JobsPerOrgCapPipeline=2 \
               ${{ steps.scale.outputs.args }} \
               SecretArnDatabaseUrl=${{ secrets.PROD_SECRET_ARN_DATABASE_URL }} \
               SecretArnEncryptionKey=${{ secrets.PROD_SECRET_ARN_ENCRYPTION_KEY }} \

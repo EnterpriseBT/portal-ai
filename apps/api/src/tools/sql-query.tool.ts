@@ -5,6 +5,7 @@ import {
   LIBRARY_FAMILIES,
   isLibraryFunction,
 } from "@portalai/core/registries";
+import { SQL_QUERY_JOB_TIMEOUT_MS } from "@portalai/core/constants";
 
 import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 
@@ -17,6 +18,8 @@ import {
   computeSqlQuerySignature,
 } from "../services/cost-acknowledgement.service.js";
 import { awaitJobTerminal } from "../utils/await-job-terminal.util.js";
+import { JobEventsService } from "../services/job-events.service.js";
+import { queuedOrFalse } from "./queued-job.util.js";
 import {
   ApiCode,
   ApiCodeDefaultRecommendation,
@@ -361,9 +364,38 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
       "sql_query escalated job enqueued; awaiting terminal"
     );
 
+    // #1459: a query over its organization's query limit waits its turn.
+    const queued = await queuedOrFalse(
+      () => JobEventsService.atOrgCap(opts.organizationId, "sql_query", job.id),
+      { jobId: job.id, tool: "sql_query" }
+    );
+
     const outcome = await awaitJobTerminal(job.id, {
       signal: opts.abortSignal,
+      deadlineMs: SQL_QUERY_JOB_AWAIT_DEADLINE_MS,
     });
+
+    if (outcome.timedOut) {
+      // Nothing reads the job's result once the turn has moved on, so the
+      // job is cancelled rather than left to run unseen.
+      await JobsService.cancel(job.id).catch((err: unknown) =>
+        logger.warn({ jobId: job.id, err }, "Couldn't cancel a timed-out query")
+      );
+      const started = outcome.status !== "pending";
+      const minutes = SQL_QUERY_JOB_AWAIT_DEADLINE_MS / 60_000;
+      throw new ApiError(
+        409,
+        ApiCode.SQL_QUERY_JOB_TIMED_OUT,
+        started
+          ? `The query didn't finish within ${minutes} minutes, so it was cancelled.`
+          : `Queued: the organization's other queries were still running, and this one didn't start within ${minutes} minutes, so it was cancelled.`,
+        {
+          recommendation:
+            ApiCodeDefaultRecommendation[ApiCode.SQL_QUERY_JOB_TIMED_OUT],
+          details: { jobId: job.id, queued, started },
+        }
+      );
+    }
 
     if (outcome.status === "completed") {
       // The processor's terminal payload is the handle envelope; tag it
@@ -403,6 +435,15 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
     );
   }
 }
+
+/**
+ * How long an agent turn waits for an escalated query (#1459): the query's
+ * own `SQL_QUERY_JOB_TIMEOUT_MS` (120s) plus a minute for queue time behind
+ * the organization's other queries, so 3 minutes.
+ */
+const SQL_QUERY_QUEUE_ALLOWANCE_MS = 60_000;
+const SQL_QUERY_JOB_AWAIT_DEADLINE_MS =
+  SQL_QUERY_JOB_TIMEOUT_MS + SQL_QUERY_QUEUE_ALLOWANCE_MS;
 
 /** True when an error is the portal SQL 30s `statement_timeout` (the
  *  synchronous ceiling). Used to trigger the job-tier backstop. */

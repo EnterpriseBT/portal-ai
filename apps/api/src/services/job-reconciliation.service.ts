@@ -1,5 +1,5 @@
 import { environment } from "../environment.js";
-import { getJobsQueue } from "../queues/jobs.queue.js";
+import { findQueuedJob } from "../queues/jobs.queue.js";
 import { createLogger } from "../utils/logger.util.js";
 import { DbService } from "./db.service.js";
 import { JobEventsService } from "./job-events.service.js";
@@ -10,6 +10,14 @@ const logger = createLogger({ module: "job-reconciliation" });
 /** Fixed, greppable reason string written to reaped rows (#391). */
 export const STRANDED_JOB_REASON =
   "Stranded: the queue no longer holds this job (Redis data loss); marked failed by the reconciliation sweep.";
+
+/**
+ * Written to a row whose BullMQ entry has failed for good while the row
+ * still reads non-terminal (#1459): the worker's failure handling didn't
+ * reach the row, and nothing will run the job again.
+ */
+export const FAILED_ENTRY_JOB_REASON =
+  "Stranded: the queue gave up on this job without recording why; marked failed by the reconciliation sweep.";
 
 export interface StrandedSweepSummary {
   /** Candidates matching the staleness predicate. */
@@ -33,7 +41,11 @@ export interface StrandedSweepSummary {
  *  - **BullMQ absence** (`queue.getJob` → undefined) — precise for the
  *    Redis-loss case, but never sufficient alone: after a keyspace loss the
  *    executor keeps running in-process, so absence alone would release locks
- *    under a live writer (#441's lesson).
+ *    under a live writer (#441's lesson). An entry in BullMQ's `failed` set
+ *    counts the same (#1459): its last attempt is over and nothing runs it
+ *    again, but a row the failure handling never reached would otherwise
+ *    hold its locks, and a waiting job its place in its organization's
+ *    line, until BullMQ drops the entry 30 days later.
  *  - **Heartbeat staleness** (`COALESCE(updated, created)` older than
  *    `JOB_STRANDED_THRESHOLD_MS`) — `jobs.updated` is bumped by every
  *    progress write, so a live pass is either recent or finishes inside the
@@ -74,14 +86,21 @@ export class JobReconciliationService {
 
     for (const job of candidates) {
       let stranded: boolean;
+      let reason = STRANDED_JOB_REASON;
       if (job.bullJobId === null) {
         // A row that sat longer than the threshold without ever recording a
         // bullJobId died between insert and enqueue (a milliseconds window).
         stranded = true;
       } else {
         try {
-          const bullJob = await getJobsQueue().getJob(job.bullJobId);
-          stranded = bullJob === undefined;
+          // #1459: on every queue, so a job on the other one isn't reaped.
+          const bullJob = await findQueuedJob(job.bullJobId);
+          if (bullJob === undefined) {
+            stranded = true;
+          } else {
+            stranded = (await bullJob.getState()) === "failed";
+            reason = FAILED_ENTRY_JOB_REASON;
+          }
         } catch (err) {
           // Absence must be positively observed — an unreachable queue is
           // not evidence the job is gone.
@@ -99,7 +118,7 @@ export class JobReconciliationService {
       const did = await JobEventsService.transitionIfNonTerminal(
         job.id,
         "failed",
-        { error: STRANDED_JOB_REASON }
+        { error: reason }
       );
       if (did) {
         summary.reaped += 1;

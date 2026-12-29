@@ -362,6 +362,57 @@ describe("Jobs SSE — GET /api/sse/jobs/:id/events snapshot (#458)", () => {
     const snapshot = snapshotFrom(res.text);
     expect(snapshot).toHaveProperty("progressDetail", null);
   });
+
+  // #1459: a client opening the stream of a job held back by its
+  // organization's limit learns why from the snapshot, not only from a live
+  // event it may have missed.
+  it("carries the job's waiting reason", async () => {
+    const { organizationId } = await seedUserAndOrg(
+      db as ReturnType<typeof drizzle>,
+      AUTH0_ID
+    );
+    // Cancelled while it waited, so the stream closes after the snapshot.
+    const row = createJob(organizationId, {
+      status: "cancelled",
+      completedAt: now,
+      waitingReason: "org_limit",
+    });
+    await (db as ReturnType<typeof drizzle>)
+      .insert(jobs)
+      .values([row] as never);
+
+    const res = await request(app).get(
+      `/api/sse/jobs/${row.id}/events?token=test-token`
+    );
+
+    expect(res.status).toBe(200);
+    expect(snapshotFrom(res.text)).toHaveProperty("waitingReason", "org_limit");
+  });
+
+  // #1459: a job page opened before the job started reads its attempt count
+  // from the stream, so the snapshot carries it like the status.
+  it("carries the job's attempt count", async () => {
+    const { organizationId } = await seedUserAndOrg(
+      db as ReturnType<typeof drizzle>,
+      AUTH0_ID
+    );
+    const row = createJob(organizationId, {
+      status: "completed",
+      progress: 100,
+      completedAt: now,
+      attempts: 2,
+    });
+    await (db as ReturnType<typeof drizzle>)
+      .insert(jobs)
+      .values([row] as never);
+
+    const res = await request(app).get(
+      `/api/sse/jobs/${row.id}/events?token=test-token`
+    );
+
+    expect(res.status).toBe(200);
+    expect(snapshotFrom(res.text)).toHaveProperty("attempts", 2);
+  });
 });
 
 /**

@@ -50,6 +50,7 @@ jest.unstable_mockModule("bullmq", () => ({
   // The real UnrecoverableError is what BullMQ throws on stall exhaustion;
   // the worker must recognise it by class, not by message text.
   UnrecoverableError: class UnrecoverableError extends Error {},
+  DelayedError: class DelayedError extends Error {},
 }));
 
 const mockTransition = jest.fn<
@@ -60,9 +61,18 @@ const mockTransition = jest.fn<
   ) => Promise<void>
 >(async () => {});
 
+// #1459: the opening `active` transition goes through the per-org cap; here
+// it always admits and records the patch as an `active` transition.
 jest.unstable_mockModule("../../services/job-events.service.js", () => ({
   JobEventsService: {
     transition: mockTransition,
+    activateWithinOrgCap: async (
+      jobId: string,
+      patch: Record<string, unknown>
+    ) => {
+      await mockTransition(jobId, "active", patch);
+      return "started";
+    },
     publishCustomEvent: jest.fn(async () => {}),
   },
 }));
@@ -394,6 +404,48 @@ describe("jobs worker — retry-aware terminal state (#441)", () => {
     await listeners.get("failed")!(job(0), boom);
 
     expect(mockTransition).not.toHaveBeenCalled();
+  });
+
+  // #1459 code review: an attempt lost before the in-band catch (the org-cap
+  // check or its hold-back failing) leaves the row `pending`. On the last
+  // attempt nothing will run again, so the row fails and releases its locks
+  // rather than reading Pending, held back, forever.
+  it("fails a still-pending row when its last attempt is lost", async () => {
+    build(async () => "ok");
+    mockFindById.mockResolvedValue({
+      id: "job-1",
+      status: "pending",
+      waitingReason: "org_limit",
+    });
+
+    // BullMQ has counted the attempt by the time it emits `failed`: 3 of 3.
+    await listeners.get("failed")!(job(3), boom);
+
+    const call = lastNonActive();
+    expect(call?.[1]).toBe("failed");
+    expect(String(call?.[2]?.error)).toMatch(/Fetch failed/);
+  });
+
+  it("leaves a pending row with retry budget left alone", async () => {
+    build(async () => "ok");
+    mockFindById.mockResolvedValue({ id: "job-1", status: "pending" });
+
+    // Attempt 2 of 3, already counted: one retry remains.
+    await listeners.get("failed")!(job(2), boom);
+
+    expect(mockTransition).not.toHaveBeenCalled();
+  });
+
+  it("fails a still-pending row on BullMQ's stall-limit failure", async () => {
+    build(async () => "ok");
+    mockFindById.mockResolvedValue({ id: "job-1", status: "pending" });
+
+    await listeners.get("failed")!(
+      job(0),
+      new UnrecoverableError("job stalled more than allowable limit")
+    );
+
+    expect(lastNonActive()?.[1]).toBe("failed");
   });
 
   it("survives a missing job row without throwing", async () => {

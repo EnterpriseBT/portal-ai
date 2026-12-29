@@ -969,6 +969,83 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   bulk_action: "Bulk action",
 };
 
+// --- Queue classes and per-org caps (#1459) ---
+
+/**
+ * Which queue and worker a job type runs on. `bulk` work (agent-driven bulk
+ * writes) runs on its own worker, so it can never fill the slots syncs,
+ * imports and system jobs need; `pipeline` keeps the worker whose concurrency
+ * bounds the XLSX/CSV parsers' memory. `sql_query` runs on `pipeline`: an
+ * agent turn awaits it, and on the bulk worker one organization's long bulk
+ * job would hold every organization's queries. Exhaustive, so a new job type
+ * fails type-check until it's classed.
+ */
+type JobQueueClass = "bulk" | "pipeline";
+
+export const JOB_QUEUE_CLASS: Record<JobType, JobQueueClass> = {
+  bulk_transform: "bulk",
+  bulk_geocode: "bulk",
+  bulk_action: "bulk",
+  sql_query: "pipeline",
+  connector_sync: "pipeline",
+  file_upload_parse: "pipeline",
+  layout_plan_commit: "pipeline",
+  entity_record_clear: "pipeline",
+  revalidation: "pipeline",
+  dissolve_precompute: "pipeline",
+  entity_data_delete: "pipeline",
+  system_check: "pipeline",
+};
+
+/**
+ * The count a job type is capped under: an organization may have at most
+ * its cap of `active` jobs per key, fleet-wide. A type's class, except
+ * `sql_query`, which has its own key so an agent turn awaiting a query never
+ * waits behind the organization's running sync or import.
+ */
+export type JobCapKey = "bulk" | "query" | "pipeline";
+
+export const JOB_CAP_KEY: Record<JobType, JobCapKey> = {
+  ...JOB_QUEUE_CLASS,
+  sql_query: "query",
+};
+
+/**
+ * Why a `pending` job hasn't started, when the worker knows: `org_limit` =
+ * its organization already has its cap of running jobs under the same key.
+ * A job no worker has picked up yet has no reason stored.
+ */
+export const JobWaitingReasonEnum = z.enum(["org_limit"]);
+
+/**
+ * Why a `pending` job hasn't started, or null for any other status (#1459):
+ * `org_limit` while its organization runs its limit of jobs of its kind,
+ * `capacity` while no worker has picked it up, `retrying` when it ran
+ * before and waits for its next attempt. Read by the lock alerts, the Jobs
+ * pages and the API's lock refusal alike, so they agree.
+ */
+export type JobWaitState = "org_limit" | "capacity" | "retrying";
+
+interface JobWaitFields {
+  status: string;
+  startedAt: number | null;
+  waitingReason?: string | null;
+}
+
+export function jobWaitState(job: JobWaitFields): JobWaitState | null {
+  if (job.status !== "pending") return null;
+  if (job.waitingReason === "org_limit") return "org_limit";
+  return job.startedAt == null ? "capacity" : "retrying";
+}
+
+/** Whether a job is waiting to start: held back by its organization's
+ *  limit, so it starts by itself when its turn comes (#1459). A job no worker
+ *  has picked up isn't known to be waiting its turn: it may be stranded, so
+ *  it reads as running, and the lock alert's stuck hint applies to it. */
+export function isJobWaitingToStart(job: JobWaitFields): boolean {
+  return jobWaitState(job) === "org_limit";
+}
+
 // --- Lock scopes (#769) ---
 
 /**
@@ -1116,6 +1193,10 @@ export const JobSchema = CoreSchema.extend({
   // `jobLockScopes` at creation. No Zod default, like `lostExecutions`: the
   // creation site sets it, and the DB column defaults to '{}'.
   lockScopes: z.array(z.string()),
+  // Why a `pending` job is waiting to start (#1459), written by the worker
+  // when it defers the job and cleared when the job starts. No Zod default,
+  // like `lostExecutions`: the creation site sets it explicitly.
+  waitingReason: JobWaitingReasonEnum.nullable(),
 });
 
 export type Job = z.infer<typeof JobSchema>;

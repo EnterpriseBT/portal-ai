@@ -213,7 +213,7 @@ src/
 ├── demo/             # The demo org's dataset and seeding
 ├── middleware/       # Express middleware (auth, request guards, logging)
 ├── prompts/          # The portal agent's system prompt
-├── queues/           # BullMQ queues, the jobs worker and its processors
+├── queues/           # BullMQ queues (async-jobs, bulk-jobs), their workers and processors
 ├── routes/           # API routes (one *.router.ts per area)
 ├── scripts/          # db-migrate/db-upgrade entrypoints, mock toolpack server, Swagger generation
 ├── services/         # Business logic (static-method classes)

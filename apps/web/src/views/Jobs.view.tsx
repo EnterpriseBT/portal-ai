@@ -109,6 +109,11 @@ export const JobsView = () => {
                                   ? stream.progressDetail
                                   : undefined
                               }
+                              waitingReason={
+                                stream.status !== null
+                                  ? stream.waitingReason
+                                  : undefined
+                              }
                             />
                           )}
                         </JobDataStream>

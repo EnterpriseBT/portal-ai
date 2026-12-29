@@ -153,6 +153,23 @@ describe("JobEventsService.transition — DB patch (#441)", () => {
 
     expect(eventFor().error).toBe("Fetch failed");
   });
+
+  // #1459: a job page opened while the job waited read its first fetch's
+  // attempt count (0) after the job ran; the event carries the new count.
+  it("publishes attempts when the transition sets them", async () => {
+    await JobEventsService.transition("job-1", "active", {
+      progress: 0,
+      attempts: 2,
+    });
+
+    expect(eventFor().attempts).toBe(2);
+  });
+
+  it("publishes no attempts when the transition leaves them alone", async () => {
+    await JobEventsService.transition("job-1", "completed", { progress: 100 });
+
+    expect("attempts" in eventFor()).toBe(false);
+  });
 });
 
 describe("JobEventsService.transitionIfNonTerminal (#391)", () => {
@@ -211,6 +228,17 @@ describe("JobEventsService.transitionIfNonTerminal (#391)", () => {
         error: "x",
       })
     ).resolves.toBe(true);
+  });
+
+  it("publishes attempts when the guarded transition sets them (#1459)", async () => {
+    mockUpdateWhere.mockResolvedValue([{ id: "job-1" }]);
+
+    await JobEventsService.transitionIfNonTerminal("job-1", "active", {
+      progress: 0,
+      attempts: 3,
+    });
+
+    expect(eventFor().attempts).toBe(3);
   });
 
   it("matches transition's patch semantics: omitted error leaves the column untouched", async () => {

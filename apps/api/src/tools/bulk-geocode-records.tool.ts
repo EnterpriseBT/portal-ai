@@ -16,7 +16,9 @@ import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { BulkTransformService } from "../services/bulk-transform.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { NormalizationService } from "../services/normalization.service.js";
+import { JobEventsService } from "../services/job-events.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
+import { queuedOrFalse, withQueuedNote } from "./queued-job.util.js";
 import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
@@ -80,6 +82,9 @@ export interface BulkGeocodeToolDeps {
     portalId: string,
     signature: string
   ) => Promise<{ ok: true } | { ok: false; reason: "missing" | "stale" }>;
+  /** #1459: whether the queued job waits behind the organization's running
+   *  bulk jobs. */
+  isQueued?: (jobId: string) => Promise<boolean>;
 }
 
 /** Refuse a column the entity lacks (or a non-geometry target) before any
@@ -133,7 +138,8 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
   name = "Bulk Geocode Records";
   description =
     "Geocode every address in an entity column into GeoJSON Points as a background job; use it for 100 or more rows instead of geocode in a loop. " +
-    "It returns a jobId and a progress widget at once, and the entity is locked from edits until the job completes.\n\n" +
+    "It returns a jobId and a progress widget at once, and the entity is locked from edits until the job completes. " +
+    "If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself: say it's queued, not started.\n\n" +
     "**Cost confirmation.** Each uncached address is charged against the plan's expensive allocation; cached ones are free. " +
     "The first call is rejected with an estimate: tell the user the cost, and retry with `acknowledgeCost: true` only after they reply. Needs write permission on the entity.";
 
@@ -186,6 +192,10 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
       deps.validateAck ??
       ((pid: string, sig: string) =>
         CostAcknowledgementService.validate(pid, sig));
+    const isQueued =
+      deps.isQueued ??
+      ((jobId: string) =>
+        JobEventsService.atOrgCap(organizationId, "bulk_geocode", jobId));
 
     return tool({
       description: this.description,
@@ -291,10 +301,18 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
             "bulk_geocode_records enqueued"
           );
 
+          const queued = await queuedOrFalse(() => isQueued(job.id), {
+            jobId: job.id,
+            tool: "bulk_geocode_records",
+          });
           return {
             jobId: job.id,
             expectedRecords,
-            message: `Geocoding ${expectedRecords} addresses. Cached addresses are free; only new lookups bill.`,
+            queued,
+            message: withQueuedNote(
+              `Geocoding ${expectedRecords} addresses. Cached addresses are free; only new lookups bill.`,
+              queued
+            ),
             blockKind: "bulk-job-progress",
             blockContent: {
               jobId: job.id,

@@ -7,6 +7,7 @@ import {
   JobSchema,
   JobStatusEnum,
   JobTypeEnum,
+  JobWaitingReasonEnum,
 } from "../models/job.model.js";
 import {
   PaginatedResponsePayloadSchema,
@@ -116,6 +117,13 @@ export const JobSnapshotEventSchema = z.object({
    *  stops, after the cancel. Set while the stream waits for that result: a
    *  client keeps listening until an event arrives without it. */
   resultPending: z.boolean().optional(),
+  /** #1459: why a `pending` job hasn't started (`org_limit` while its
+   *  organization runs its limit of jobs of its kind). Optional so a client
+   *  reading an older server's snapshot still parses it. */
+  waitingReason: JobWaitingReasonEnum.nullable().optional(),
+  /** #1459: the attempt count, 1-based (0 before the first). Optional so a
+   *  client reading an older server's snapshot still parses it. */
+  attempts: z.number().optional(),
 });
 
 export type JobSnapshotEvent = z.infer<typeof JobSnapshotEventSchema>;
@@ -136,6 +144,12 @@ export const JobUpdateEventSchema = z.object({
    *  stops, after the cancel. Set while the stream waits for that result: a
    *  client keeps listening until an event arrives without it. */
   resultPending: z.boolean().optional(),
+  /** #1459: set on the event that announces a job deferred under its
+   *  organization's cap; omitted otherwise. */
+  waitingReason: JobWaitingReasonEnum.nullable().optional(),
+  /** #1459: set on the event of a transition that starts an attempt (its
+   *  1-based count); omitted otherwise. */
+  attempts: z.number().optional(),
 });
 
 export type JobUpdateEvent = z.infer<typeof JobUpdateEventSchema>;
