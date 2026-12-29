@@ -63,6 +63,9 @@ export const jobs = pgTable(
       .$type<Record<string, unknown>>(),
     result: jsonb("result").$type<Record<string, unknown>>(),
     error: text("error"),
+    // #1458: the structured details of the error that failed the job (e.g.
+    // the files a parse refused), so a client needn't parse `error`.
+    errorDetails: jsonb("error_details").$type<Record<string, unknown>>(),
     startedAt: bigint("started_at", { mode: "number" }),
     completedAt: bigint("completed_at", { mode: "number" }),
     bullJobId: text("bull_job_id"),

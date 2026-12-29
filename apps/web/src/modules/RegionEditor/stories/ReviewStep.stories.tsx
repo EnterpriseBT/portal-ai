@@ -116,3 +116,24 @@ export const WithBindingEditor: Story = {
     onBack: fn(),
   },
 };
+
+// #1458: a region drawn over only its header row shows the header-only
+// notice.
+const HEADER_ONLY_REGIONS = [
+  {
+    ...PROPOSED_REGIONS[0],
+    bounds: { startRow: 2, endRow: 2, startCol: 0, endCol: 4 },
+  },
+];
+
+export const HeaderOnly: Story = {
+  name: "Header only — region holds just its header row",
+  args: {
+    regions: HEADER_ONLY_REGIONS,
+    overallConfidence: 0.93,
+    onJumpToRegion: fn(),
+    onEditBinding: fn(),
+    onCommit: fn(),
+    onBack: fn(),
+  },
+};

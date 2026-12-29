@@ -82,6 +82,11 @@ export class JobEventsService {
        * while attempt 2 was running fine.
        */
       error: string | null;
+      /**
+       * #1458: the structured details of the error, e.g. the files a parse
+       * refused. `null` clears a previous attempt's, like `error`.
+       */
+      errorDetails: Record<string, unknown> | null;
       result: Record<string, unknown>;
       /** `null` clears the previous attempt's stored count (#1444). */
       progressDetail: null;
@@ -118,6 +123,7 @@ export class JobEventsService {
       status,
       progress: patch.progress ?? 0,
       error: patch.error ?? null,
+      errorDetails: patch.errorDetails ?? null,
       result: patch.result ?? null,
       timestamp: now,
     };
@@ -231,6 +237,7 @@ export class JobEventsService {
       status,
       progress: patch.progress ?? 0,
       error: patch.error ?? null,
+      errorDetails: patch.errorDetails ?? null,
       result: patch.result ?? null,
       timestamp: now,
     };

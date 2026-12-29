@@ -11,7 +11,7 @@ import { redisConnection } from "../utils/redis.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { JOBS_QUEUE_NAME } from "./jobs.queue.js";
 import { syncRetryBackoff } from "./sync-retry-backoff.util.js";
-import { jobErrorText } from "../utils/job-error-text.util.js";
+import { jobErrorDetails, jobErrorText } from "../utils/job-error-text.util.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 
@@ -191,11 +191,13 @@ async function runBulkTransformTerminalHook(
  * layout-plan commit, or a sync replaying its plan, refused because a curated
  * view uses a mapping the plan drops) would otherwise replay the workbook and
  * hold the connector's lock through every attempt in the budget, failing the
- * same way each time. The worker turns them into `UnrecoverableError`, keeping
+ * same way each time. #1458: an upload with no data is refused the same way on
+ * every attempt too. The worker turns them into `UnrecoverableError`, keeping
  * the message, so the job fails on its first attempt.
  */
 const FINAL_JOB_ERROR_CODES: ReadonlySet<string> = new Set([
   ApiCode.FIELD_MAPPING_DELETE_IN_VIEW,
+  ApiCode.FILE_UPLOAD_PARSE_EMPTY,
 ]);
 
 function asFinal(err: unknown): unknown {
@@ -273,6 +275,7 @@ export const createJobsWorker = (
         // `status=active, progress=88, error="Fetch failed: fetch failed"`
         // while it was running perfectly well (#441).
         error: null,
+        errorDetails: null,
         // 1-based, so a first run reads 1. Nothing wrote this before, so
         // `jobs.attempts` sat at 0 through every retry in the evidence.
         // `attemptOffset` carries the attempts a re-dispatched row spent on
@@ -341,6 +344,10 @@ export const createJobsWorker = (
         return result;
       } catch (thrown) {
         const message = jobErrorText(thrown);
+        // #1458: a refusal's structured details, e.g. the files it names.
+        // The attempt's opening transition cleared any earlier ones.
+        const details = jobErrorDetails(thrown);
+        const errorDetails = details ? { errorDetails: details } : {};
         const err = asFinal(thrown);
         const status = statusForFailedAttempt(bullJob, err);
         logger.error(
@@ -360,16 +367,20 @@ export const createJobsWorker = (
           wroteFailure = await terminalTransition(JobEventsService, type)(
             jobId,
             status,
-            { error: message }
+            { error: message, ...errorDetails }
           );
         } else if (type === "bulk_transform") {
           // #1417: a retry doesn't reopen a cancelled transform: its row
           // stays cancelled, and the next attempt skips it as terminal.
           await JobEventsService.transitionUnlessCancelled(jobId, status, {
             error: message,
+            ...errorDetails,
           });
         } else {
-          await JobEventsService.transition(jobId, status, { error: message });
+          await JobEventsService.transition(jobId, status, {
+            error: message,
+            ...errorDetails,
+          });
         }
         // The hook releases the portal's chat-input lock and posts the
         // assistant message, so it is genuinely terminal-only — firing it on

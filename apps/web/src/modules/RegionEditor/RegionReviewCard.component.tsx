@@ -12,6 +12,7 @@ import {
 import TextField from "@mui/material/TextField";
 
 import { ConfidenceChipUI } from "./ConfidenceChip.component";
+import { HeaderOnlyRegionNoticeUI } from "./HeaderOnlyRegionNotice.component";
 import { IdentityPanelUI } from "./IdentityPanel.component";
 import type {
   IdentityChange,
@@ -19,6 +20,7 @@ import type {
 } from "./IdentityPanel.component";
 import { WarningRowUI } from "./WarningRow.component";
 import { formatBounds } from "./utils/a1-notation.util";
+import { isHeaderOnlyRegion } from "./utils/header-only-region.util";
 import { confidenceBand } from "./utils/region-editor-colors.util";
 import type { LocatorOption } from "./utils/identity-locator-options.util";
 import type { RegionDraft } from "./utils/region-editor.types";
@@ -319,6 +321,7 @@ export const RegionReviewCardUI: React.FC<RegionReviewCardUIProps> = ({
         (chip.columnDefinitionId ?? "").toLowerCase().includes(trimmedFilter)
     );
   }, [chips, trimmedFilter]);
+  const headerOnly = isHeaderOnlyRegion(region);
   const showIdentityPanel =
     identityLocatorOptions !== undefined &&
     onIdentityUpdate !== undefined &&
@@ -550,9 +553,11 @@ export const RegionReviewCardUI: React.FC<RegionReviewCardUIProps> = ({
         </>
       )}
 
-      {region.warnings && region.warnings.length > 0 && (
+      {(headerOnly || (region.warnings && region.warnings.length > 0)) && (
         <Stack spacing={0.75} sx={{ mt: 1 }}>
-          {region.warnings.map((w, i) => (
+          {/* #1458: a warning, never a blocker; Commit stays enabled. */}
+          {headerOnly && <HeaderOnlyRegionNoticeUI />}
+          {region.warnings?.map((w, i) => (
             <WarningRowUI key={i} warning={w} onJump={onJump} />
           ))}
         </Stack>

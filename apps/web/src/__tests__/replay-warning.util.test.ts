@@ -126,7 +126,30 @@ describe("formatReplayWarning", () => {
       sheetLastCol: 8,
     };
     expect(formatReplayWarning(w)).toBe(
-      "B50:F60 on \"Q3\" (contacts) is entirely past the sheet's last row (10), so it replayed nothing. Its records weren't refreshed."
+      'B50:F60 on "Q3" (contacts) is entirely past the sheet\'s last row (10), so it replayed nothing.'
     );
+  });
+
+  // #1458: the entity had records and this sync read none, so they all went.
+  it("names the records an emptied region lost", () => {
+    const w: ReplayWarning = {
+      ...base,
+      kind: "records-emptied",
+      bounds: { startRow: 2, startCol: 2, endRow: 40, endCol: 6 },
+      recordsRemoved: 12,
+    };
+    expect(formatReplayWarning(w)).toBe(
+      'B2:F40 on "Q3" (contacts) found no records this sync, so its 12 records were removed.'
+    );
+  });
+
+  it("says one record for an emptied region that had one", () => {
+    const w: ReplayWarning = {
+      ...base,
+      kind: "records-emptied",
+      bounds: { startRow: 2, startCol: 2, endRow: 40, endCol: 6 },
+      recordsRemoved: 1,
+    };
+    expect(formatReplayWarning(w)).toContain("so its 1 record was removed.");
   });
 });

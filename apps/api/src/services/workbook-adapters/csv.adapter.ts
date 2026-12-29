@@ -21,6 +21,51 @@ function detectDelimiter(sample: string): string {
   return best;
 }
 
+const UTF16_LE_MARK = Buffer.from([0xff, 0xfe]);
+const UTF16_BE_MARK = Buffer.from([0xfe, 0xff]);
+const BYTE_ORDER_MARKS = [
+  Buffer.from([0xef, 0xbb, 0xbf]), // UTF-8
+  UTF16_LE_MARK,
+  UTF16_BE_MARK,
+];
+
+/**
+ * #1458: csv-parse reads UTF-8 and UTF-16 LE by their byte-order marks, but
+ * not UTF-16 BE. A BE source is byte-swapped into LE on the way in (its mark
+ * becomes the LE one), carrying an odd trailing byte into the next chunk.
+ */
+function utf16BeToLe(): (chunk: Buffer) => Buffer {
+  let carry: Buffer | null = null;
+  return (chunk) => {
+    const buf = carry ? Buffer.concat([carry, chunk]) : chunk;
+    const even = buf.length - (buf.length % 2);
+    carry = even < buf.length ? Buffer.from(buf.subarray(even)) : null;
+    return Buffer.from(buf.subarray(0, even)).swap16();
+  };
+}
+
+function startsWith(buf: Buffer, mark: Buffer): boolean {
+  return buf.subarray(0, mark.length).equals(mark);
+}
+
+/**
+ * #1458: the detection sample as the parser will read it, so delimiter
+ * detection counts characters, not bytes: a UTF-16 code unit such as 'л'
+ * (3B 04) would otherwise count as a ';'. The mark is dropped.
+ */
+function decodeSample(sample: Buffer): string {
+  const utf16 = (buf: Buffer) => buf.subarray(0, buf.length - (buf.length % 2));
+  if (startsWith(sample, UTF16_LE_MARK)) {
+    return utf16(sample.subarray(UTF16_LE_MARK.length)).toString("utf16le");
+  }
+  if (startsWith(sample, UTF16_BE_MARK)) {
+    return Buffer.from(utf16(sample.subarray(UTF16_BE_MARK.length)))
+      .swap16()
+      .toString("utf16le");
+  }
+  return sample.toString("utf-8");
+}
+
 export interface ConfiguredCsvStream {
   parser: AsyncIterable<string[]>;
   delimiter: string;
@@ -54,8 +99,12 @@ export async function configureCsvStream(
   }
 
   const sampleBuf = Buffer.concat(sampleChunks);
+  // #1458: a byte-order mark is an encoding marker, not data, so a file
+  // holding only one is empty.
+  const onlyAMark =
+    sourceEnded && BYTE_ORDER_MARKS.some((bom) => sampleBuf.equals(bom));
 
-  if (sampleBuf.length === 0) {
+  if (sampleBuf.length === 0 || onlyAMark) {
     const parser = parse({
       delimiter: ",",
       relax_column_count: true,
@@ -71,18 +120,22 @@ export async function configureCsvStream(
   }
 
   const encoding = chardet.detect(sampleBuf) ?? "utf-8";
-  const sampleText = sampleBuf
-    .subarray(0, DETECTION_CHUNK_SIZE)
-    .toString("utf-8");
+  const sampleText = decodeSample(sampleBuf.subarray(0, DETECTION_CHUNK_SIZE));
   const delimiter = explicitDelimiter ?? detectDelimiter(sampleText);
 
+  // #1458: `bom` drops a leading byte-order mark and, for UTF-16 LE, decodes
+  // the rest as UTF-16.
   const parser = parse({
+    bom: true,
     delimiter,
     relax_column_count: true,
     skip_empty_lines: true,
   });
+  const toParser = startsWith(sampleBuf, UTF16_BE_MARK)
+    ? utf16BeToLe()
+    : (chunk: Buffer) => chunk;
 
-  parser.write(sampleBuf);
+  parser.write(toParser(sampleBuf));
 
   if (sourceEnded) {
     parser.end();
@@ -92,7 +145,7 @@ export async function configureCsvStream(
         while (true) {
           const next = await iter.next();
           if (next.done) break;
-          const ok = parser.write(next.value);
+          const ok = parser.write(toParser(next.value));
           if (!ok) {
             await new Promise<void>((resolve) => parser.once("drain", resolve));
           }

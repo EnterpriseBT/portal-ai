@@ -1132,6 +1132,57 @@ describe("RegionConfigurationPanelUI", () => {
   });
 });
 
+// #1458: a region drawn over only its header row has no records.
+describe("RegionConfigurationPanelUI — header-only region (#1458)", () => {
+  const HEADER_ONLY_TEXT =
+    "This region holds only its header, so it has no records. Rows added to the source later won't be read unless you draw the region larger or set its Extent to grow.";
+
+  function headerOnlyRegion(): RegionDraft {
+    return baseRegion({
+      bounds: { startRow: 0, endRow: 0, startCol: 0, endCol: 3 },
+      headerAxes: ["row"],
+      segmentsByAxis: { row: [{ kind: "field", positionCount: 4 }] },
+    });
+  }
+
+  function Harness({ initial }: { initial: RegionDraft }) {
+    const [region, setRegion] = useState<RegionDraft>(initial);
+    return (
+      <RegionConfigurationPanelUI
+        region={region}
+        entityOptions={ENTITY_OPTIONS}
+        entityOrder={["ent_a"]}
+        siblingsInSameEntity={0}
+        onUpdate={(updates) => setRegion((r) => ({ ...r, ...updates }))}
+        onDelete={jest.fn()}
+      />
+    );
+  }
+
+  test("shows the header-only notice for a region one header row high", () => {
+    render(<Harness initial={headerOnlyRegion()} />);
+    expect(
+      screen.getByRole("region", { name: "Header only" })
+    ).toHaveTextContent(HEADER_ONLY_TEXT);
+  });
+
+  test("setting the Extent to grow removes the notice", () => {
+    render(<Harness initial={headerOnlyRegion()} />);
+    expect(
+      screen.getByRole("region", { name: "Header only" })
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /extent: fixed bounds/i })
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /grow until terminator/i })
+    );
+    expect(
+      screen.queryByRole("region", { name: "Header only" })
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("RegionConfigurationPanelUI — accessibility", () => {
   test("has no axe violations in the empty state", async () => {
     const { container } = render(

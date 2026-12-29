@@ -434,6 +434,15 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     query: "the import worked but nothing showed up",
     expect: "troubleshooting:an-import-finished-but-no-records-appeared",
   },
+  // #1458: an upload with no data is refused by name.
+  {
+    query: "empty file",
+    expect: "troubleshooting:a-file-upload-says-the-file-has-no-data",
+  },
+  {
+    query: "file has no data",
+    expect: "troubleshooting:a-file-upload-says-the-file-has-no-data",
+  },
   // #1121: the browser's raw text, which the app used to show.
   {
     query: "it says failed to fetch",

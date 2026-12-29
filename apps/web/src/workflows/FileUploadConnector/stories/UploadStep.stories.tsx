@@ -38,6 +38,7 @@ const meta = {
   },
   args: {
     onFilesChange: fn(),
+    onRemoveFile: fn(),
     onRetry: fn(),
   },
   tags: ["autodocs"],

@@ -99,6 +99,8 @@ function makePlan(opts: {
   emailColumnDefinitionId: string;
   nameColumnDefinitionId: string;
   identityKind?: "column" | "rowPosition";
+  /** #1458: fields to override on the plan's one region. */
+  region?: Record<string, unknown>;
 }): LayoutPlan {
   const identity =
     opts.identityKind === "rowPosition"
@@ -157,6 +159,7 @@ function makePlan(opts: {
         },
         confidence: { region: 0.9, aggregate: 0.9 },
         warnings: [],
+        ...opts.region,
       },
     ],
     confidence: { overall: 0.9, perRegion: { r1: 0.9 } },
@@ -164,7 +167,10 @@ function makePlan(opts: {
 }
 
 /** Mocks the Sheets API's `spreadsheets.get` response. */
-function mockSheetsApiResponse(rows: { email: string; name: string }[]) {
+function mockSheetsApiResponse(
+  rows: { email: string; name: string }[],
+  sheetTitle = "Sheet1"
+) {
   const rowData = [
     {
       values: [
@@ -184,7 +190,7 @@ function mockSheetsApiResponse(rows: { email: string; name: string }[]) {
     sheets: [
       {
         properties: {
-          title: "Sheet1",
+          title: sheetTitle,
           gridProperties: { rowCount: 1 + rows.length, columnCount: 2 },
         },
         data: [{ startRow: 0, startColumn: 0, rowData }],
@@ -286,6 +292,7 @@ describe("googleSheetsAdapter.syncInstance", () => {
     rows: { email: string; name: string }[];
     identityKind?: "column" | "rowPosition";
     instanceLastErrorMessage?: string | null;
+    region?: Record<string, unknown>;
   }): Promise<{
     instance: schema.ConnectorInstanceSelect;
     planId: string;
@@ -334,6 +341,7 @@ describe("googleSheetsAdapter.syncInstance", () => {
         emailColumnDefinitionId,
         nameColumnDefinitionId,
         identityKind: opts.identityKind,
+        region: opts.region,
       }) as never,
       interpretationTrace: null,
       supersededBy: null,
@@ -494,7 +502,8 @@ describe("googleSheetsAdapter.syncInstance", () => {
 
   // #1009: the sheet shrank under the stored region (it ends at row 3; the
   // sheet now has 2 rows). The overhang replays as blank: the sync completes,
-  // isn't halted by the overhang's blank identity cells, and says so.
+  // isn't halted by the overhang's blank identity cells, and says so. The
+  // region still read a record, so it isn't reported emptied (#1458).
   it("syncs a sheet that shrank under its region, and reports the overhang", async () => {
     const { instance, entityId } = await seedCommittedInstance({
       rows: [
@@ -534,6 +543,173 @@ describe("googleSheetsAdapter.syncInstance", () => {
     expect(live.map((r) => (r.data as { email: string }).email)).toEqual([
       "alice@example.com",
     ]);
+  });
+
+  // #1458: a sheet emptied at the source left every record in place, because
+  // a region with no rows produced no entity for the sync to reap.
+  it("removes every record when the sheet has been emptied", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+    });
+    fetchMock.mockResolvedValueOnce(
+      mockFetchResponse(mockSheetsApiResponse([]))
+    );
+
+    const result = await googleSheetsAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.deleted).toBe(2);
+    // The result names the region and what it lost, for the sync's toast.
+    expect(result.replayWarnings).toEqual([
+      expect.objectContaining({
+        kind: "records-emptied",
+        regionId: "r1",
+        targetEntityLabel: "people",
+        recordsRemoved: 2,
+      }),
+    ]);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => !r.deleted);
+    expect(live).toHaveLength(0);
+  });
+
+  // #1458: a missing tab is a plan problem the #1009 warning reports; its
+  // records stay until the user fixes the plan.
+  it("keeps the records when the sheet is gone, and reports it", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+    });
+    fetchMock.mockResolvedValueOnce(
+      mockFetchResponse(
+        mockSheetsApiResponse(
+          [{ email: "alice@example.com", name: "Alice" }],
+          "Renamed"
+        )
+      )
+    );
+
+    const result = await googleSheetsAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.deleted).toBe(0);
+    expect(result.replayWarnings?.map((w) => w.kind)).toEqual([
+      "sheet-missing",
+    ]);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => !r.deleted);
+    expect(live).toHaveLength(2);
+  });
+
+  // #1458 (help FAQ): every line of a region deleted while its sheet keeps
+  // data above it. The region now sits wholly past the sheet's last row, so
+  // it reads nothing and its records are removed, like an emptied sheet.
+  it("removes a region's records when its lines are gone but the sheet still has data", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+      region: {
+        bounds: { startRow: 4, startCol: 1, endRow: 6, endCol: 2 },
+        headerStrategyByAxis: {
+          row: {
+            kind: "row",
+            locator: { kind: "row", sheet: "Sheet1", row: 4 },
+            confidence: 0.95,
+          },
+        },
+      },
+    });
+    const cell = (v: string) => ({
+      effectiveValue: { stringValue: v },
+      formattedValue: v,
+    });
+    fetchMock.mockResolvedValueOnce(
+      mockFetchResponse({
+        properties: { title: "People" },
+        sheets: [
+          {
+            properties: {
+              title: "Sheet1",
+              gridProperties: { rowCount: 2, columnCount: 2 },
+            },
+            data: [
+              {
+                startRow: 0,
+                startColumn: 0,
+                rowData: [
+                  { values: [cell("Team"), cell("Notes")] },
+                  { values: [cell("Ops"), cell("kept")] },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const result = await googleSheetsAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.deleted).toBe(2);
+    expect(result.replayWarnings).toEqual([
+      expect.objectContaining({
+        kind: "records-emptied",
+        regionId: "r1",
+        recordsRemoved: 2,
+      }),
+    ]);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => !r.deleted);
+    expect(live).toHaveLength(0);
+  });
+
+  // #1458: a header-only region interprets to a rowPosition key; with its
+  // Extent set to grow, the first sync that finds rows reads them, and the
+  // key-change gate doesn't halt it.
+  it("reads rows a header-only region's sheet gains, without a key-change halt", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [],
+      identityKind: "rowPosition",
+      region: {
+        bounds: { startRow: 1, startCol: 1, endRow: 1, endCol: 2 },
+        recordAxisTerminator: { kind: "untilBlank", consecutiveBlanks: 2 },
+      },
+    });
+    fetchMock.mockResolvedValueOnce(
+      mockFetchResponse(
+        mockSheetsApiResponse([
+          { email: "alice@example.com", name: "Alice" },
+          { email: "alice@example.com", name: "Alice again" },
+        ])
+      )
+    );
+
+    const result = await googleSheetsAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.created).toBe(2);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => !r.deleted);
+    expect(live).toHaveLength(2);
   });
 
   it("calls progress with monotonically-increasing percents through 100", async () => {

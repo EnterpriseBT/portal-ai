@@ -98,6 +98,7 @@ export class JobsService {
       metadata: params.metadata ?? {},
       result: null,
       error: null,
+      errorDetails: null,
       startedAt: null,
       completedAt: null,
       bullJobId: null,

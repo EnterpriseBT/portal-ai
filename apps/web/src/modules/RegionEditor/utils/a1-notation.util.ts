@@ -85,6 +85,10 @@ export function parseRange(
   if (kind(a) !== kind(b) || (parts.length === 1 && kind(a) !== "cell")) {
     return { ok: false, error: FORMAT_ERROR };
   }
+  // #1458: an empty sheet has no last cell to name.
+  if (sheet.rowCount === 0 || sheet.colCount === 0) {
+    return { ok: false, error: "This sheet is empty. Pick a sheet with data." };
+  }
   const lastRow = sheet.rowCount - 1;
   const lastCol = sheet.colCount - 1;
   const bounds = normalizeBounds(

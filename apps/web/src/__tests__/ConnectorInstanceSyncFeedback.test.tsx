@@ -317,6 +317,32 @@ describe("ConnectorInstanceSyncFeedbackUI — replay warnings", () => {
     );
   });
 
+  // #1458: an emptied source isn't a plan that no longer fits; the warning
+  // says what the sync found and what it removed.
+  it("names an emptied region and the records it lost", () => {
+    render(
+      <ConnectorInstanceSyncFeedbackUI
+        {...props}
+        replayWarnings={[
+          {
+            ...missing(1),
+            kind: "records-emptied" as const,
+            targetEntityLabel: "Contacts",
+            recordsRemoved: 3,
+          },
+        ]}
+      />
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.className).toMatch(/Warning/);
+    expect(alert).toHaveTextContent(
+      "Synced, but some regions found no records"
+    );
+    expect(alert).toHaveTextContent(
+      'B2:F40 on "S1" (Contacts) found no records this sync, so its 3 records were removed.'
+    );
+  });
+
   it("names three regions, then counts the rest including the omitted ones", () => {
     render(
       <ConnectorInstanceSyncFeedbackUI

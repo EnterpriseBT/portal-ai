@@ -38,6 +38,7 @@ function buildValidJob(overrides: Partial<Job> = {}): Partial<Job> {
     attempts: 0,
     maxAttempts: 3,
     lostExecutions: 0,
+    errorDetails: null,
     lockScopes: [],
     progressDetail: null,
     ...overrides,
@@ -276,6 +277,7 @@ describe("JobModelFactory", () => {
         attempts: 0,
         maxAttempts: 3,
         lostExecutions: 0,
+        errorDetails: null,
         lockScopes: [],
         progressDetail: null,
         updated: null,
@@ -849,6 +851,14 @@ describe("JobProgressDetailSchema (#458)", () => {
   it("JobSchema parses with a populated progressDetail", () => {
     const result = JobSchema.safeParse(
       buildValidJob({ progressDetail: { processed: 50, total: 200 } })
+    );
+    expect(result.success).toBe(true);
+  });
+
+  // #1458
+  it("JobSchema parses a failed job's error details", () => {
+    const result = JobSchema.safeParse(
+      buildValidJob({ errorDetails: { fileNames: ["a.csv"] } })
     );
     expect(result.success).toBe(true);
   });

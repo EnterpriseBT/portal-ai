@@ -257,3 +257,23 @@ export const WithStagedAndCreate: Story = {
     ) => string,
   },
 };
+
+// #1458: a region drawn over only its header row shows the header-only
+// notice.
+const HEADER_ONLY_REGION: RegionDraft = {
+  ...TIDY_REGION,
+  id: "header-only",
+  bounds: { startRow: 0, endRow: 0, startCol: 0, endCol: 3 },
+};
+
+export const HeaderOnly: Story = {
+  name: "Header only — region holds just its header row",
+  args: {
+    region: HEADER_ONLY_REGION,
+    entityOptions: ENTITY_OPTIONS,
+    entityOrder: ["ent_contact"],
+    siblingsInSameEntity: 0,
+    onUpdate: fn(),
+    onDelete: fn(),
+  },
+};

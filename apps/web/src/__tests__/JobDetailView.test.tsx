@@ -65,6 +65,7 @@ const makeJob = (
   attempts: 1,
   maxAttempts: 3,
   lostExecutions: 0,
+  errorDetails: null,
   lockScopes: [],
   created: 1710000000000,
   createdBy: "user-1",
