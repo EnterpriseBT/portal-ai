@@ -57,7 +57,7 @@ Verdicts and exit codes:
 - exit 3: a precondition failed (dirty tree, no base, a leftover state file) or an infrastructure failure.
 - exit 4: the restore failed. The script prints the `--restore` command.
 
-The script prints a paste-ready markdown block. On a branch that adds a migration, the integration verdict notes that the test database already holds the branch's schema.
+The script prints a paste-ready markdown block. On a branch that adds a migration (a changed path under `apps/api/drizzle/`), the test database isn't reset. The integration results carry a schema caveat and count as **evidence only**: a caught integration case is labelled `caught (evidence only: schema caveat)` and never makes the verdict proven. Only a caught unit case can.
 
 **6. The hook.** No change. `regression-proof` isn't in `FULL_SUITE_SCRIPTS`, and the script's own spawns never reach a PreToolUse hook, so the script enforces the same rule itself: it always passes a non-empty `--testPathPattern`.
 
@@ -98,7 +98,7 @@ Replay merged fixes on scratch branches, e.g. `git switch -c smoke/1478-a 4b2df6
 
 1. **#1457, `4b2df67a`** (web unit). Run `npm run regression-proof -- --base 4b2df67a~1`. Expect: `SettingsRename.test.tsx` labelled caught, with the pasted assertion; passing on the fix; exit 0; `git status` empty.
 2. **#1464, `1de4e837`** (core). Expect a core rebuild before the old-source run and after the restore. `useInfiniteOptions.test.ts` cases are caught; any case that imports a new export shows as could not load, not as proof.
-3. **#1458, `bd0eb19f`** (api integration plus migration 0174). Expect separate unit and integration runs, and a schema caveat on the integration verdict.
+3. **#1458, `bd0eb19f`** (api integration plus migration 0174). Expect separate unit and integration runs. Integration cases caught on the old source are labelled evidence only, with the schema caveat. The verdict is proven only if a unit case is caught (`jobs.worker.retry.test.ts`, `job-events.service.transition.test.ts`); otherwise it's no proof, exit 1.
 4. **Not caught.** On a scratch branch off main, change a source comment and add `expect(1).toBe(1)` in a new `__tests__` file. Expect no proof, the test named as not caught, and exit 1.
 5. **Could not load.** On a scratch branch, add a new export plus a test that imports it. Expect could not load on old source, and no proof.
 6. **Infrastructure.** Repeat case 3 with `INTEGRATION_TEST_DATABASE_URL` pointed at a closed port. Expect an infrastructure failure, not proof, and a clean tree.
@@ -106,13 +106,13 @@ Replay merged fixes on scratch branches, e.g. `git switch -c smoke/1478-a 4b2df6
 8. **Interrupted.** Press Ctrl-C during case 1's old-source run: the tree is restored. `kill -9` during the run: the next run refuses. `npm run regression-proof -- --restore` then leaves `git status` empty. `git stash list` is unchanged throughout.
 9. **The skill.** Run `/smoke` on a recreated `fix/` condensed branch: `### Regression proof` appears inside `## Smoke` with its box unchecked. On a `feat/` branch no section appears, and the doc matches today's shape.
 
-## Open questions
+## Answers (confirmed by the user)
 
-1. The ticket says "no CI … change". The `lint:regression-proof` step tests the script and doesn't check any branch's proof. Is it acceptable? Lean: yes, because an untested restore path is the riskiest part of the change. Adding the script also means the PR isn't docs-only, so code review is required.
-2. Should a branch that adds a migration have its test database reset before the old-source integration run? Lean: no. Note the schema caveat instead, because a reset costs minutes and can wipe a worktree's data.
-3. Is the 20-line cap on pasted failure messages right? This repo is public. Lean: 20 lines, ANSI stripped, and the human trims anything sensitive before confirming.
-4. The issue type and the branch prefix can disagree: a Feature-typed ticket on a `fix/` branch, or the reverse. Lean: the issue type wins. A `--force` run is available on request.
-5. This doc is over the 80-line target because the issue asked for seven decisions. Should it be split into full docs? Lean: no. The change is still one tooling area with no product contract.
+1. Static Checks gets one `lint:regression-proof` step. It tests the script and doesn't check any branch's proof. The PR isn't docs-only, so code review is required.
+2. The test database is not reset on a branch that adds a migration. The schema caveat is recorded, and integration results on that branch count as evidence only, never as proof (see decision 5).
+3. Pasted failure messages are capped at 20 lines with ANSI codes stripped.
+4. When the issue type and the branch prefix disagree, the issue type wins. `--force` runs the step on request.
+5. The doc stays condensed at its current length.
 
 ## Out of scope
 
