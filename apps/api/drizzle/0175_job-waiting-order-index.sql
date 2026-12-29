@@ -1,1 +1,0 @@
-CREATE INDEX "jobs_org_type_waiting_idx" ON "jobs" USING btree ("organization_id","type","created") WHERE "jobs"."status" = 'pending' AND "jobs"."waiting_reason" IS NOT NULL;
