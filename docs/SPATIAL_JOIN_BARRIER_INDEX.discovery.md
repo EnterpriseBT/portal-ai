@@ -172,9 +172,7 @@ Today only tiles lift, and only one view (`liftBarrierOf: string`).
 3. **D1 lives in #1470, with #1469 unchanged.** Both ship in the same release. #1469's barriers on unfiltered views become unnecessary but stay harmless until D1 removes them.
 4. **2-B accepts four constant geometry forms**: `'SRID=4326;…'::geometry`, `ST_GeomFromText(literal, 4326)`, `ST_SetSRID(ST_MakePoint(n, n), 4326)` and `ST_MakeEnvelope(n, n, n, n, 4326)`, with numeric literals only. Any other constant keeps the barrier.
 
-## Open questions
-
-1. **Prod's and app-dev's GEOS versions.** The check couldn't run from this container because it has no AWS credentials. GEOS releases before RelateNG (3.13) may throw on invalid shapes. Run `postgis_full_version()` on app-dev and prod **before the spec fixes the join form's function list**. Lean: if either is older than 3.13, 2-B covers only `&&` and `ST_DWithin`, which don't run GEOS relate.
+5. **GEOS on app-dev and prod is 3.13.0** (read 2026-12-29, read-only). app-dev runs Postgres 17.9 / PostGIS 3.5.1, and prod runs Postgres 17.9 / PostGIS 3.5.6. Both meet the 3.13 floor, so the join form keeps all five predicates: `ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_DWithin` and `&&`. The no-fail shape probes above ran on GEOS 3.14.1, so the spec must say how the same guarantee is shown at 3.13.0.
 
 ## Enterprise-scale considerations
 
