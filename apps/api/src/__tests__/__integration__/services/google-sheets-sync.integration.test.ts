@@ -602,6 +602,66 @@ describe("googleSheetsAdapter.syncInstance", () => {
     expect(live).toHaveLength(2);
   });
 
+  // #1458 (help FAQ): every line of a region deleted while its sheet keeps
+  // data above it. The region now sits wholly past the sheet's last row, so
+  // it reads nothing and its records are removed, like an emptied sheet.
+  it("removes a region's records when its lines are gone but the sheet still has data", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+      region: {
+        bounds: { startRow: 4, startCol: 1, endRow: 6, endCol: 2 },
+        headerStrategyByAxis: {
+          row: {
+            kind: "row",
+            locator: { kind: "row", sheet: "Sheet1", row: 4 },
+            confidence: 0.95,
+          },
+        },
+      },
+    });
+    const cell = (v: string) => ({
+      effectiveValue: { stringValue: v },
+      formattedValue: v,
+    });
+    fetchMock.mockResolvedValueOnce(
+      mockFetchResponse({
+        properties: { title: "People" },
+        sheets: [
+          {
+            properties: {
+              title: "Sheet1",
+              gridProperties: { rowCount: 2, columnCount: 2 },
+            },
+            data: [
+              {
+                startRow: 0,
+                startColumn: 0,
+                rowData: [
+                  { values: [cell("Team"), cell("Notes")] },
+                  { values: [cell("Ops"), cell("kept")] },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const result = await googleSheetsAdapter.syncInstance!(instance, userId);
+
+    expect(result.recordCounts.deleted).toBe(2);
+    const live = (
+      await db
+        .select()
+        .from(entityRecords)
+        .where(eq(entityRecords.connectorEntityId, entityId))
+    ).filter((r) => !r.deleted);
+    expect(live).toHaveLength(0);
+  });
+
   // #1458: a header-only region interprets to a rowPosition key; with its
   // Extent set to grow, the first sync that finds rows reads them, and the
   // key-change gate doesn't halt it.
