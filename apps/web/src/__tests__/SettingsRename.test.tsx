@@ -305,3 +305,49 @@ describe("SettingsView — Organization time zone (#1407)", () => {
     );
   });
 });
+
+describe("SettingsView — Organization dialog keys (#1457)", () => {
+  const duplicateKeyWarnings = (
+    spy: jest.SpiedFunction<typeof console.error>
+  ) =>
+    spy.mock.calls.filter((args) =>
+      args.some(
+        (a) =>
+          typeof a === "string" && a.includes("two children with the same key")
+      )
+    );
+
+  it("renders the tab and opens each dialog without a duplicate-key warning", async () => {
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await openOrganizationTab();
+      expect(duplicateKeyWarnings(spy)).toEqual([]);
+
+      // Each opening bumps its own counter; one of each brings them level.
+      await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Change time zone" })
+      );
+      expect(duplicateKeyWarnings(spy)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("still starts Rename from the saved name on each opening", async () => {
+    await openOrganizationTab();
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await userEvent.clear(renameField());
+    await userEvent.type(renameField(), "Draft");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("textbox", { name: /organization name/i })
+      ).toBeNull()
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(renameField()).toHaveValue("Acme Corp");
+  });
+});

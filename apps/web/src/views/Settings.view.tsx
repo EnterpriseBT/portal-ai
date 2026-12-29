@@ -581,7 +581,7 @@ export const SettingsView = () => {
                   )}
 
                   <RenameOrganizationDialogUI
-                    key={renameDialogKey}
+                    key={`rename-${renameDialogKey}`}
                     open={renameDialogOpen}
                     onClose={closeRenameDialog}
                     currentName={organization.name}
@@ -591,7 +591,7 @@ export const SettingsView = () => {
                   />
 
                   <EditOrganizationTimezoneDialog
-                    key={timezoneDialogKey}
+                    key={`timezone-${timezoneDialogKey}`}
                     open={timezoneDialogOpen}
                     onClose={() => setTimezoneDialogOpen(false)}
                     organizationId={organization.id}
