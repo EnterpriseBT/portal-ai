@@ -222,6 +222,47 @@ function statusForFailedAttempt(
 }
 
 /**
+ * Whether a `failed` event ends the job (#1459 code review). BullMQ emits it
+ * after `moveToFailed`, which has already counted the attempt, so
+ * `attemptsMade` here includes it (the in-band catch, before it, adds 1).
+ */
+function failedEventIsFinal(bullJob: BullJob, err: unknown): boolean {
+  if (err instanceof UnrecoverableError) return true;
+  return (bullJob.attemptsMade ?? 0) >= (bullJob.opts?.attempts ?? 1);
+}
+
+/** How often, and how far apart, the worker tries to hold a job back. */
+const HOLD_BACK_TRIES = 3;
+const HOLD_BACK_RETRY_MS = 250;
+
+/**
+ * Send a job over its organization's cap back to the delayed set (#1459).
+ * A failed move is retried: thrown, it would spend one of the job's
+ * attempts on work that never ran. If Redis refuses every try, the job is
+ * still ended as a deferral: BullMQ leaves it active, its lock lapses and
+ * stall recovery re-delivers it to a fresh check, with no attempt spent.
+ */
+async function holdBack(bullJob: BullJob, token: string | undefined) {
+  for (let tryNo = 1; tryNo <= HOLD_BACK_TRIES; tryNo++) {
+    try {
+      await bullJob.moveToDelayed(
+        Date.now() + environment.JOB_ORG_DEFER_MS,
+        token
+      );
+      return;
+    } catch (err) {
+      logger.warn(
+        { jobId: bullJob.data?.jobId, err, tryNo },
+        "Couldn't hold a job back for its organization's limit"
+      );
+      if (tryNo < HOLD_BACK_TRIES) {
+        await new Promise((resolve) => setTimeout(resolve, HOLD_BACK_RETRY_MS));
+      }
+    }
+  }
+}
+
+/**
  * The pipeline worker's concurrency. Capped at 2 to bound concurrent memory
  * pressure from streaming XLSX / CSV parsers (each holds an exceljs
  * sharedStrings cache for the duration of a workbook). Bulk work runs on its
@@ -319,10 +360,7 @@ export const createJobsWorker = (
         ...lostExecutionsPatch,
       });
       if (!admitted) {
-        await bullJob.moveToDelayed(
-          Date.now() + environment.JOB_ORG_DEFER_MS,
-          token
-        );
+        await holdBack(bullJob, token);
         throw new DelayedError();
       }
       try {
@@ -481,8 +519,14 @@ export const createJobsWorker = (
       const DbService = await getDbService();
       const row = await DbService.repository.jobs.findById(jobId);
       if (!row) return;
+      const final = failedEventIsFinal(job as BullJob, err);
+      // A `pending` row with retry budget left is the catch's choice. On the
+      // last attempt it means the attempt died before the catch (the
+      // org-cap check failing, #1459): nothing will run the job again, so
+      // it fails and releases its locks rather than waiting forever.
       const handled =
-        TERMINAL_JOB_STATUSES.includes(row.status) || row.status === "pending";
+        TERMINAL_JOB_STATUSES.includes(row.status) ||
+        (row.status === "pending" && !final);
       if (handled) return;
 
       const reason = jobErrorText(err);
@@ -500,11 +544,9 @@ export const createJobsWorker = (
           ? reason
           : `Attempt ended out-of-band (${reason})`;
       const JobEventsService = await getJobEventsService();
-      await JobEventsService.transition(
-        jobId,
-        statusForFailedAttempt(job as BullJob, err),
-        { error: message }
-      );
+      await JobEventsService.transition(jobId, final ? "failed" : "pending", {
+        error: message,
+      });
     } catch (recordErr) {
       // Best-effort by construction: this runs after the attempt is already
       // lost, so failing here must not mask the original failure.

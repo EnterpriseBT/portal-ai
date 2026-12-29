@@ -165,6 +165,37 @@ describe("jobs worker defers a job over its organization's cap (#1459)", () => {
     expect(mockTransition).not.toHaveBeenCalled();
   });
 
+  // #1459 code review: a hold-back that fails mustn't spend an attempt. It
+  // is retried, and if Redis still refuses, the job is left to BullMQ's
+  // stall recovery (a DelayedError), which re-delivers it for a fresh check.
+  it("retries a failed hold-back without spending an attempt", async () => {
+    admit = false;
+    createJobsWorker({ bulk_geocode: jest.fn(async () => ({})) } as never);
+    const { bullJob, moveToDelayed } = queued();
+    moveToDelayed
+      .mockRejectedValueOnce(new Error("redis blip"))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(captured!(bullJob, "token-1")).rejects.toBeInstanceOf(
+      DelayedError
+    );
+    expect(moveToDelayed).toHaveBeenCalledTimes(2);
+    expect(mockTransition).not.toHaveBeenCalled();
+  });
+
+  it("still ends as a deferral when every hold-back attempt fails", async () => {
+    admit = false;
+    createJobsWorker({ bulk_geocode: jest.fn(async () => ({})) } as never);
+    const { bullJob, moveToDelayed } = queued();
+    moveToDelayed.mockRejectedValue(new Error("redis down"));
+
+    await expect(captured!(bullJob, "token-1")).rejects.toBeInstanceOf(
+      DelayedError
+    );
+    expect(moveToDelayed.mock.calls.length).toBeGreaterThan(1);
+    expect(mockTransition).not.toHaveBeenCalled();
+  });
+
   it("runs a job the cap admits", async () => {
     const processor = jest.fn(async () => ({
       recordCounts: { created: 0, updated: 0, unchanged: 0, deleted: 0 },
