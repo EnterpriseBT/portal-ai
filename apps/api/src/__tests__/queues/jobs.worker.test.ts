@@ -1,4 +1,11 @@
-import { jest, describe, it, expect, beforeEach } from "@jest/globals";
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+} from "@jest/globals";
 import type { Job as BullJob } from "bullmq";
 
 // ── Mocks (must precede the dynamic import) ──────────────────────────
@@ -67,12 +74,13 @@ const mockTransitionUnlessCancelled = jest.fn<
 
 // #1459: whether the per-org cap admits the job. When it does, the opening
 // patch is recorded as an `active` transition, as before the cap.
-let admit = true;
+let admit: boolean | "ended" = true;
 const mockActivateWithinOrgCap = jest.fn(
   async (jobId: string, patch: Record<string, unknown>) => {
-    if (!admit) return false;
+    if (admit === "ended") return "ended";
+    if (!admit) return "waiting";
     await mockTransition(jobId, "active", patch);
-    return true;
+    return "started";
   }
 );
 
@@ -91,8 +99,11 @@ jest.unstable_mockModule("../../services/job-events.service.js", () => ({
 // No row exists here; without this mock each read went to the unreachable
 // test DATABASE_URL, and the reads slowed as the suite went on, until the
 // later cases ran past Jest's timeout (#1459).
+const mockFindById = jest.fn<(id: string) => Promise<unknown>>(
+  async () => undefined
+);
 jest.unstable_mockModule("../../services/db.service.js", () => ({
-  DbService: { repository: { jobs: { findById: async () => undefined } } },
+  DbService: { repository: { jobs: { findById: mockFindById } } },
 }));
 
 jest.unstable_mockModule("../../queues/jobs.queue.js", () => ({
@@ -193,6 +204,20 @@ describe("jobs worker defers a job over its organization's cap (#1459)", () => {
       DelayedError
     );
     expect(moveToDelayed.mock.calls.length).toBeGreaterThan(1);
+    expect(mockTransition).not.toHaveBeenCalled();
+  });
+
+  it("drops a job whose row ended before it started, without re-queueing it", async () => {
+    admit = "ended";
+    const processor = jest.fn(async () => ({}));
+    createJobsWorker({ bulk_geocode: processor } as never);
+    const { bullJob, moveToDelayed } = queued();
+
+    await expect(captured!(bullJob, "token-1")).resolves.toEqual({
+      skipped: true,
+    });
+    expect(processor).not.toHaveBeenCalled();
+    expect(moveToDelayed).not.toHaveBeenCalled();
     expect(mockTransition).not.toHaveBeenCalled();
   });
 
@@ -533,5 +558,63 @@ describe("jobs worker reports a bulk transform's per-target counts (#1422)", () 
       { sourceKey: "L2", sourceRecordId: "er-2", error },
       { sourceKey: "row-7", error },
     ]);
+  });
+});
+
+/**
+ * #1459 code review: a bulk transform whose last attempt died before the
+ * worker's catch (held back, then the cap check failing) is failed by the
+ * `failed` handler. Its portal's chat input is locked until the terminal
+ * hook runs, so the handler writes through the transform's guarded terminal
+ * write and runs the hook when that writes.
+ */
+describe("jobs worker fails a lost bulk transform on its last attempt (#1459)", () => {
+  const lostTransform = {
+    data: { jobId: "job-1", type: "bulk_transform", portalId: "portal-1" },
+    attemptsMade: 3,
+    opts: { attempts: 3 },
+  } as unknown as BullJob;
+
+  beforeEach(() => {
+    onHandlers = new Map();
+    mockTransition.mockClear();
+    mockTransitionUnlessCancelled.mockReset().mockResolvedValue(true);
+    mockNotifyJobTerminal.mockClear();
+    mockFindById.mockResolvedValue({
+      id: "job-1",
+      type: "bulk_transform",
+      status: "pending",
+    });
+  });
+
+  afterEach(() => {
+    mockFindById.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("writes failed through the guarded write and runs the terminal hook", async () => {
+    createJobsWorker({ bulk_transform: async () => ({}) } as never);
+
+    await onHandlers.get("failed")!(lostTransform, new Error("db down"));
+
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
+      "job-1",
+      "failed",
+      expect.objectContaining({ error: expect.stringMatching(/db down/) })
+    );
+    expect(mockTransition).not.toHaveBeenCalled();
+    expect(mockNotifyJobTerminal).toHaveBeenCalledWith(
+      "portal-1",
+      "job-1",
+      expect.objectContaining({ status: "failed" })
+    );
+  });
+
+  it("runs no hook when the guard kept a cancel", async () => {
+    mockTransitionUnlessCancelled.mockResolvedValue(false);
+    createJobsWorker({ bulk_transform: async () => ({}) } as never);
+
+    await onHandlers.get("failed")!(lostTransform, new Error("db down"));
+
+    expect(mockNotifyJobTerminal).not.toHaveBeenCalled();
   });
 });

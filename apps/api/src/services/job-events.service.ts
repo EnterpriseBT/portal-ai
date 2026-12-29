@@ -73,6 +73,13 @@ function getSharedSubscriber(): Redis {
   return sharedSubscriber;
 }
 
+/**
+ * What {@link JobEventsService.activateWithinOrgCap} did with a job (#1459):
+ * `started` it, held it `waiting` for its organization's limit, or found it
+ * `ended` (cancelled or otherwise terminal), so there is nothing to run.
+ */
+export type JobAdmission = "started" | "waiting" | "ended";
+
 export class JobEventsService {
   /**
    * Update job row in PostgreSQL AND publish event to Redis.
@@ -160,32 +167,45 @@ export class JobEventsService {
    * the job's cap key (#1459). This is the worker's opening `active`
    * transition, with `patch` as for {@link transition}.
    *
-   * One transaction takes a per-organization, per-key advisory lock, counts
-   * the jobs ahead of this one under the key (the organization's `active`
-   * jobs, and its waiting ones created before this one, so slots go out in
-   * creation order), and either applies the `active` patch, clearing any
-   * waiting reason, or marks the row `org_limit`. A row already `active` is
-   * a re-delivery after a lost execution: it already holds its slot, so it
-   * resumes without a check. Counting it against the others would hold back
-   * every re-delivered job of an organization over its cap (a lowered cap,
-   * rows started before the cap) while their rows stayed active. The lock is what keeps two workers, in any process,
-   * from both admitting the job that goes over the cap. Events are published
-   * after commit: `active` on admission, and `pending` with the waiting
-   * reason the first time a job is held back.
+   * One transaction takes a per-organization, per-key advisory lock, then
+   * locks the row and re-reads its status, so a user's cancel (or any
+   * terminal write) between the worker's read and this check is never
+   * written back to `active`. A terminal row ends the job: the worker drops
+   * it without running it. Otherwise it counts the jobs ahead of this one
+   * under the key (the organization's `active` jobs, and its waiting ones
+   * created before this one, so slots go out in creation order), and either
+   * applies the `active` patch, clearing any waiting reason, or marks the
+   * row `org_limit`. The advisory lock is what keeps two workers, in any
+   * process, from both admitting the job that goes over the cap.
    *
-   * Returns whether the job was admitted. A row that can't be found is
-   * admitted, leaving the worker's existing handling of it unchanged. A
-   * database error propagates: the check fails closed, and the attempt is
-   * retried rather than started unchecked.
+   * A row already `active` is a re-delivery after a lost execution: it
+   * already holds its slot, so it resumes without a check. Counting it
+   * against the others would hold back every re-delivered job of an
+   * organization over its cap (a lowered cap, rows started before the cap)
+   * while their rows stayed active.
+   *
+   * Events are published after commit: `active` on admission, and `pending`
+   * with the waiting reason the first time a job is held back. A row that
+   * can't be found is started, leaving the worker's existing handling of it
+   * unchanged. A database error propagates: the check fails closed, and the
+   * attempt is retried rather than started unchecked.
    */
   static async activateWithinOrgCap(
     jobId: string,
     patch: Parameters<typeof JobEventsService.transition>[2] = {}
-  ): Promise<boolean> {
+  ): Promise<JobAdmission> {
     const row = await DbService.repository.jobs.findById(jobId);
-    if (!row || row.status === "active") {
+    if (!row) {
       await this.transition(jobId, "active", patch);
-      return true;
+      return "started";
+    }
+    if (row.status === "active") {
+      const resumed = await this.transitionIfNonTerminal(
+        jobId,
+        "active",
+        patch
+      );
+      return resumed ? "started" : "ended";
     }
     const capKey = JOB_CAP_KEY[row.type];
     const capTypes = typesUnderCapKey(row.type);
@@ -196,6 +216,13 @@ export class JobEventsService {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(${JOB_ORG_CAP_LOCK_NAMESPACE}::int, hashtext(${`${row.organizationId}:${capKey}`}))`
       );
+      const current = await DbService.repository.jobs.findByIdForUpdate(
+        jobId,
+        tx
+      );
+      if (!current || TERMINAL_JOB_STATUSES.includes(current.status)) {
+        return { admission: "ended", marked: false } as const;
+      }
       const ahead = await DbService.repository.jobs.countAheadForOrg(
         row.organizationId,
         capTypes,
@@ -208,7 +235,7 @@ export class JobEventsService {
           "org_limit",
           tx
         );
-        return { admitted: false, marked } as const;
+        return { admission: "waiting", marked } as const;
       }
       await DbService.repository.jobs.update(
         jobId,
@@ -221,10 +248,10 @@ export class JobEventsService {
         } as never,
         tx
       );
-      return { admitted: true, marked: false } as const;
+      return { admission: "started", marked: false } as const;
     });
 
-    if (outcome.admitted) {
+    if (outcome.admission === "started") {
       await this.publish({
         jobId,
         status: "active",
@@ -252,7 +279,7 @@ export class JobEventsService {
         );
       }
     }
-    return outcome.admitted;
+    return outcome.admission;
   }
 
   private static async publish(event: JobUpdateEvent): Promise<void> {

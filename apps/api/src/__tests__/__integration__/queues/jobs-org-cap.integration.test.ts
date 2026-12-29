@@ -137,7 +137,7 @@ describe("per-organization job cap (#1459)", () => {
     it("starts a job under the cap: active, startedAt stamped, no waiting reason", async () => {
       const id = await seedJob(orgA, "bulk_geocode");
 
-      await expect(activate(id)).resolves.toBe(true);
+      await expect(activate(id)).resolves.toBe("started");
 
       const row = await jobRow(id);
       expect(row.status).toBe("active");
@@ -150,7 +150,7 @@ describe("per-organization job cap (#1459)", () => {
       await seedJob(orgA, "bulk_transform", "active");
       const id = await seedJob(orgA, "bulk_geocode");
 
-      await expect(activate(id)).resolves.toBe(false);
+      await expect(activate(id)).resolves.toBe("waiting");
       const first = await jobRow(id);
       expect(first.status).toBe("pending");
       expect(first.startedAt).toBeNull();
@@ -159,14 +159,14 @@ describe("per-organization job cap (#1459)", () => {
 
       // A later deferral writes nothing, so a waiting job costs no churn.
       await new Promise((resolve) => setTimeout(resolve, 5));
-      await expect(activate(id)).resolves.toBe(false);
+      await expect(activate(id)).resolves.toBe("waiting");
       expect((await jobRow(id)).updated).toBe(first.updated);
     });
 
     it("doesn't count the job's own active row, so a re-delivery resumes", async () => {
       const id = await seedJob(orgA, "bulk_geocode", "active");
 
-      await expect(activate(id)).resolves.toBe(true);
+      await expect(activate(id)).resolves.toBe("started");
     });
 
     // #1459 code review: an organization can have more active rows than its
@@ -177,8 +177,8 @@ describe("per-organization job cap (#1459)", () => {
       const first = await seedJob(orgA, "bulk_geocode", "active");
       const second = await seedJob(orgA, "bulk_transform", "active");
 
-      await expect(activate(first)).resolves.toBe(true);
-      await expect(activate(second)).resolves.toBe(true);
+      await expect(activate(first)).resolves.toBe("started");
+      await expect(activate(second)).resolves.toBe("started");
       expect((await jobRow(first)).status).toBe("active");
       expect((await jobRow(second)).status).toBe("active");
     });
@@ -192,7 +192,7 @@ describe("per-organization job cap (#1459)", () => {
         .update(schema.jobs)
         .set({ created: Date.now() - 60_000 } as never)
         .where(eq(schema.jobs.id, older));
-      await expect(activate(older)).resolves.toBe(false);
+      await expect(activate(older)).resolves.toBe("waiting");
 
       // The running job finishes; a newer job is picked up before the
       // older one's re-check.
@@ -204,10 +204,10 @@ describe("per-organization job cap (#1459)", () => {
       await expect(
         JobEventsService.atOrgCap(orgA, "bulk_action", newer)
       ).resolves.toBe(true);
-      await expect(activate(newer)).resolves.toBe(false);
+      await expect(activate(newer)).resolves.toBe("waiting");
       expect((await jobRow(newer)).waitingReason).toBe("org_limit");
 
-      await expect(activate(older)).resolves.toBe(true);
+      await expect(activate(older)).resolves.toBe("started");
       expect((await jobRow(older)).status).toBe("active");
     });
 
@@ -227,7 +227,34 @@ describe("per-organization job cap (#1459)", () => {
       }
       const id = await seedJob(orgA, "bulk_geocode");
 
-      await expect(activate(id)).resolves.toBe(true);
+      await expect(activate(id)).resolves.toBe("started");
+    });
+
+    // #1459 code review: the status read is outside the transaction, so a
+    // job cancelled while it waited must not be written back to active.
+    it.each(["cancelled", "failed", "completed"] as const)(
+      "ends a %s job without starting it or marking it waiting",
+      async (status) => {
+        const id = await seedJob(orgA, "bulk_geocode", status);
+
+        await expect(activate(id)).resolves.toBe("ended");
+        const row = await jobRow(id);
+        expect(row.status).toBe(status);
+        expect(row.waitingReason).toBeNull();
+      }
+    );
+
+    it("ends a waiting job cancelled before its re-check", async () => {
+      await seedJob(orgA, "bulk_transform", "active");
+      const id = await seedJob(orgA, "bulk_geocode");
+      await expect(activate(id)).resolves.toBe("waiting");
+      await db
+        .update(schema.jobs)
+        .set({ status: "cancelled" } as never)
+        .where(eq(schema.jobs.id, id));
+
+      await expect(activate(id)).resolves.toBe("ended");
+      expect((await jobRow(id)).status).toBe("cancelled");
     });
 
     it("counts only the job's cap key", async () => {
@@ -236,15 +263,15 @@ describe("per-organization job cap (#1459)", () => {
       const query = await seedJob(orgA, "sql_query");
 
       // A running bulk transform holds back neither a sync nor a query.
-      await expect(activate(sync)).resolves.toBe(true);
-      await expect(activate(query)).resolves.toBe(true);
+      await expect(activate(sync)).resolves.toBe("started");
+      await expect(activate(query)).resolves.toBe("started");
     });
 
     it("doesn't count another organization's running jobs", async () => {
       await seedJob(orgB, "bulk_transform", "active");
       const id = await seedJob(orgA, "bulk_geocode");
 
-      await expect(activate(id)).resolves.toBe(true);
+      await expect(activate(id)).resolves.toBe("started");
     });
 
     it("admits exactly one of two concurrent activations at a cap of 1", async () => {
@@ -253,7 +280,7 @@ describe("per-organization job cap (#1459)", () => {
 
       const outcomes = await Promise.all([activate(first), activate(second)]);
 
-      expect(outcomes.filter(Boolean)).toHaveLength(1);
+      expect(outcomes.filter((o) => o === "started")).toHaveLength(1);
       const statuses = [
         (await jobRow(first)).status,
         (await jobRow(second)).status,
@@ -373,6 +400,56 @@ describe("per-organization job cap (#1459)", () => {
       expect(
         geocode.mock.calls.filter(([job]) => job.data.jobId === a2)
       ).toHaveLength(1);
+    }, 30_000);
+
+    it("drops a job cancelled while it waits, without running it", async () => {
+      const bulkQueue = new Queue(uniqueQueueName("bulk-cap-cancel"), {
+        connection: connectionOpts,
+      });
+      queues.push(bulkQueue);
+
+      let releaseFirst!: () => void;
+      const firstHeld = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const a1 = await seedJob(orgA, "bulk_geocode");
+      const a2 = await seedJob(orgA, "bulk_geocode");
+      const geocode = jest.fn(async (job: { data: { jobId: string } }) => {
+        if (job.data.jobId === a1) await firstHeld;
+        return EMPTY_BATCH;
+      });
+      workers.push(
+        createJobsWorker({ bulk_geocode: geocode } as never, {
+          queueName: bulkQueue.name,
+          concurrency: 2,
+        })
+      );
+
+      await enqueue(bulkQueue, a1);
+      await waitFor(a1, (row) => row.status === "active");
+      await enqueue(bulkQueue, a2);
+      await waitFor(a2, (row) => row.waitingReason !== null);
+
+      // The user cancels the waiting job; its BullMQ entry stays delayed.
+      await db
+        .update(schema.jobs)
+        .set({ status: "cancelled" } as never)
+        .where(eq(schema.jobs.id, a2));
+      releaseFirst();
+      await waitFor(a1, (row) => row.status === "completed");
+
+      // Its next re-check drops it, and nothing re-queues it.
+      const until = Date.now() + 10_000;
+      let state = await bulkQueue.getJobState(a2);
+      while (state !== "completed" && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        state = await bulkQueue.getJobState(a2);
+      }
+      expect(state).toBe("completed");
+      expect((await jobRow(a2)).status).toBe("cancelled");
+      expect(
+        geocode.mock.calls.filter(([job]) => job.data.jobId === a2)
+      ).toHaveLength(0);
     }, 30_000);
   });
 });

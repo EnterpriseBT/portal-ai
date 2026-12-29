@@ -380,7 +380,7 @@ export class JobsRepository extends Repository<
   }
 
   /**
-   * Record why a job is waiting to start (#1459), only if no reason is
+   * Record why a `pending` job is waiting to start (#1459), only if no reason is
    * recorded yet. Returns whether it wrote, so only the first deferral bumps
    * `updated` and announces the wait; a job re-checked every few seconds
    * costs no further writes.
@@ -394,7 +394,12 @@ export class JobsRepository extends Repository<
       .update(this.table)
       .set({ waitingReason: reason, updated: Date.now() })
       .where(
-        and(eq(jobs.id, id), isNull(jobs.waitingReason), this.notDeleted())
+        and(
+          eq(jobs.id, id),
+          eq(jobs.status, "pending"),
+          isNull(jobs.waitingReason),
+          this.notDeleted()
+        )
       )
       .returning({ id: jobs.id });
     return rows.length > 0;

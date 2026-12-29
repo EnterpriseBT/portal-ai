@@ -71,7 +71,7 @@ jest.unstable_mockModule("../../services/job-events.service.js", () => ({
       patch: Record<string, unknown>
     ) => {
       await mockTransition(jobId, "active", patch);
-      return true;
+      return "started";
     },
     publishCustomEvent: jest.fn(async () => {}),
   },

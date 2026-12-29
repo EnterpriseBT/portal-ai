@@ -339,7 +339,7 @@ export const createJobsWorker = (
       // BullMQ's delayed set and is re-checked after JOB_ORG_DEFER_MS.
       // `DelayedError` is neither a failure nor a spent attempt, and it is
       // thrown before the `try`, so no failure path below sees a deferral.
-      const admitted = await JobEventsService.activateWithinOrgCap(jobId, {
+      const admission = await JobEventsService.activateWithinOrgCap(jobId, {
         progress: 0,
         // #1444: every transform stores a per-batch count, and a retry starts
         // its batches over, so the previous attempt's count is cleared.
@@ -359,7 +359,16 @@ export const createJobsWorker = (
           1,
         ...lostExecutionsPatch,
       });
-      if (!admitted) {
+      if (admission === "ended") {
+        // Cancelled (or otherwise ended) since the read above: nothing to
+        // run, and nothing re-queues it.
+        logger.warn(
+          { jobId, type },
+          "Dropping a queued job whose row ended before it started"
+        );
+        return { skipped: true };
+      }
+      if (admission === "waiting") {
         await holdBack(bullJob, token);
         throw new DelayedError();
       }
@@ -544,9 +553,27 @@ export const createJobsWorker = (
           ? reason
           : `Attempt ended out-of-band (${reason})`;
       const JobEventsService = await getJobEventsService();
-      await JobEventsService.transition(jobId, final ? "failed" : "pending", {
-        error: message,
-      });
+      if (!final) {
+        await JobEventsService.transition(jobId, "pending", { error: message });
+        return;
+      }
+      // The same terminal write the catch makes, so a bulk transform keeps a
+      // user's cancel, and its portal's chat input is released by the hook.
+      const type = job!.data.type as JobType;
+      const wrote = await terminalTransition(JobEventsService, type)(
+        jobId,
+        "failed",
+        { error: message }
+      );
+      if (type === "bulk_transform" && wrote) {
+        await runBulkTransformTerminalHook(
+          jobId,
+          job!.data as JobData<"bulk_transform">,
+          null,
+          "failed",
+          message
+        );
+      }
     } catch (recordErr) {
       // Best-effort by construction: this runs after the attempt is already
       // lost, so failing here must not mask the original failure.
