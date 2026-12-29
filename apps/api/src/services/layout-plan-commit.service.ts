@@ -442,7 +442,8 @@ export class LayoutPlanCommitService {
    * #1458: the targets this commit reads: every plan region whose sheet
    * replay found, in plan order. A region whose sheet is gone (a
    * `sheet-missing` drift, #1009) is skipped, so its entity and records are
-   * left alone. Every other target is upserted, reconciled and reaped,
+   * left alone; a target with any such region is skipped whole. Every other
+   * target is upserted, reconciled and reaped,
    * whether or not its region produced records.
    */
   static readTargets(plan: LayoutPlan, drift: DriftReport): Set<string> {
@@ -451,9 +452,18 @@ export class LayoutPlanCommitService {
         .filter((d) => d.kinds.includes("sheet-missing"))
         .map((d) => d.regionId)
     );
+    // A target with any region on a missing sheet is left out whole, so
+    // that region's records are kept (C1 makes this one region today).
+    const missingTargets = new Set<string>();
+    for (const region of plan.regions as Region[]) {
+      if (missing.has(region.id))
+        missingTargets.add(region.targetEntityDefinitionId);
+    }
     const targets = new Set<string>();
     for (const region of plan.regions as Region[]) {
-      if (!missing.has(region.id)) targets.add(region.targetEntityDefinitionId);
+      if (!missingTargets.has(region.targetEntityDefinitionId)) {
+        targets.add(region.targetEntityDefinitionId);
+      }
     }
     return targets;
   }
