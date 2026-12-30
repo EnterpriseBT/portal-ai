@@ -466,9 +466,9 @@ export class EntityRecordsRepository extends Repository<
   ): Promise<{ reaped: string[]; degraded: boolean }> {
     const chunkSize = opts?.chunkSize ?? REAP_CHUNK_SIZE;
     const reaped: string[] = [];
-    // #1470: every sync reaps, so each one first removes rows of deleted
-    // records a previous release left. A failure here leaves them for the
-    // next clear-up and doesn't stop the reap.
+    // #1470: every sync reaps, so for a day after the release each one first
+    // removes rows of deleted records a previous release left. A failure
+    // here leaves them for the next clear-up and doesn't stop the reap.
     try {
       await wideTableRepo.clearRowsOfDeletedRecords(connectorEntityId, client);
     } catch (err) {

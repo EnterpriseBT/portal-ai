@@ -38,6 +38,7 @@ import {
   createUser,
   createOrganization,
 } from "../../utils/application.util.js";
+import { asIfReleasedAt } from "../../utils/release-mark.util.js";
 
 describe("WideTableRepository integration tests", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -670,49 +671,60 @@ describe("WideTableRepository integration tests", () => {
   const HOUR = 60 * 60 * 1000;
   const DAY = 24 * HOUR;
 
-  /**
-   * Run `fn` as if this release had been applied at `appliedAt`: the time
-   * its migration records on the function it creates, restored after.
-   */
-  async function asIfReleasedAt(
-    appliedAt: number,
-    fn: () => Promise<void>
-  ): Promise<void> {
-    const [{ note }] = (await db.execute(
-      sql`SELECT obj_description(
-            'portalai_supported_shape(geometry)'::regprocedure, 'pg_proc'
-          ) AS note`
-    )) as unknown as Array<{ note: string | null }>;
-    const set = (text: string | null) =>
-      db.execute(
-        sql.raw(
-          `COMMENT ON FUNCTION portalai_supported_shape(geometry) IS ${
-            text === null ? "NULL" : `'${text.replace(/'/g, "''")}'`
-          }`
-        )
-      );
-    await set(`Applied at ${appliedAt}`);
-    try {
-      await fn();
-    } finally {
-      await set(note);
-    }
-  }
-
   async function deleteRecord(recordId: string, at: number): Promise<void> {
     await db.execute(
       sql`UPDATE "entity_records" SET "deleted" = ${at} WHERE "id" = ${recordId}`
     );
   }
 
-  it("ensureTable removes the row a previous release left for a record deleted since this release, even days later", async () => {
+  /** The comment on the entity's table, if any. */
+  async function tableComment(): Promise<string | null> {
+    const [{ note }] = (await db.execute(
+      sql`SELECT obj_description(to_regclass(${`"er__${entityId}"`}), 'pg_class') AS note`
+    )) as unknown as Array<{ note: string | null }>;
+    return note;
+  }
+
+  /** `db`, counting the statements and transactions run through it. */
+  function countingClient(): {
+    client: DbClient;
+    statements: () => number;
+    transactions: () => number;
+  } {
+    let statements = 0;
+    let transactions = 0;
+    const target = db as unknown as Record<string | symbol, unknown>;
+    const client = new Proxy(target, {
+      get(t, prop) {
+        if (prop === "execute") {
+          return (...args: unknown[]) => {
+            statements += 1;
+            return (t.execute as (...a: unknown[]) => unknown)(...args);
+          };
+        }
+        if (prop === "transaction") {
+          return (...args: unknown[]) => {
+            transactions += 1;
+            return (t.transaction as (...a: unknown[]) => unknown)(...args);
+          };
+        }
+        return t[prop];
+      },
+    }) as unknown as DbClient;
+    return {
+      client,
+      statements: () => statements,
+      transactions: () => transactions,
+    };
+  }
+
+  it("within a day of the release, ensureTable removes the row a previous release left for a record deleted since the release", async () => {
     const left = generateId();
     const live = generateId();
     await seedTwoWideRows(left, live);
-    await asIfReleasedAt(Date.now() - 5 * DAY, async () => {
-      // No clear-up has run since the release.
-      await db.execute(sql.raw(`COMMENT ON TABLE "er__${entityId}" IS NULL`));
-      await deleteRecord(left, Date.now() - 3 * DAY);
+    const appliedAt = Date.now() - 20 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + 2 * HOUR);
 
       await reconciler.ensureTable(entityId, db);
     });
@@ -722,12 +734,27 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(live)).toBe(true);
   });
 
+  it("within a day of the release, ensureTable removes the row of a record deleted in the hour before the release", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 5 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt - 30 * 60 * 1000);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
   it("ensureTable leaves rows of records deleted well before this release", async () => {
     const before = generateId();
     const live = generateId();
     await seedTwoWideRows(before, live);
-    const appliedAt = Date.now() - 5 * DAY;
-    await asIfReleasedAt(appliedAt, async () => {
+    const appliedAt = Date.now() - 5 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
       await deleteRecord(before, appliedAt - DAY);
 
       await reconciler.ensureTable(entityId, db);
@@ -736,53 +763,114 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(before)).toBe(true);
   });
 
-  /** The time the entity's last clear-up started, as it stored it. */
-  async function clearedThrough(): Promise<number | null> {
-    const [{ note }] = (await db.execute(
-      sql`SELECT obj_description(to_regclass(${`"er__${entityId}"`}), 'pg_class') AS note`
-    )) as unknown as Array<{ note: string | null }>;
-    const match = /^Cleared through (\d+)$/.exec(note ?? "");
-    return match ? Number(match[1]) : null;
-  }
-
-  async function setClearedThrough(at: number): Promise<void> {
-    await db.execute(
-      sql.raw(`COMMENT ON TABLE "er__${entityId}" IS 'Cleared through ${at}'`)
-    );
-  }
-
-  it("a clear-up records where it got to, and the next one doesn't revisit records deleted before that", async () => {
-    const before = Date.now();
-    await reconciler.ensureTable(entityId, db);
-    const first = await clearedThrough();
-    expect(first).not.toBeNull();
-    expect(first!).toBeGreaterThanOrEqual(before - 60_000);
-
-    const covered = generateId();
-    const live = generateId();
-    await seedTwoWideRows(covered, live);
-    await deleteRecord(covered, first! - 2 * HOUR);
-
-    await reconciler.ensureTable(entityId, db);
-
-    expect(await hasWideRow(covered)).toBe(true);
-    expect(await clearedThrough()).toBeGreaterThanOrEqual(first!);
-  });
-
-  it("a row left days after the release, past an earlier clear-up, is still removed", async () => {
+  it("more than a day after the release, ensureTable leaves a row a previous release left", async () => {
     const left = generateId();
     const live = generateId();
     await seedTwoWideRows(left, live);
-    await asIfReleasedAt(Date.now() - 10 * DAY, async () => {
-      await setClearedThrough(Date.now() - 4 * DAY);
-      await deleteRecord(left, Date.now() - 3 * DAY);
+    const appliedAt = Date.now() - 25 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + 2 * HOUR);
 
       await reconciler.ensureTable(entityId, db);
     });
 
+    expect(await hasWideRow(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("more than a day after the release, a clear-up only reads the release time: no lock and no delete", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const counting = countingClient();
+    const appliedAt = Date.now() - 25 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + 2 * HOUR);
+
+      await repo.clearRowsOfDeletedRecords(entityId, counting.client);
+    });
+
+    expect(counting.statements()).toBe(1);
+    expect(counting.transactions()).toBe(0);
+    expect(await hasWideRow(left)).toBe(true);
+  });
+
+  it("without a recorded release time, a clear-up only reads it and removes nothing", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    await deleteRecord(left, Date.now() - HOUR);
+    const counting = countingClient();
+    await asIfReleasedAt(db, null, async () => {
+      await repo.clearRowsOfDeletedRecords(entityId, counting.client);
+    });
+
+    expect(counting.statements()).toBe(1);
+    expect(counting.transactions()).toBe(0);
+    expect(await hasWideRow(left)).toBe(true);
+  });
+
+  it("within a day of the release, a reap first removes the row a previous release left", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 3 * HOUR;
+    let out!: { reaped: string[]; degraded: boolean };
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + HOUR);
+
+      out = await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - DAY,
+        "test-system",
+        db
+      );
+    });
+
+    expect(out).toEqual({ reaped: [], degraded: false });
     expect(await hasWideRow(left)).toBe(false);
     expect(await hasWideRow(live)).toBe(true);
-    expect(await clearedThrough()).toBeGreaterThan(Date.now() - HOUR);
+  });
+
+  it("more than a day after the release, a reap leaves a row a previous release left", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 2 * DAY;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, Date.now() - HOUR);
+
+      await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - DAY,
+        "test-system",
+        db
+      );
+    });
+
+    expect(await hasWideRow(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("a clear-up writes no comment on the entity's table", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, Date.now());
+
+      await reconciler.ensureTable(entityId, db);
+      await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - DAY,
+        "test-system",
+        db
+      );
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await tableComment()).toBeNull();
   });
 
   it("ensureTable waits for a record being brought back and keeps its row", async () => {
@@ -795,24 +883,26 @@ describe("WideTableRepository integration tests", () => {
     let ensured!: Promise<void>;
     try {
       const otherDb = drizzle(other) as unknown as DbClient;
-      await withEntityLock(otherDb, entityId, async (tx) => {
-        await tx.execute(
-          sql`UPDATE "entity_records" SET "deleted" = NULL WHERE "id" = ${back}`
-        );
-        ensured = reconciler.ensureTable(entityId, db);
-        const deadline = Date.now() + 10_000;
-        for (;;) {
-          const [w] = (await tx.execute(
-            sql`SELECT count(*)::int AS c FROM pg_stat_activity
-                WHERE wait_event = 'advisory' AND pid <> pg_backend_pid()`
-          )) as unknown as Array<{ c: number }>;
-          if (w.c > 0) break;
-          if (Date.now() > deadline)
-            throw new Error("ensureTable never waited");
-          await new Promise((r) => setTimeout(r, 20));
-        }
+      await asIfReleasedAt(db, Date.now() - HOUR, async () => {
+        await withEntityLock(otherDb, entityId, async (tx) => {
+          await tx.execute(
+            sql`UPDATE "entity_records" SET "deleted" = NULL WHERE "id" = ${back}`
+          );
+          ensured = reconciler.ensureTable(entityId, db);
+          const deadline = Date.now() + 10_000;
+          for (;;) {
+            const [w] = (await tx.execute(
+              sql`SELECT count(*)::int AS c FROM pg_stat_activity
+                  WHERE wait_event = 'advisory' AND pid <> pg_backend_pid()`
+            )) as unknown as Array<{ c: number }>;
+            if (w.c > 0) break;
+            if (Date.now() > deadline)
+              throw new Error("ensureTable never waited");
+            await new Promise((r) => setTimeout(r, 20));
+          }
+        });
+        await ensured;
       });
-      await ensured;
     } finally {
       await other.end();
     }

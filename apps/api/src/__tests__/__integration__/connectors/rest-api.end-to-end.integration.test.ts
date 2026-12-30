@@ -31,6 +31,7 @@ import {
   seedUserAndOrg,
   teardownOrg,
 } from "../utils/application.util.js";
+import { asIfReleasedAt } from "../utils/release-mark.util.js";
 
 const AUTH0_ID = "auth0|ci-test-rest-api-e2e";
 
@@ -670,7 +671,8 @@ describe("REST API connector — end-to-end sync", () => {
   });
 
   // #1470: a delete by a task on the previous release can leave a deleted
-  // record's table row behind. The next sync of the entity removes it.
+  // record's table row behind. Within a day of the release, the next sync of
+  // the entity removes it.
   it("a REST sync removes a table row an earlier delete left behind", async () => {
     const entityId = await keyedEndpointWithColumns();
     stubFetchOnce([
@@ -695,7 +697,13 @@ describe("REST API connector — end-to-end sync", () => {
     expect((await wideRows(entityId)).map((r) => r.id)).toContain(left!.id);
 
     stubFetchOnce([{ name: "y", color: "blue" }]);
-    await restApiAdapter.syncInstance!((await loadInstance()) as never, userId);
+    // Within a day of the release.
+    await asIfReleasedAt(db, Date.now() - 60 * 60 * 1000, async () => {
+      await restApiAdapter.syncInstance!(
+        (await loadInstance()) as never,
+        userId
+      );
+    });
 
     const rows = await wideRows(entityId);
     expect(rows.map((r) => r.id)).not.toContain(left!.id);

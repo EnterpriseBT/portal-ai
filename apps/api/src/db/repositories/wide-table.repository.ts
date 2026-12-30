@@ -237,16 +237,17 @@ function normalizedKeyByColumn(
 
 const logger = createLogger({ module: "wide-table-repository" });
 
-/** Margin for a difference between an API task's clock and the database's. */
+/**
+ * #1470: the clear-up of rows a previous release left covers records deleted
+ * from this long before the release, a margin for a difference between an
+ * API task's clock and the database's.
+ */
 const CLEAR_UP_CLOCK_MARGIN_MS = 60 * 60 * 1000;
 
-let releaseMarkMissingReported = false;
+/** #1470: how long after the release the clear-up runs. */
+const CLEAR_UP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** The epoch-ms time a comment records, or undefined when it holds none. */
-function markTime(pattern: RegExp, note: string | null): number | undefined {
-  const match = pattern.exec(note ?? "");
-  return match ? Number(match[1]) : undefined;
-}
+let releaseMarkMissingReported = false;
 
 export class WideTableRepository {
   constructor(
@@ -997,6 +998,56 @@ export class WideTableRepository {
   }
 
   /**
+   * #1470: remove rows of deleted records that a task on the previous release
+   * left behind. A record's delete deletes its row now, but that release's
+   * tasks didn't, for records they deleted after this release's migration
+   * ran (the migration removed every earlier one's row, and records the time
+   * it ran on the function it creates).
+   *
+   * For a day after the release, on the database clock, it removes rows of
+   * records deleted since the release, less a margin for a difference between
+   * a task's clock and the database's. After that day, or with no release
+   * time recorded, it reads only that time and does nothing more. It runs
+   * under the entity lock, so a record being brought back in another
+   * transaction is seen live once that transaction commits.
+   */
+  async clearRowsOfDeletedRecords(
+    connectorEntityId: string,
+    client: DbClient = db
+  ): Promise<void> {
+    const [mark] = (await (client as typeof db).execute(sql`
+      SELECT
+        obj_description(
+          to_regprocedure('portalai_supported_shape(geometry)'), 'pg_proc'
+        ) AS "release",
+        (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "now"
+    `)) as unknown as Array<{ release: string | null; now: string | number }>;
+    const match = /^Applied at (\d+)$/.exec(mark?.release ?? "");
+    if (!match) {
+      if (!releaseMarkMissingReported) {
+        releaseMarkMissingReported = true;
+        logger.warn(
+          { event: "wide-table.release-mark-missing" },
+          "The release time isn't recorded; rows of deleted records are not cleared"
+        );
+      }
+      return;
+    }
+    const release = Number(match[1]);
+    if (Number(mark!.now) >= release + CLEAR_UP_WINDOW_MS) return;
+    const quoted = `"${this.tableName(connectorEntityId)}"`;
+    await withEntityLock(client, connectorEntityId, async (tx) => {
+      const [table] = (await (tx as typeof db).execute(
+        sql`SELECT to_regclass(${quoted}) IS NOT NULL AS "exists"`
+      )) as unknown as Array<{ exists: boolean }>;
+      if (!table?.exists) return;
+      await this.deleteByConnectorEntity(connectorEntityId, tx, {
+        deletedSince: release - CLEAR_UP_CLOCK_MARGIN_MS,
+      });
+    });
+  }
+
+  /**
    * Delete **every** wide row for `connectorEntityId` whose `entity_records`
    * row is soft-deleted, in a single server-side join `DELETE … USING
    * entity_records` — ids never leave Postgres (#451). This is the bounded
@@ -1015,66 +1066,6 @@ export class WideTableRepository {
    * `opts.deletedSince` limits it to records deleted at or after that time
    * (#1470: {@link clearRowsOfDeletedRecords}).
    */
-  /**
-   * #1470: remove rows of deleted records that a task on the previous release
-   * left behind. A record's delete deletes its row now, but that release's
-   * tasks didn't, for records they deleted after this release's migration
-   * ran (the migration removed every earlier one's row, and records the time
-   * it ran on the function it creates).
-   *
-   * Incremental: the table's comment records when its last clear-up started,
-   * on the database clock, so each clear-up looks only at records deleted
-   * since the later of that and the release, less a margin for a difference
-   * between a task's clock and the database's. Runs under the entity lock,
-   * so a record being brought back in another transaction is seen live once
-   * that transaction commits. Without a recorded release time, the first
-   * clear-up covers every deleted record.
-   */
-  async clearRowsOfDeletedRecords(
-    connectorEntityId: string,
-    client: DbClient = db
-  ): Promise<void> {
-    const quoted = `"${this.tableName(connectorEntityId)}"`;
-    await withEntityLock(client, connectorEntityId, async (tx) => {
-      const [state] = (await (tx as typeof db).execute(sql`
-        SELECT
-          (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "startedAt",
-          to_regclass(${quoted}) IS NOT NULL AS "exists",
-          obj_description(to_regclass(${quoted}), 'pg_class') AS "cleared",
-          obj_description(
-            to_regprocedure('portalai_supported_shape(geometry)'), 'pg_proc'
-          ) AS "release"
-      `)) as unknown as Array<{
-        startedAt: string | number;
-        exists: boolean;
-        cleared: string | null;
-        release: string | null;
-      }>;
-      if (!state?.exists) return;
-      const release = markTime(/^Applied at (\d+)$/, state.release);
-      const cleared = markTime(/^Cleared through (\d+)$/, state.cleared);
-      if (release === undefined && !releaseMarkMissingReported) {
-        releaseMarkMissingReported = true;
-        logger.warn(
-          { event: "wide-table.release-mark-missing" },
-          "The release time isn't recorded; the first clear-up covers every deleted record"
-        );
-      }
-      const from = Math.max(release ?? -Infinity, cleared ?? -Infinity);
-      await this.deleteByConnectorEntity(
-        connectorEntityId,
-        tx,
-        Number.isFinite(from)
-          ? { deletedSince: from - CLEAR_UP_CLOCK_MARGIN_MS }
-          : {}
-      );
-      const startedAt = Number(state.startedAt);
-      await (tx as typeof db).execute(
-        sql.raw(`COMMENT ON TABLE ${quoted} IS 'Cleared through ${startedAt}'`)
-      );
-    });
-  }
-
   async deleteByConnectorEntity(
     connectorEntityId: string,
     client: DbClient = db,
