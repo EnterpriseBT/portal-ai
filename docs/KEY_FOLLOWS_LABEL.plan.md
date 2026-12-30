@@ -155,6 +155,8 @@ Each `…UI` component adopts the hook, puts the label first and focused, and sh
 - **The binding stories:** `pivot-key-follows-name` stays. `pivot-key-edited` and `pivot-key-taken` become `cell-value-key-follows-name` and `pivot-key-read-only`. `pivot-saved-override` becomes `column-saved-override`, the one binding type that stores an override. Product re-signs off these.
 - **The guard:** `BindingEditorPopover` is exempt from K1, with the reason above.
 
+**Re-sign-off (2026-12-30).** Product re-signed off the four binding stories: `pivot-key-follows-name`, `cell-value-key-follows-name`, `pivot-key-read-only` and `column-saved-override`. The popover shows no error when two derived keys clash: that clash surfaces only at commit (`LAYOUT_PLAN_DUPLICATE_NORMALIZED_KEY`). An in-editor check for it is a follow-up, #1486.
+
 **Done when:** spec cases 10–11 pass, and the container view tests (`ColumnDefinitionListView`, `ColumnDefinitionDetailView`, `CuratedViewsView`, the Entities and ConnectorInstance views, the RestApi workflow) stay green.
 
 **Risk:** see step 1.
