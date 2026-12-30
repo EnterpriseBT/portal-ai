@@ -44,7 +44,6 @@ import {
   planRegionsToDrafts,
   preserveUserRegionConfig,
   regionDraftsToHints,
-  sheetEntityKeyCandidates,
 } from "../FileUploadConnector/utils/layout-plan-mapping.util";
 import {
   buildIdentityUpdater,
@@ -121,15 +120,16 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
 
   // Staged entities created via "+ Create new entity" in the editor.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
-  // #1480: what the sheet options' keys are derived against: the name the
-  // connector commits with, and the organization's keys in use, looked up
+  // #1480: the sheet options' keys are derived against the name the
+  // connector commits with and the organization's keys in use, looked up
   // before the workbook is handed back so the picker never shows a key that
-  // is already taken.
-  const [sheetKeyContext, setSheetKeyContext] = useState<{
-    workbookName?: string;
-    takenKeys?: ReadonlySet<string>;
-  }>({});
-  const { validateEntityKey, loadTakenKeys } = useEntityKeyAvailability();
+  // is already taken. Only the current pick's lookup is applied.
+  const {
+    validateEntityKey,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  } = useEntityKeyAvailability();
   // Read by the commit callback, which is built before the options are.
   const entityOptionsRef = useRef<EntityOption[]>([]);
   /** The picked spreadsheet's name, shown while its contents load. */
@@ -149,6 +149,7 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
 
   const loadSheet: GoogleSheetsWorkflowCallbacks["loadSheet"] = useCallback(
     async ({ connectorInstanceId, spreadsheetId }) => {
+      const applySheetKeys = startSheetKeyPick();
       const res = await selectSheetMutate({
         connectorInstanceId,
         spreadsheetId,
@@ -158,17 +159,13 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
       // the user-recognizable spreadsheet name on the connector card
       // (rather than the opaque spreadsheetId fallback).
       spreadsheetTitleRef.current = res.title;
-      const workbookName = generatedConnectorName(res.title, "Google Sheets");
-      const takenKeys = await loadTakenKeys(
-        sheetEntityKeyCandidates(
-          selectSheetResponseToWorkbook(res, spreadsheetId),
-          workbookName
-        )
+      await applySheetKeys(
+        selectSheetResponseToWorkbook(res, spreadsheetId),
+        generatedConnectorName(res.title, "Google Sheets")
       );
-      setSheetKeyContext({ workbookName, takenKeys });
       return res;
     },
-    [selectSheetMutate, loadTakenKeys]
+    [selectSheetMutate, startSheetKeyPick]
   );
 
   const runInterpret: GoogleSheetsWorkflowCallbacks["runInterpret"] =
@@ -274,10 +271,10 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
     spreadsheetTitleRef.current = "Google Sheets";
     setPickedLabel(null);
     setStagedEntities([]);
-    setSheetKeyContext({});
+    resetSheetKeyContext();
     workflow.reset();
     onClose();
-  }, [workflow, onClose]);
+  }, [workflow, onClose, resetSheetKeyContext]);
 
   // #795: Escape, the close button and Cancel ask before dropping drawn
   // regions; one Escape used to discard the whole import.

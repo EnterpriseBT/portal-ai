@@ -1,10 +1,27 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { CONNECTOR_ENTITY_KEYS_IN_USE_MAX } from "@portalai/core/contracts";
 
 import { sdk } from "../../../api/sdk";
+import { sheetEntityKeyCandidates } from "../../FileUploadConnector/utils/layout-plan-mapping.util";
+import type { Workbook } from "../../../modules/RegionEditor";
 
 export type EntityKeyCheck = { ok: true } | { ok: false; ownedBy?: string };
+
+/**
+ * What a workbook's sheet options' keys are derived against: the name the
+ * connector commits with, and the organization's keys in use.
+ */
+export interface SheetKeyContext {
+  workbookName?: string;
+  takenKeys?: ReadonlySet<string>;
+}
+
+type ApplySheetKeyPick = (
+  workbook: Workbook,
+  workbookName: string,
+  signal?: AbortSignal
+) => Promise<void>;
 
 /**
  * #1480: whether entity keys are free in the organization, through
@@ -14,6 +31,11 @@ export type EntityKeyCheck = { ok: true } | { ok: false; ownedBy?: string };
  *
  * - `validateEntityKey` backs "+ Create new entity": a taken key names the
  *   connector whose entity holds it.
+ * - `startSheetKeyPick` claims a pick before its workbook is fetched, and
+ *   returns the function that looks up the keys the workbook's sheets could
+ *   take. That sets `sheetKeyContext` only if no later pick has started and
+ *   its `signal` isn't aborted, so a slow first pick can't overwrite a
+ *   second. `resetSheetKeyContext` clears it when the workflow resets.
  * - `loadTakenKeys` gets every key in use among the candidates, and their
  *   numbered variants (`<key>_<n>`), so a sheet's key can step to a free
  *   suffix. A failed lookup counts as nothing taken: the commit is still
@@ -22,6 +44,9 @@ export type EntityKeyCheck = { ok: true } | { ok: false; ownedBy?: string };
 export function useEntityKeyAvailability(): {
   validateEntityKey: (key: string) => Promise<EntityKeyCheck>;
   loadTakenKeys: (candidates: string[]) => Promise<ReadonlySet<string>>;
+  sheetKeyContext: SheetKeyContext;
+  startSheetKeyPick: () => ApplySheetKeyPick;
+  resetSheetKeyContext: () => void;
 } {
   const { mutateAsync: keysInUse } = sdk.connectorEntities.keysInUse();
 
@@ -59,5 +84,35 @@ export function useEntityKeyAvailability(): {
     [keysInUse]
   );
 
-  return { validateEntityKey, loadTakenKeys };
+  const [sheetKeyContext, setSheetKeyContext] = useState<SheetKeyContext>({});
+  // Bumped by every pick and reset; a lookup applies only if it's current.
+  const pickRef = useRef(0);
+
+  const startSheetKeyPick = useCallback((): ApplySheetKeyPick => {
+    const pick = ++pickRef.current;
+    setSheetKeyContext({});
+    const current = (signal?: AbortSignal) =>
+      pick === pickRef.current && !signal?.aborted;
+    return async (workbook, workbookName, signal) => {
+      if (!current(signal)) return;
+      const takenKeys = await loadTakenKeys(
+        sheetEntityKeyCandidates(workbook, workbookName)
+      );
+      if (!current(signal)) return;
+      setSheetKeyContext({ workbookName, takenKeys });
+    };
+  }, [loadTakenKeys]);
+
+  const resetSheetKeyContext = useCallback(() => {
+    pickRef.current++;
+    setSheetKeyContext({});
+  }, []);
+
+  return {
+    validateEntityKey,
+    loadTakenKeys,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  };
 }

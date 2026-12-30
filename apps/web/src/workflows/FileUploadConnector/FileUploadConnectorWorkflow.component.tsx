@@ -44,7 +44,6 @@ import {
   planRegionsToDrafts,
   preserveUserRegionConfig,
   regionDraftsToHints,
-  sheetEntityKeyCandidates,
 } from "./utils/layout-plan-mapping.util";
 import { lockPlanIdentityToRowPosition } from "./utils/lock-identity.util";
 
@@ -484,15 +483,16 @@ export const FileUploadConnectorWorkflow: React.FC<
   // affordance. Sheet-derived options always win on key collisions; see
   // `mergeStagedEntityOptions`.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
-  // #1480: what the sheet options' keys are derived against: the name the
-  // connector commits with, and the organization's keys in use, looked up
+  // #1480: the sheet options' keys are derived against the name the
+  // connector commits with and the organization's keys in use, looked up
   // before the workbook is handed back so the picker never shows a key that
-  // is already taken.
-  const [sheetKeyContext, setSheetKeyContext] = useState<{
-    workbookName?: string;
-    takenKeys?: ReadonlySet<string>;
-  }>({});
-  const { validateEntityKey, loadTakenKeys } = useEntityKeyAvailability();
+  // is already taken. Only the current pick's lookup is applied.
+  const {
+    validateEntityKey,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  } = useEntityKeyAvailability();
   // Read by the commit callback, which is built before the options are.
   const entityOptionsRef = useRef<EntityOption[]>([]);
 
@@ -511,6 +511,7 @@ export const FileUploadConnectorWorkflow: React.FC<
     async (files, options) => {
       if (files.length === 0) throw new Error("No file selected");
       filesRef.current = files;
+      const applySheetKeys = startSheetKeyPick();
 
       // 1) Mint presigned PUT URLs — one row per file in status "pending".
       const presignPayload = await presignMutate({
@@ -578,11 +579,11 @@ export const FileUploadConnectorWorkflow: React.FC<
         parseResult.sheets,
         sourceLabel
       );
-      const workbookName = deriveConnectorInstanceName(files);
-      const takenKeys = await loadTakenKeys(
-        sheetEntityKeyCandidates(converted, workbookName)
+      await applySheetKeys(
+        converted,
+        deriveConnectorInstanceName(files),
+        options?.signal
       );
-      setSheetKeyContext({ workbookName, takenKeys });
       workbookRef.current = converted;
       uploadSessionIdRef.current = parseResult.uploadSessionId;
       return {
@@ -590,7 +591,7 @@ export const FileUploadConnectorWorkflow: React.FC<
         uploadSessionId: parseResult.uploadSessionId,
       };
     },
-    [presignMutate, confirmMutate, parseMutate, connectSse, loadTakenKeys]
+    [presignMutate, confirmMutate, parseMutate, connectSse, startSheetKeyPick]
   );
 
   const runInterpret: FileUploadWorkflowCallbacks["runInterpret"] = useCallback(
@@ -705,10 +706,10 @@ export const FileUploadConnectorWorkflow: React.FC<
     uploadSessionIdRef.current = null;
     filesRef.current = [];
     setStagedEntities([]);
-    setSheetKeyContext({});
+    resetSheetKeyContext();
     workflow.reset();
     onClose();
-  }, [workflow, onClose]);
+  }, [workflow, onClose, resetSheetKeyContext]);
 
   const entityOptions = useMemo(
     () =>

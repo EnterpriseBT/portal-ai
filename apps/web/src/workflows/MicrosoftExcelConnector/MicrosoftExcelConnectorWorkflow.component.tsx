@@ -43,7 +43,6 @@ import {
   planRegionsToDrafts,
   preserveUserRegionConfig,
   regionDraftsToHints,
-  sheetEntityKeyCandidates,
 } from "../FileUploadConnector/utils/layout-plan-mapping.util";
 import {
   buildIdentityUpdater,
@@ -123,15 +122,16 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
 
   // Staged entities created via "+ Create new entity" in the editor.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
-  // #1480: what the sheet options' keys are derived against: the name the
-  // connector commits with, and the organization's keys in use, looked up
+  // #1480: the sheet options' keys are derived against the name the
+  // connector commits with and the organization's keys in use, looked up
   // before the workbook is handed back so the picker never shows a key that
-  // is already taken.
-  const [sheetKeyContext, setSheetKeyContext] = useState<{
-    workbookName?: string;
-    takenKeys?: ReadonlySet<string>;
-  }>({});
-  const { validateEntityKey, loadTakenKeys } = useEntityKeyAvailability();
+  // is already taken. Only the current pick's lookup is applied.
+  const {
+    validateEntityKey,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  } = useEntityKeyAvailability();
   // Read by the commit callback, which is built before the options are.
   const entityOptionsRef = useRef<EntityOption[]>([]);
   const handleCreateEntity = useCallback(
@@ -150,6 +150,7 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
   const loadWorkbook: MicrosoftExcelWorkflowCallbacks["loadWorkbook"] =
     useCallback(
       async ({ connectorInstanceId, driveItemId }) => {
+        const applySheetKeys = startSheetKeyPick();
         const res = await selectWorkbookMutate({
           connectorInstanceId,
           driveItemId,
@@ -159,20 +160,13 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
         // the user-recognizable workbook name on the connector card
         // (rather than the opaque driveItemId).
         workbookTitleRef.current = res.title || FALLBACK_TITLE;
-        const workbookName = generatedConnectorName(
-          workbookTitleRef.current,
-          FALLBACK_TITLE
+        await applySheetKeys(
+          selectWorkbookResponseToWorkbook(res, driveItemId),
+          generatedConnectorName(workbookTitleRef.current, FALLBACK_TITLE)
         );
-        const takenKeys = await loadTakenKeys(
-          sheetEntityKeyCandidates(
-            selectWorkbookResponseToWorkbook(res, driveItemId),
-            workbookName
-          )
-        );
-        setSheetKeyContext({ workbookName, takenKeys });
         return res;
       },
-      [selectWorkbookMutate, loadTakenKeys]
+      [selectWorkbookMutate, startSheetKeyPick]
     );
 
   const runInterpret: MicrosoftExcelWorkflowCallbacks["runInterpret"] =
@@ -274,10 +268,10 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
     connectorInstanceIdRef.current = null;
     workbookTitleRef.current = FALLBACK_TITLE;
     setStagedEntities([]);
-    setSheetKeyContext({});
+    resetSheetKeyContext();
     workflow.reset();
     onClose();
-  }, [workflow, onClose]);
+  }, [workflow, onClose, resetSheetKeyContext]);
 
   // #795: Escape, the close button and Cancel ask before dropping drawn
   // regions; one Escape used to discard the whole import.
