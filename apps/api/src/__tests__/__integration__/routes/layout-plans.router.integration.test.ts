@@ -2074,6 +2074,44 @@ describe("Layout Plans Draft Router", () => {
         expect(entity!.label).toBe("contacts");
       });
 
+      it("a target named like an Object property with no label is created with its key as the label", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const plan = makePlan(emailId, nameId);
+        const result = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Prototype keys",
+          plan: {
+            ...plan,
+            regions: plan.regions.map((r) => ({
+              ...r,
+              targetEntityDefinitionId: "constructor",
+            })),
+          },
+          uploadSessionId: await seedUploadSession(
+            db as Db,
+            organizationId,
+            makeWorkbook(),
+            userId
+          ),
+          entityLabels: {},
+        });
+        const [entity] = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(eq(connectorEntities.id, result.connectorEntityIds[0]!));
+        expect(entity!.key).toBe("constructor");
+        expect(entity!.label).toBe("constructor");
+      });
+
       it("a recommit keeps a label the user renamed, and the key", async () => {
         const emailId = await seedColumnDefinition(
           db as Db,

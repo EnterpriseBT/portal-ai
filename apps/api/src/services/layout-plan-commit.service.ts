@@ -326,7 +326,12 @@ export class LayoutPlanCommitService {
             connectorInstanceId,
             key: targetId,
             // #1480: used only on insert; an existing entity keeps its label.
-            label: body.entityLabels?.[targetId] ?? targetId,
+            // Own properties only: a key such as `constructor` would
+            // otherwise read Object.prototype's.
+            label:
+              body.entityLabels && Object.hasOwn(body.entityLabels, targetId)
+                ? body.entityLabels[targetId]!
+                : targetId,
             created: Date.now(),
             createdBy: userId,
             updated: null,
