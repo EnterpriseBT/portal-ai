@@ -537,6 +537,9 @@ export class EntityRecordsRepository extends Repository<
             : undefined
         )
       )
+      // Oldest first, along the index the scan already uses, so a reap that
+      // stops partway has removed the stalest records.
+      .orderBy(entityRecords.syncedAt)
       .limit(chunkSize);
     const result = (await typed
       .update(this.table)
