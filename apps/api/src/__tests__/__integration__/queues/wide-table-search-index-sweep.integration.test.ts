@@ -589,5 +589,91 @@ describe("wide-table search-index sweep (#649)", () => {
       expect(first).toMatchObject({ cleared: 0, failed: 0 });
       expect(await hasRow(id, left)).toBe(false);
     });
+
+    async function dropTable(entityId: string): Promise<void> {
+      await dbT().execute(
+        sql`DROP TABLE IF EXISTS ${sql.identifier(`er__${entityId}`)}`
+      );
+    }
+
+    it("run with no entity list, as in production, removes a live entity's row and visits neither a deleted entity nor one with no table", async () => {
+      const live = await plainEntity();
+      const deleted = await plainEntity();
+      const tableless = await plainEntity();
+      await dbT().execute(
+        sql`UPDATE connector_entities SET deleted = ${Date.now()}
+            WHERE id = ${deleted.id}`
+      );
+      await dropTable(tableless.id);
+      const clearUp = jest.spyOn(
+        WideTableRepository.prototype,
+        "clearRowsOfDeletedRecords"
+      );
+
+      await asIfReleasedAt(dbT(), Date.now() - HOUR, async () => {
+        for (const e of [live, deleted, tableless]) {
+          await deleteRecord(e.record, Date.now());
+        }
+
+        await wideTableSearchIndexSweepProcessor();
+      });
+
+      const visited = clearUp.mock.calls.map(([entityId]) => entityId);
+      expect(visited).toContain(live.id);
+      expect(visited).not.toContain(deleted.id);
+      expect(visited).not.toContain(tableless.id);
+      expect(await hasRow(live.id, live.record)).toBe(false);
+      expect(await hasRow(deleted.id, deleted.record)).toBe(true);
+    });
+
+    it("counts an entity whose table is dropped after the sweep lists it as skipped, not cleared or failed", async () => {
+      const { id } = await plainEntity();
+      const original = WideTableRepository.prototype.clearRowsOfDeletedRecords;
+      jest
+        .spyOn(WideTableRepository.prototype, "clearRowsOfDeletedRecords")
+        .mockImplementation(async function (
+          this: WideTableRepository,
+          ...args: Parameters<typeof original>
+        ) {
+          await dropTable(id);
+          return original.apply(this, args);
+        });
+
+      let summary!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      await asIfReleasedAt(dbT(), Date.now() - HOUR, async () => {
+        summary = await wideTableSearchIndexSweepProcessor({
+          entityIds: [id],
+        });
+      });
+
+      expect(summary).toMatchObject({ skipped: 1, cleared: 0, failed: 0 });
+    });
+
+    it("counts an entity whose table is dropped while its clear-up runs as skipped, not failed", async () => {
+      const { id } = await plainEntity();
+      const original = WideTableRepository.prototype.deleteByConnectorEntity;
+      jest
+        .spyOn(WideTableRepository.prototype, "deleteByConnectorEntity")
+        .mockImplementation(async function (
+          this: WideTableRepository,
+          ...args: Parameters<typeof original>
+        ) {
+          await dropTable(id);
+          return original.apply(this, args);
+        });
+
+      let summary!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      await asIfReleasedAt(dbT(), Date.now() - HOUR, async () => {
+        summary = await wideTableSearchIndexSweepProcessor({
+          entityIds: [id],
+        });
+      });
+
+      expect(summary).toMatchObject({ skipped: 1, cleared: 0, failed: 0 });
+    });
   });
 });

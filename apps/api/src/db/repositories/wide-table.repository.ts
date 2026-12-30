@@ -261,12 +261,13 @@ export function untilPurgedClearUpWindowMs(): number {
 }
 
 /**
- * #1470: what a clear-up did. `cleared`: it ran over the entity's table (or
- * found none). `busy`: the entity's lock was held and `lock: "skip"` was
- * asked, so it did nothing. `closed`: the window has passed, or no release
+ * #1470: what a clear-up did. `cleared`: it ran over the entity's table.
+ * `no-table`: the entity has no table, so there was nothing to clear.
+ * `busy`: the entity's lock was held and `lock: "skip"` was asked, so it
+ * did nothing. `closed`: the window has passed, or no release
  * time is recorded, so it only read the release time.
  */
-export type ClearUpOutcome = "cleared" | "busy" | "closed";
+export type ClearUpOutcome = "cleared" | "no-table" | "busy" | "closed";
 
 let releaseMarkMissingReported = false;
 
@@ -1076,7 +1077,7 @@ export class WideTableRepository {
       const [table] = (await (tx as typeof db).execute(
         sql`SELECT to_regclass(${quoted}) IS NOT NULL AS "exists"`
       )) as unknown as Array<{ exists: boolean }>;
-      if (!table?.exists) return "cleared";
+      if (!table?.exists) return "no-table";
       await this.deleteByConnectorEntity(connectorEntityId, tx, {
         deletedSince: release - CLEAR_UP_CLOCK_MARGIN_MS,
       });

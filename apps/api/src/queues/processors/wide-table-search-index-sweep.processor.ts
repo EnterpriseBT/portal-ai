@@ -21,7 +21,8 @@ export interface WideTableSearchIndexSweepSummary {
   rebuilt: number;
   /** Indexes on retired columns dropped. */
   dropped: number;
-  /** Table or column gone mid-sweep (an entity delete, a reconcile). */
+  /** Table or column gone mid-sweep (an entity delete, a reconcile),
+   *  counted once per index and once per clear-up. */
   skipped: number;
   /** Columns left for the next run because a reconcile or a write held the
    *  entity's lock. */
@@ -49,8 +50,9 @@ function pgCode(error: unknown): string | undefined {
  * the release, remove each live entity's rows of deleted records a task on
  * the previous release left, so an entity nothing syncs, edits or reconciles
  * is cleared within the hour too. Past that, one read of the release time.
- * An entity whose lock is held is left for the next run, and a failure is
- * logged and counted, never stopping the sweep.
+ * An entity whose lock is held is left for the next run, an entity whose
+ * table is gone by its clear-up is skipped, and a failure is logged and
+ * counted, never stopping the sweep.
  */
 async function clearRowsLeftByPreviousRelease(
   summary: WideTableSearchIndexSweepSummary,
@@ -88,7 +90,12 @@ async function clearRowsLeftByPreviousRelease(
         lock: "skip",
       });
       if (outcome === "cleared") summary.cleared += 1;
+      else if (outcome === "no-table") summary.skipped += 1;
     } catch (error) {
+      if (VANISHED_CODES.has(pgCode(error) ?? "")) {
+        summary.skipped += 1;
+        continue;
+      }
       summary.failed += 1;
       logger.warn(
         {

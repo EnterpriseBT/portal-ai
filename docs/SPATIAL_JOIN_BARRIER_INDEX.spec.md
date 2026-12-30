@@ -275,6 +275,8 @@ A second run finds no table with `deleted`, and no geometry column without its `
 
 **Rollback.** A sync removes the wide-table row of a record the previous release deleted only for a day after this release. Every `ensureTable` (each deploy's boot reconcile, an entity's creation or reconcile) and the hourly search-index sweep, which visits every live entity, remove them until the retention purge has removed those records: `ENTITY_RECORD_RETENTION_DAYS` (30 by default) plus a day after this release. After that they only read the release time. A rollback that ends, with this release deployed again, inside that period needs nothing more: every entity is cleared within the hour. One that runs past it needs, once it ends, a manual clean-up: remove the wide-table rows of records deleted since this release.
 
+If the migration fails with a deadlock, run the deploy again; the migration rolled back and nothing was applied.
+
 No seed change.
 
 ## TDD test plan

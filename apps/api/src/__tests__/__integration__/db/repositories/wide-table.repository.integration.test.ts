@@ -933,6 +933,25 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(live)).toBe(true);
   });
 
+  it("a clear-up over an entity with no table reports that it found no table, not that it cleared one", async () => {
+    await db.execute(
+      sql`DROP TABLE IF EXISTS ${sql.identifier(`er__${entityId}`)}`
+    );
+    const outcomes: string[] = [];
+    await asIfReleasedAt(db, Date.now() - HOUR, async () => {
+      for (const lock of ["wait", "skip"] as const) {
+        outcomes.push(
+          await repo.clearRowsOfDeletedRecords(entityId, db, {
+            windowMs: untilPurgedClearUpWindowMs(),
+            lock,
+          })
+        );
+      }
+    });
+
+    expect(outcomes).toEqual(["no-table", "no-table"]);
+  });
+
   it("more than a day after the release, a clear-up limited to the day after the release only reads the release time: no lock and no delete", async () => {
     const left = generateId();
     const live = generateId();

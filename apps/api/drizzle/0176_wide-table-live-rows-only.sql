@@ -61,6 +61,7 @@
 -- and blocks writes to it until the migration commits. Old API tasks still name `deleted` until
 -- they drain, and those reads and writes fail in that window; a table an old task creates is brought to shape by
 -- ensureTable at the next boot reconcile or that entity's next sync.
+-- A deadlock with an old task's write rolls the whole migration back, applying nothing; run the deploy again.
 CREATE OR REPLACE FUNCTION portalai_supported_shape(g geometry)
 RETURNS boolean
 LANGUAGE plpgsql
