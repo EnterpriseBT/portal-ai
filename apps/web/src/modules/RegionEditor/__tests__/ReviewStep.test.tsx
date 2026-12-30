@@ -416,3 +416,45 @@ describe("ReviewStepUI — header-only region (#1458)", () => {
     expect(screen.getByRole("button", { name: /commit plan/i })).toBeEnabled();
   });
 });
+
+// #1481: a pivot axis's key follows its name. The server derives the key
+// from the axis name at commit (`resolveNormalizedKey` over
+// `sourceField: segment.axisName`), so a following key persists only the
+// name, never an override.
+describe("ReviewStepUI — synthetic binding key follows the name (#1481)", () => {
+  const pivotRegion: RegionDraft = {
+    ...region,
+    id: "region-pivot",
+    segmentsByAxis: {
+      row: [
+        {
+          kind: "pivot",
+          id: "pivot-1",
+          axisName: "timestamp",
+          axisNameSource: "user",
+          positionCount: 3,
+          columnDefinitionId: "coldef_timestamp",
+        },
+      ],
+    },
+    columnBindings: [],
+  };
+
+  test("renaming the axis fills the key and Apply patches only the name", () => {
+    const { onUpdateBinding } = setup({ regions: [pivotRegion] });
+    fireEvent.click(
+      screen.getByRole("button", { name: /edit pivot axis: timestamp/i })
+    );
+    const name = screen.getByLabelText(/axis name/i);
+    fireEvent.change(name, { target: { value: "2024 Captured At" } });
+    expect(screen.getByLabelText(/normalized key/i)).toHaveValue(
+      "f_2024_captured_at"
+    );
+    fireEvent.click(screen.getByRole("button", { name: /apply/i }));
+    expect(onUpdateBinding).toHaveBeenCalledWith(
+      "region-pivot",
+      "pivot:pivot-1",
+      { sourceField: "2024 Captured At" }
+    );
+  });
+});

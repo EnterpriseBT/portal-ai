@@ -15,6 +15,7 @@ import {
   graphqlVariablesUsePlaceholdersOnly,
   type PaginationConfig,
 } from "@portalai/core/models";
+import { KEY_PATTERN } from "@portalai/core/utils";
 import {
   KEY_MAX_LENGTH,
   NAME_MAX_LENGTH,
@@ -587,6 +588,9 @@ export function validateEndpoint(input: {
   if (!input.key.trim()) errors.key = "Key is required";
   else if (input.key.trim().length > KEY_MAX_LENGTH)
     errors.key = tooLongMessage("Key", KEY_MAX_LENGTH);
+  else if (!KEY_PATTERN.test(input.key.trim()))
+    errors.key =
+      "Use lowercase letters, numbers and underscores, starting with a letter";
   if (!input.label.trim()) errors.label = "Label is required";
   else if (input.label.trim().length > NAME_MAX_LENGTH)
     errors.label = tooLongMessage("Label", NAME_MAX_LENGTH);

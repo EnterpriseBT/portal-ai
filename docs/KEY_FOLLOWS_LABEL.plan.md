@@ -115,6 +115,11 @@ Each `…UI` component adopts the hook, puts the label first and focused, and sh
 3. Run lint and type-check, `npm run lint:unused` (the old helpers must have gone), and `npm run storybook` to check that every story renders. That check is local only; don't leave a server running.
 4. **Gate:** post the story list on the PR for product. **Slice 4 doesn't start until product signs off.** Each change product asks for is fixed in this slice, with its tests.
 
+**Sign-off (2026-12-30).** Product signed off all nine forms' stories. The user confirmed three departures from the steps above:
+- **Field mapping's first focus stays on the Connector Entity picker.** It is the form's first field, and the Source Field (its label) follows it. The "label first and focused" case doesn't apply to this form.
+- **The REST form validates against the latest draft.** The `ApiEndpointForm` container keeps the draft in a ref, because the label and its following key arrive as two `onChange` calls in one event, and validating each against the rendered draft would be one keystroke stale.
+- **The existing entity-dialog tests stay on the container.** `CreateConnectorEntityDialog.test.tsx` keeps rendering `CreateConnectorEntityDialog`, and the new key-follows cases render `CreateConnectorEntityDialogUI`.
+
 **Done when:**
 - spec cases 7–9 pass;
 - `slugify`, the web copy of `toSnakeCase` and `keyFromName` no longer exist;
@@ -142,6 +147,8 @@ Each `…UI` component adopts the hook, puts the label first and focused, and sh
 2. **Tests (spec cases 10–11).** A following key on a synthetic binding patches `normalizedKey: undefined`; an edited key patches the override. `validateEndpoint` refuses `2024_sales` and accepts `f_2024_sales`. Run them; they fail.
 3. **Implement.** The tests should go green.
 4. Run lint and type-check.
+
+**Finding (step 1, 2026-12-30).** The server derives a synthetic binding's key from its name, as assumed. The commit service builds a pivot binding with `sourceField: segment.axisName` and no `normalizedKey`, and a cell-value or intersection binding with `sourceField: field.name`. `resolveNormalizedKey` then returns `sourceFieldToNormalizedKey(sourceField)`. But a synthetic binding has **no override to persist**: the pivot segment and `CellValueField` schemas carry no `normalizedKey`, and ReviewStep's apply has only ever patched `columnDefinitionId` and `sourceField` for a synthetic locator. So the apply comparison needs no change: a following key persists only the name, and the server derives the same key the popover showed. The second half of spec case 11 (an edited key patches the override) can't hold without a schema change. ReviewStep keeps today's behaviour, where an edited key on a synthetic binding isn't saved. Spec case 11 is covered by its following half, and the dropped edit is reported on the PR.
 
 **Done when:** spec cases 10–11 pass, and the container view tests (`ColumnDefinitionListView`, `ColumnDefinitionDetailView`, `CuratedViewsView`, the Entities and ConnectorInstance views, the RestApi workflow) stay green.
 
