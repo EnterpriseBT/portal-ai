@@ -131,6 +131,10 @@ export const ConnectorEntityKeysInUseRequestBodySchema = z
   })
   .strict();
 
+export type ConnectorEntityKeysInUseRequestBody = z.infer<
+  typeof ConnectorEntityKeysInUseRequestBodySchema
+>;
+
 /** A key in use, and the connector whose entity holds it: names only. */
 export const ConnectorEntityKeyInUseSchema = z.object({
   key: z.string(),

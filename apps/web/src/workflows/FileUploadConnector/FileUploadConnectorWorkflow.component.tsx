@@ -42,6 +42,7 @@ import { lockPlanIdentityToRowPosition } from "./utils/lock-identity.util";
 
 import { sdk, queryKeys } from "../../api/sdk";
 import { useBindingEditorResolvers } from "../_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../_shared/spreadsheet/use-entity-key-availability.util";
 import { putToS3 } from "../../api/file-uploads.api";
 import { sse } from "../../api/sse.api";
 import { awaitJobCompletion } from "../../utils/job-stream.util";
@@ -692,7 +693,6 @@ export const FileUploadConnectorWorkflow: React.FC<
   const {
     regionsWithResolvedLabels,
     columnDefinitionSearch,
-    connectorEntitySearch,
     resolveColumnDefinitionType,
     resolveColumnDefinitionDescription,
     resolveColumnLabel,
@@ -700,24 +700,8 @@ export const FileUploadConnectorWorkflow: React.FC<
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
 
-  // C2 pre-check: before staging a newly-created entity, make sure no
-  // other connector in this org already owns the chosen key. Reuses the
-  // connectorEntity search SDK (org-scoped by auth) so callers don't
-  // need to re-fetch at commit time.
-  const validateEntityKey = useCallback(
-    async (
-      key: string
-    ): Promise<{ ok: true } | { ok: false; ownedBy?: string }> => {
-      const results = await connectorEntitySearch.onSearch(key);
-      // Search is key|label ilike; filter to exact key match.
-      const exact = results.find((r) => String(r.value) === key);
-      if (!exact) return { ok: true };
-      const metaMap = connectorEntitySearch.metaMap ?? {};
-      const ownedBy = metaMap[String(exact.value)]?.connectorInstanceName;
-      return { ok: false, ownedBy };
-    },
-    [connectorEntitySearch]
-  );
+  // #1480: the org-wide key check behind "+ Create new entity".
+  const { validateEntityKey } = useEntityKeyAvailability();
 
   return (
     <FileUploadConnectorWorkflowUI

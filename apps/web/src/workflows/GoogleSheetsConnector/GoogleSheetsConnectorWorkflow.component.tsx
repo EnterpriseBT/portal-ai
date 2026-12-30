@@ -50,6 +50,7 @@ import {
 
 import { sdk, queryKeys } from "../../api/sdk";
 import { useBindingEditorResolvers } from "../_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../_shared/spreadsheet/use-entity-key-availability.util";
 import { DiscardImportDialogUI } from "../_shared/spreadsheet/DiscardImportDialog.component";
 import { useConfirmDiscard } from "../_shared/spreadsheet/use-confirm-discard.util";
 import { sse } from "../../api/sse.api";
@@ -315,7 +316,6 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
   const {
     regionsWithResolvedLabels,
     columnDefinitionSearch,
-    connectorEntitySearch,
     resolveColumnDefinitionType,
     resolveColumnDefinitionDescription,
     resolveColumnLabel,
@@ -323,19 +323,8 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
 
-  const validateEntityKey = useCallback(
-    async (
-      key: string
-    ): Promise<{ ok: true } | { ok: false; ownedBy?: string }> => {
-      const results = await connectorEntitySearch.onSearch(key);
-      const exact = results.find((r) => String(r.value) === key);
-      if (!exact) return { ok: true };
-      const metaMap = connectorEntitySearch.metaMap ?? {};
-      const ownedBy = metaMap[String(exact.value)]?.connectorInstanceName;
-      return { ok: false, ownedBy };
-    },
-    [connectorEntitySearch]
-  );
+  // #1480: the org-wide key check behind "+ Create new entity".
+  const { validateEntityKey } = useEntityKeyAvailability();
 
   const entityOptions = useMemo(
     () =>

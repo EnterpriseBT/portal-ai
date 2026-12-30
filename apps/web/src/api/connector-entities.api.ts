@@ -7,6 +7,8 @@ import type {
   ConnectorEntityCreateResponsePayload,
   ConnectorEntityGetResponsePayload,
   ConnectorEntityImpactResponsePayload,
+  ConnectorEntityKeysInUseRequestBody,
+  ConnectorEntityKeysInUseResponsePayload,
   ConnectorEntityListRequestQuery,
   ConnectorEntityListResponsePayload,
   ConnectorEntityListWithInstanceResponsePayload,
@@ -118,6 +120,17 @@ export const connectorEntities = {
       onPermissionDenied: {
         invalidate: () => [queryKeys.connectorEntities.root],
       },
+    }),
+
+  // #1480: which entity keys the organization already uses, with the owning
+  // connector's name. A read, but a POST: up to 500 keys don't fit a URL.
+  keysInUse: () =>
+    useAuthMutation<
+      ConnectorEntityKeysInUseResponsePayload,
+      ConnectorEntityKeysInUseRequestBody
+    >({
+      url: `${CONNECTOR_ENTITIES_URL}/keys-in-use`,
+      method: "POST",
     }),
 
   // Cascades over the entity's records in one transaction: the long bound.

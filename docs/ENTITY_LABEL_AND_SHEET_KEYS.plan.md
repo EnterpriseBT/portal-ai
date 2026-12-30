@@ -170,6 +170,13 @@ The three visible changes, as stories that render the pure UI components from pr
 
 **Done when:** the three stories render, and product has signed off. The sign-off is recorded on the PR before slice 6 starts.
 
+**Signed off by product on 2026-12-30:** all three stories, unchanged:
+- `workflows-fileuploadconnector-fileuploadreviewstepui--key-in-use-by-other-connector`
+- `modules-regioneditor-newentitydialogui--key-in-use-by-other-connector`
+- `workflows-fileuploadconnector-fileuploadregiondrawingstepui--sheet-entity-options`
+
+Slices 6 and 7 proceed.
+
 **Risk:** the picker story shows keys from the spec's derivation, written by hand. If slice 7's derivation differs, update the story in slice 7.
 
 ---
