@@ -579,11 +579,9 @@ export const FileUploadConnectorWorkflow: React.FC<
         parseResult.sheets,
         sourceLabel
       );
-      await applySheetKeys(
-        converted,
-        deriveConnectorInstanceName(files),
-        options?.signal
-      );
+      await applySheetKeys(converted, deriveConnectorInstanceName(files), {
+        signal: options?.signal,
+      });
       workbookRef.current = converted;
       uploadSessionIdRef.current = parseResult.uploadSessionId;
       return {

@@ -579,6 +579,9 @@ connectorInstanceLayoutPlansRouter.patch(
  *           - `LAYOUT_PLAN_DRIFT_IDENTITY_CHANGED` / `LAYOUT_PLAN_DRIFT_BLOCKER`
  *             / `LAYOUT_PLAN_DRIFT_HALT` — replay detected drift;
  *             `details.drift` carries the full `DriftReport`.
+ *           - `CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR` — a region's
+ *             entity key belongs to another connector in the organization;
+ *             the message names it (#1480).
  *         content:
  *           application/json:
  *             schema:
@@ -652,6 +655,14 @@ connectorInstanceLayoutPlansRouter.post(
           connectorInstanceId,
           tx
         )
+      );
+      // #1480: a target key another connector's entity holds is refused here,
+      // naming that connector, rather than as a failed job. This connector's
+      // own keys are its to recommit.
+      await LayoutPlanCommitService.assertTargetKeysAvailable(
+        prepared.plan,
+        organizationId,
+        connectorInstanceId
       );
       // #769: refused while any job holds the connector or one of its
       // entities.

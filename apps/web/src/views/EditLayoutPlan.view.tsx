@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,6 +30,7 @@ import { useRunningJobSubscriptions } from "../utils/use-running-job-subscriptio
 import { RegionEditorUI } from "../modules/RegionEditor";
 import { patchBinding } from "../workflows/_shared/spreadsheet/use-spreadsheet-workflow.util";
 import { useBindingEditorResolvers } from "../workflows/_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../workflows/_shared/spreadsheet/use-entity-key-availability.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
 import type {
   CellBounds,
@@ -687,10 +688,11 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     for (const entry of editContext.entityCatalog) {
       if (seen.has(entry.id)) continue;
       seen.add(entry.id);
+      // #1480: an existing entity, so it wins over a tab option with its key.
       seeded.push({
         value: entry.id,
         label: entry.label,
-        source: "staged" as const,
+        source: "db" as const,
       });
     }
     for (const region of editContext.plan.regions) {
@@ -923,19 +925,38 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     [commitMutationError]
   );
 
-  // Slice 3c — merge sheet-derived options with the user's staged
-  // extras. `entityOptionsFromWorkbook(null)` returns `[]`, so the
-  // memo is stable while the edit-context is still loading.
+  // Slice 3c — merge sheet-derived options with the connector's entities
+  // and the user's staged extras; just those while the edit-context loads.
+  // #1480: the tab options' keys are derived against the connector's name and
+  // the organization's keys in use, leaving out this connector's own, so a
+  // tab never proposes a key another connector holds.
+  const { sheetKeyContext, startSheetKeyPick } = useEntityKeyAvailability();
+  const editWorkbook = useMemo(
+    () =>
+      editContext?.editable && editContext.workbookPreview
+        ? previewToEditorWorkbook(editContext.workbookPreview)
+        : null,
+    [editContext]
+  );
+  useEffect(() => {
+    if (!editWorkbook || !connectorInstanceName) return;
+    void startSheetKeyPick()(editWorkbook, connectorInstanceName, {
+      ownConnectorInstanceId: connectorInstanceId,
+    });
+  }, [
+    editWorkbook,
+    connectorInstanceName,
+    connectorInstanceId,
+    startSheetKeyPick,
+  ]);
+
   const entityOptions = useMemo(() => {
-    if (!editContext?.editable || !editContext.workbookPreview) {
-      return stagedEntities;
-    }
-    const workbook = previewToEditorWorkbook(editContext.workbookPreview);
+    if (!editWorkbook) return stagedEntities;
     return mergeStagedEntityOptions(
-      entityOptionsFromWorkbook(workbook),
+      entityOptionsFromWorkbook(editWorkbook, sheetKeyContext),
       stagedEntities
     );
-  }, [editContext, stagedEntities]);
+  }, [editWorkbook, sheetKeyContext, stagedEntities]);
 
   // Slice 3c — per-rectangle slice loader. Dispatches by the connector
   // definition slug; file-upload also needs the `uploadSessionId` the

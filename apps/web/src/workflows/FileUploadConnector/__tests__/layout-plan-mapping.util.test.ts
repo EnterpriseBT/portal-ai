@@ -1107,6 +1107,16 @@ describe("mergeStagedEntityOptions", () => {
     // Sheet option keeps its original label.
     expect(merged.find((o) => o.value === "alpha")?.label).toBe("Alpha");
   });
+
+  it("lets an existing entity replace a sheet option with its key, keeping the entity's label (#1480)", () => {
+    const merged = mergeStagedEntityOptions(sheetOptions, [
+      { value: "alpha", label: "Renamed alpha", source: "db" },
+    ]);
+    expect(merged).toEqual([
+      { value: "alpha", label: "Renamed alpha", source: "db" },
+      { value: "beta", label: "Beta", source: "staged" },
+    ]);
+  });
 });
 
 describe("draftsToRegions", () => {

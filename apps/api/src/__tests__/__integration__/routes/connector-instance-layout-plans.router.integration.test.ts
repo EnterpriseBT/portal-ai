@@ -1087,6 +1087,94 @@ describe("Connector Instance Layout Plans Router", () => {
       expect(await recommitJobCount()).toBe(0);
     });
 
+    describe("#1480: a re-commit's entity keys", () => {
+      async function planTargeting(key: string) {
+        const colEmailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const colNameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const plan = (region: LayoutPlan["regions"][number]): LayoutPlan => ({
+          planVersion: "1.0.0",
+          workbookFingerprint: {
+            sheetNames: ["Sheet1"],
+            dimensions: { Sheet1: { rows: 3, cols: 2 } },
+            anchorCells: [{ sheet: "Sheet1", row: 1, col: 1, value: "email" }],
+          },
+          regions: [region],
+          confidence: { overall: 0.9, perRegion: { r1: 0.9 } },
+        });
+        const first = await insertPlanRow(
+          db as Db,
+          plan(simpleRegion("r1", "contacts", colEmailId, colNameId))
+        );
+        await commitInline(first, contactsWorkbook());
+        return insertPlanRow(
+          db as Db,
+          plan(simpleRegion("r1", key, colEmailId, colNameId))
+        );
+      }
+
+      async function recommit(planId: string) {
+        const sessionId = generateId();
+        await linkUploadSession(sessionId, planId);
+        return request(app)
+          .post(
+            `/api/connector-instances/${connectorInstanceId}/layout-plan/${planId}/commit`
+          )
+          .set("Authorization", "Bearer test-token")
+          .send({ uploadSessionId: sessionId });
+      }
+
+      it("refuses a key another connector holds before enqueueing, naming that connector", async () => {
+        const [own] = await (db as Db)
+          .select()
+          .from(connectorInstances)
+          .where(eq(connectorInstances.id, connectorInstanceId));
+        const other = {
+          ...makeConnectorInstance(own!.connectorDefinitionId, organizationId),
+          name: "Sales 2024",
+        };
+        await (db as Db).insert(connectorInstances).values(other as never);
+        await (db as Db).insert(schema.connectorEntities).values({
+          id: generateId(),
+          organizationId,
+          connectorInstanceId: other.id,
+          key: "deals",
+          label: "Deals",
+          created: Date.now(),
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+        const planId = await planTargeting("deals");
+
+        const res = await recommit(planId);
+
+        expect(res.status).toBe(409);
+        expect(res.body.code).toBe(
+          ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR
+        );
+        expect(res.body.message).toContain('"Sales 2024"');
+        expect(await recommitJobCount()).toBe(0);
+      });
+
+      it("isn't refused for a key this connector's own entity holds", async () => {
+        const planId = await planTargeting("contacts");
+
+        const res = await recommit(planId);
+
+        expect(res.status).toBe(202);
+      });
+    });
+
     describe("#802: a re-commit that drops a mapping a curated view uses", () => {
       /** Commit contacts (email + name), then a second plan that excludes
        *  `name` — committing it would soft-delete the `name` mapping. */

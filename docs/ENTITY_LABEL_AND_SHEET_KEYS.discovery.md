@@ -43,7 +43,7 @@ This is the fix that keeps the label a user typed, and gives each sheet entity a
 | Broken pre-check | `FileUploadConnectorWorkflow.component.tsx:707-722` (and `GoogleSheets :326-338`, `Excel :337-349`); `use-binding-editor-resolvers.util.ts:83`; `connector-entities.api.ts:33-36` | `validateEntityKey` matches `String(r.value) === key`, but `sdk.connectorEntities.search()` maps `value: entity.id`. It never fires, and only the dialog test (which mocks `validateKey`) covers it |
 | Org entity lookup | `connector-entity.router.ts:135-200` (`GET /api/connector-entities`, substring `search`, RBAC-narrowed at `:186-188`); `connector-entities.repository.ts:147` (`findByOrganizationAndKey`) | no exact-key, org-wide availability check exists |
 | How errors show | `use-spreadsheet-workflow.util.ts:156-164,752-758` → `FormAlert` (`FormAlert.component.tsx:13-27`) above Review | Review offers "Back to regions" (`ReviewStep.component.tsx:565-572`) but no rekeying; Sheets/Excel navigate away on the 202, so a job failure shows on the connector page |
-| Re-edit | `EditLayoutPlan.view.tsx:420,606-617,70-82`; catalog from `connector-instance-layout-plans.service.ts:355-366` | picker locked (`entityAssociationLocked`), keys come from the stored plan and the entity catalog; no new entities are created there |
+| Re-edit | `EditLayoutPlan.view.tsx:420,606-617,70-82`; catalog from `connector-instance-layout-plans.service.ts:355-366` | picker locked (`entityAssociationLocked`), keys come from the stored plan and the entity catalog; the view creates no new entity, but a recommit commits whatever keys the stored plan targets, so the recommit route checks them too (corrected in review) |
 
 ### Tests to build on
 

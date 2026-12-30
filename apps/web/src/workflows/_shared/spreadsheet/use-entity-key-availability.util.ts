@@ -20,7 +20,12 @@ export interface SheetKeyContext {
 type ApplySheetKeyPick = (
   workbook: Workbook,
   workbookName: string,
-  signal?: AbortSignal
+  options?: {
+    /** The pick is dropped once this aborts (a cancelled upload). */
+    signal?: AbortSignal;
+    /** Editing a connector's plan: its own entities' keys aren't taken. */
+    ownConnectorInstanceId?: string;
+  }
 ) => Promise<void>;
 
 /**
@@ -43,7 +48,10 @@ type ApplySheetKeyPick = (
  */
 export function useEntityKeyAvailability(): {
   validateEntityKey: (key: string) => Promise<EntityKeyCheck>;
-  loadTakenKeys: (candidates: string[]) => Promise<ReadonlySet<string>>;
+  loadTakenKeys: (
+    candidates: string[],
+    ownConnectorInstanceId?: string
+  ) => Promise<ReadonlySet<string>>;
   sheetKeyContext: SheetKeyContext;
   startSheetKeyPick: () => ApplySheetKeyPick;
   resetSheetKeyContext: () => void;
@@ -60,7 +68,10 @@ export function useEntityKeyAvailability(): {
   );
 
   const loadTakenKeys = useCallback(
-    async (candidates: string[]): Promise<ReadonlySet<string>> => {
+    async (
+      candidates: string[],
+      ownConnectorInstanceId?: string
+    ): Promise<ReadonlySet<string>> => {
       const keys = [...new Set(candidates)];
       if (keys.length === 0) return new Set();
       try {
@@ -74,7 +85,11 @@ export function useEntityKeyAvailability(): {
             keys: keys.slice(i, i + CONNECTOR_ENTITY_KEYS_IN_USE_MAX),
             includeNumbered: true,
           });
-          for (const r of inUse) taken.add(r.key);
+          for (const r of inUse) {
+            if (r.connectorInstanceId !== ownConnectorInstanceId) {
+              taken.add(r.key);
+            }
+          }
         }
         return taken;
       } catch {
@@ -93,12 +108,13 @@ export function useEntityKeyAvailability(): {
     setSheetKeyContext({});
     const current = (signal?: AbortSignal) =>
       pick === pickRef.current && !signal?.aborted;
-    return async (workbook, workbookName, signal) => {
-      if (!current(signal)) return;
+    return async (workbook, workbookName, options = {}) => {
+      if (!current(options.signal)) return;
       const takenKeys = await loadTakenKeys(
-        sheetEntityKeyCandidates(workbook, workbookName)
+        sheetEntityKeyCandidates(workbook, workbookName),
+        options.ownConnectorInstanceId
       );
-      if (!current(signal)) return;
+      if (!current(options.signal)) return;
       setSheetKeyContext({ workbookName, takenKeys });
     };
   }, [loadTakenKeys]);

@@ -157,6 +157,27 @@ describe("useEntityKeyAvailability (#1480)", () => {
       );
     });
 
+    it("leaves the connector's own keys out of the taken keys", async () => {
+      keysInUseMock.mockResolvedValue({
+        inUse: [
+          {
+            key: "contacts",
+            connectorInstanceId: "ci-own",
+            connectorName: "Own",
+          },
+          { key: "deals", connectorInstanceId: "ci-other", connectorName: "B" },
+        ],
+      });
+      const { result } = renderHook(() => useEntityKeyAvailability());
+
+      await act(() =>
+        result.current.startSheetKeyPick()(workbook("Contacts"), "Own", {
+          ownConnectorInstanceId: "ci-own",
+        })
+      );
+      expect([...result.current.sheetKeyContext.takenKeys!]).toEqual(["deals"]);
+    });
+
     it("an aborted pick sets nothing, and reset clears the context", async () => {
       keysInUseMock.mockResolvedValue(inUse("contacts"));
       const { result } = renderHook(() => useEntityKeyAvailability());
@@ -164,11 +185,9 @@ describe("useEntityKeyAvailability (#1480)", () => {
       const aborted = new AbortController();
       aborted.abort();
       await act(() =>
-        result.current.startSheetKeyPick()(
-          workbook("Contacts"),
-          "Upload",
-          aborted.signal
-        )
+        result.current.startSheetKeyPick()(workbook("Contacts"), "Upload", {
+          signal: aborted.signal,
+        })
       );
       expect(result.current.sheetKeyContext).toEqual({});
 

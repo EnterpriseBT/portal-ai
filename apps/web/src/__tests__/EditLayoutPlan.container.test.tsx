@@ -1,5 +1,5 @@
 import React from "react";
-import { jest } from "@jest/globals";
+import { jest, beforeEach, afterEach } from "@jest/globals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { LayoutPlan } from "@portalai/core/contracts";
@@ -64,6 +64,37 @@ const editContext = {
   editable: true,
 };
 
+// #1480: an entity renamed since import, on a tab whose name gives its key.
+const renamedEntityContext = {
+  ...editContext,
+  planId: "plan_renamed",
+  plan: {
+    ...editContext.plan,
+    workbookFingerprint: {
+      sheetNames: ["Contacts"],
+      dimensions: { Contacts: { rows: 2, cols: 2 } },
+      anchorCells: [],
+    },
+    regions: [region("kept", "Contacts")],
+    confidence: { overall: 0.9, perRegion: { kept: 0.9 } },
+  } as LayoutPlan,
+  workbookPreview: {
+    sheets: [{ ...editContext.workbookPreview.sheets[0]!, name: "Contacts" }],
+  },
+  entityCatalog: [{ id: "contacts", label: "Renamed contacts" }],
+};
+let currentEditContext: typeof editContext = editContext;
+
+const keysInUseMock = jest.fn(async () => ({
+  inUse: [
+    {
+      key: "contacts",
+      connectorInstanceId: "ci_1",
+      connectorName: "Sheets connector",
+    },
+  ],
+}));
+
 const query = <T,>(data: T) => ({ data, isLoading: false, error: null });
 const mutation = {
   mutateAsync: jest.fn(),
@@ -91,7 +122,7 @@ jest.unstable_mockModule("../utils/use-running-job-subscriptions.util", () => ({
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     connectorInstanceLayoutPlans: {
-      getEditContext: () => query(editContext),
+      getEditContext: () => query(currentEditContext),
       commit: () => mutation,
       patch: () => mutation,
     },
@@ -114,6 +145,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
     },
     connectorEntities: {
       search: () => ({ onSearch: async () => [], labelMap: {}, metaMap: {} }),
+      keysInUse: () => ({ mutateAsync: keysInUseMock }),
     },
     googleSheets: { sheetSlice: () => mutation },
     microsoftExcel: { sheetSlice: () => mutation },
@@ -190,5 +222,34 @@ describe("EditLayoutPlanView (container) — a region whose sheet is missing", (
       "orphan",
     ]);
     expect(regions[1]).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("EditLayoutPlanView (container) — an entity renamed since import (#1480)", () => {
+  beforeEach(() => {
+    currentEditContext = renamedEntityContext;
+  });
+  afterEach(() => {
+    currentEditContext = editContext;
+  });
+
+  it("keeps the entity's name in the picker when a tab's name gives its key", async () => {
+    renderPage();
+    const picker = await screen.findByRole("combobox", {
+      name: /Target entity/,
+    });
+    expect(picker).toHaveTextContent("Renamed contacts");
+    expect(picker).not.toHaveTextContent("new");
+  });
+
+  it("looks up the tab keys under the connector's name", async () => {
+    renderPage();
+    await screen.findByRole("combobox", { name: /Target entity/ });
+    expect(keysInUseMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keys: expect.arrayContaining(["contacts", "sheets_connector_contacts"]),
+        includeNumbered: true,
+      })
+    );
   });
 });

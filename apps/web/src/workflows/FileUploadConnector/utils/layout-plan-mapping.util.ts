@@ -1081,17 +1081,26 @@ export function entityLabelsForRegions(
 }
 
 /**
- * Merge sheet-derived options with user-staged extras. Staged entries that
- * collide on `value` (the entity key) with a sheet option are dropped:
- * sheet-derived options win, since regions may already target their keys,
- * while the user's own key may overlap by accident. Order: sheet options
- * first, then staged extras in insertion order.
+ * Merge sheet-derived options with the extras: entities the user staged, and
+ * (when editing a plan) the connector's existing entities, `source: "db"`.
+ * On a shared `value` (the entity key):
+ * - an existing entity replaces the sheet option in place, keeping its own
+ *   label, since the entity is what the key names (#1480: one renamed since
+ *   import keeps its name);
+ * - a staged entry is dropped: sheet-derived options win, since regions may
+ *   already target their keys, while the user's own key may overlap by
+ *   accident.
+ * Order: sheet options first, then the remaining extras in insertion order.
  */
 export function mergeStagedEntityOptions(
   sheetOptions: EntityOption[],
   stagedExtras: EntityOption[]
 ): EntityOption[] {
-  const taken = new Set(sheetOptions.map((o) => o.value));
+  const existing = new Map(
+    stagedExtras.filter((e) => e.source === "db").map((e) => [e.value, e])
+  );
+  const merged = sheetOptions.map((o) => existing.get(o.value) ?? o);
+  const taken = new Set(merged.map((o) => o.value));
   const extras = stagedExtras.filter((s) => !taken.has(s.value));
-  return [...sheetOptions, ...extras];
+  return [...merged, ...extras];
 }
