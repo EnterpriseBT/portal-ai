@@ -43,6 +43,7 @@ import {
   createOrganization,
 } from "../utils/application.util.js";
 import { asIfReleasedAt } from "../utils/release-mark.util.js";
+import { requestContext } from "../../../utils/request-context.util.js";
 
 describe("wide-table search-index sweep (#649)", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -550,6 +551,43 @@ describe("wide-table search-index sweep (#649)", () => {
       });
 
       expect(summary).toMatchObject({ built: 1, cleared: 0, failed: 1 });
+      expect(await indexState(id)).toBe("valid");
+    });
+
+    it("a clear-up that fails on a missing column is counted as failed and logged, not skipped, and the sweep still builds the entity's index", async () => {
+      const id = await textEntity();
+      await dropIndex(id);
+      jest
+        .spyOn(WideTableRepository.prototype, "clearRowsOfDeletedRecords")
+        .mockRejectedValue(
+          Object.assign(new Error("column does not exist"), { code: "42703" })
+        );
+      const warn = jest.fn();
+      const log = { child: () => ({ warn, info: jest.fn() }) };
+
+      let summary!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      await asIfReleasedAt(dbT(), Date.now() - HOUR, async () => {
+        summary = await requestContext.run({ log } as never, () =>
+          wideTableSearchIndexSweepProcessor({ entityIds: [id] })
+        );
+      });
+
+      expect(summary).toMatchObject({
+        built: 1,
+        cleared: 0,
+        skipped: 0,
+        failed: 1,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "wide-table.clear-up-failed",
+          connectorEntityId: id,
+          code: "42703",
+        }),
+        expect.any(String)
+      );
       expect(await indexState(id)).toBe("valid");
     });
 

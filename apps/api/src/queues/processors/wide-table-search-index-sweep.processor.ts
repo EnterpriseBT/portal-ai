@@ -22,7 +22,7 @@ export interface WideTableSearchIndexSweepSummary {
   /** Indexes on retired columns dropped. */
   dropped: number;
   /** Table or column gone mid-sweep (an entity delete, a reconcile),
-   *  counted once per index and once per clear-up. */
+   *  counted once per index; for a clear-up, its table gone. */
   skipped: number;
   /** Columns left for the next run because a reconcile or a write held the
    *  entity's lock. */
@@ -39,6 +39,8 @@ export interface WideTableSearchIndexSweepSummary {
 
 /** Postgres errors meaning the table or column vanished under the sweep. */
 const VANISHED_CODES = new Set(["42P01", "42703"]);
+/** Postgres `undefined_table`. */
+const UNDEFINED_TABLE = "42P01";
 
 function pgCode(error: unknown): string | undefined {
   const e = error as { code?: string; cause?: { code?: string } };
@@ -92,7 +94,9 @@ async function clearRowsLeftByPreviousRelease(
       if (outcome === "cleared") summary.cleared += 1;
       else if (outcome === "no-table") summary.skipped += 1;
     } catch (error) {
-      if (VANISHED_CODES.has(pgCode(error) ?? "")) {
+      // Only a missing table means the entity went away under the clear-up;
+      // a missing column is a fault, counted and logged.
+      if (pgCode(error) === UNDEFINED_TABLE) {
         summary.skipped += 1;
         continue;
       }
