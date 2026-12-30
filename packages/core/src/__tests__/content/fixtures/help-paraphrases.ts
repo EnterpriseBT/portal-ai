@@ -539,6 +539,22 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     query: "job stuck in pending",
     expect: "troubleshooting:my-job-says-pending-and-hasn-t-started",
   },
+  // #1480: the commit's refusal, in its own words and the user's.
+  {
+    query: 'The key "contacts" is already used by the connector "Sales 2024"',
+    expect:
+      "troubleshooting:commit-says-an-entity-key-is-already-used-by-another-connector",
+  },
+  {
+    query: "import fails because the entity key is taken",
+    expect:
+      "troubleshooting:commit-says-an-entity-key-is-already-used-by-another-connector",
+  },
+  {
+    query: "duplicate entity key when importing a second spreadsheet",
+    expect:
+      "troubleshooting:commit-says-an-entity-key-is-already-used-by-another-connector",
+  },
 ];
 
 /** Queries nothing in the help content covers: each must return no match. */

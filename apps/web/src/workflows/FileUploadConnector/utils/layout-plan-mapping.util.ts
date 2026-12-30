@@ -1,6 +1,8 @@
 import {
+  KEY_MAX_LENGTH,
   reconcileCellValueFields,
   segmentsAreUserAuthored,
+  sourceFieldToNormalizedKey,
 } from "@portalai/core/contracts";
 import type { LayoutPlan, RegionHint } from "@portalai/core/contracts";
 
@@ -957,30 +959,112 @@ export function overallConfidenceFromPlan(
 }
 
 /**
- * Derive entity-picker options from the parsed workbook. The FileUpload
- * connector always creates a brand-new ConnectorInstance, so there are no
- * pre-existing DB-backed entities to choose from — every option is staged
- * with the sheet name as its label and the sheet id as its value. The
- * region-binding step then assigns one entity per sheet by default while
- * still letting users redirect a region to a different sheet's entity.
+ * #1480: an entity key from a name. The one derivation call in this file, so
+ * a shared label-to-key derivation can replace it in one place. Always a
+ * valid key (`^[a-z][a-z0-9_]*$`, at most 58 characters): a leading digit
+ * gets `f_`, and a name with nothing usable gives `field`.
+ */
+function entityKeyFrom(name: string): string {
+  return sourceFieldToNormalizedKey(name);
+}
+
+/** A spreadsheet's default tab name (`Sheet1`), which says nothing on its own. */
+const GENERIC_TAB_KEY = /^sheet\d+$/;
+
+/** `base` with `_<n>`, clipped so the result stays a valid key length. */
+function withSuffix(base: string, n: number): string {
+  const suffix = `_${n}`;
+  return `${base.slice(0, KEY_MAX_LENGTH - suffix.length).replace(/_+$/, "")}${suffix}`;
+}
+
+/**
+ * #1480: the entity key a tab proposes. Entity keys are unique across the
+ * organization, so a sheet's id (`sheet_0_sheet1`, the same in every
+ * spreadsheet) can't be one. In order: the tab name's key, if it's free and
+ * isn't a generic default name; else the workbook name plus the tab; else
+ * that with `_2`, `_3`…
+ */
+function sheetEntityKey(
+  tabName: string,
+  workbookName: string | undefined,
+  taken: ReadonlySet<string>
+): string {
+  const tabKey = entityKeyFrom(tabName);
+  if (!GENERIC_TAB_KEY.test(tabKey) && !taken.has(tabKey)) return tabKey;
+  const base = workbookName
+    ? entityKeyFrom(`${workbookName} ${tabName}`)
+    : tabKey;
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const key = withSuffix(base, n);
+    if (!taken.has(key)) return key;
+  }
+}
+
+/**
+ * Derive entity-picker options from the parsed workbook: one staged option
+ * per sheet, labelled with the sheet's name. Its value is the entity key the
+ * new entity gets (#1480), free in the organization given `takenKeys` (the
+ * keys in use there, from `keys-in-use`) and distinct within the workbook.
+ * The region-binding step lets users bind a region to any sheet's entity.
  */
 export function entityOptionsFromWorkbook(
-  workbook: Workbook | null
+  workbook: Workbook | null,
+  opts: { workbookName?: string; takenKeys?: ReadonlySet<string> } = {}
 ): EntityOption[] {
   if (!workbook) return [];
-  return workbook.sheets.map((sheet) => ({
-    value: sheet.id,
-    label: sheet.name,
-    source: "staged" as const,
-  }));
+  const taken = new Set(opts.takenKeys ?? []);
+  return workbook.sheets.map((sheet) => {
+    const key = sheetEntityKey(sheet.name, opts.workbookName, taken);
+    taken.add(key);
+    return { value: key, label: sheet.name, source: "staged" as const };
+  });
+}
+
+/**
+ * #1480: the keys to ask `keys-in-use` about (with numbered variants) before
+ * building the options: each tab's own key and its workbook-plus-tab key.
+ */
+export function sheetEntityKeyCandidates(
+  workbook: Workbook | null,
+  workbookName?: string
+): string[] {
+  if (!workbook) return [];
+  const keys = new Set<string>();
+  for (const sheet of workbook.sheets) {
+    keys.add(entityKeyFrom(sheet.name));
+    if (workbookName) keys.add(entityKeyFrom(`${workbookName} ${sheet.name}`));
+  }
+  return [...keys];
+}
+
+/**
+ * #1480: the commit's `entityLabels`: for each entity a region targets that
+ * the commit creates (a staged option), the label the user sees for it.
+ */
+export function entityLabelsForRegions(
+  drafts: Pick<RegionDraft, "targetEntityDefinitionId">[],
+  options: EntityOption[]
+): Record<string, string> {
+  const staged = new Map(
+    options.filter((o) => o.source === "staged").map((o) => [o.value, o.label])
+  );
+  const labels: Record<string, string> = {};
+  for (const draft of drafts) {
+    const key = draft.targetEntityDefinitionId;
+    if (key === null) continue;
+    const label = staged.get(key);
+    if (label !== undefined) labels[key] = label;
+  }
+  return labels;
 }
 
 /**
  * Merge sheet-derived options with user-staged extras. Staged entries that
- * collide on `value` with a sheet option are dropped — sheet-derived options
- * win because the sheet ids are stable across re-parses while the user's
- * arbitrary key may overlap accidentally. Order: sheet options first, then
- * staged extras in insertion order.
+ * collide on `value` (the entity key) with a sheet option are dropped:
+ * sheet-derived options win, since regions may already target their keys,
+ * while the user's own key may overlap by accident. Order: sheet options
+ * first, then staged extras in insertion order.
  */
 export function mergeStagedEntityOptions(
   sheetOptions: EntityOption[],

@@ -30,18 +30,21 @@ import { GoogleSheetsRegionDrawingStep } from "./GoogleSheetsRegionDrawingStep.c
 import { GoogleSheetsReviewStep } from "./GoogleSheetsReviewStep.component";
 import {
   GOOGLE_SHEETS_WORKFLOW_STEPS,
+  selectSheetResponseToWorkbook,
   useGoogleSheetsWorkflow,
 } from "./utils/google-sheets-workflow.util";
 import type { GoogleSheetsWorkflowCallbacks } from "./utils/google-sheets-workflow.util";
 import { useOAuthPopupAuthorize } from "../../utils/oauth-popup.util";
 import { apiOrigin } from "../../utils/api-origin.util";
 import {
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   overallConfidenceFromPlan,
   planRegionsToDrafts,
   preserveUserRegionConfig,
   regionDraftsToHints,
+  sheetEntityKeyCandidates,
 } from "../FileUploadConnector/utils/layout-plan-mapping.util";
 import {
   buildIdentityUpdater,
@@ -118,6 +121,17 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
 
   // Staged entities created via "+ Create new entity" in the editor.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
+  // #1480: what the sheet options' keys are derived against: the name the
+  // connector commits with, and the organization's keys in use, looked up
+  // before the workbook is handed back so the picker never shows a key that
+  // is already taken.
+  const [sheetKeyContext, setSheetKeyContext] = useState<{
+    workbookName?: string;
+    takenKeys?: ReadonlySet<string>;
+  }>({});
+  const { validateEntityKey, loadTakenKeys } = useEntityKeyAvailability();
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
   /** The picked spreadsheet's name, shown while its contents load. */
   const [pickedLabel, setPickedLabel] = useState<string | null>(null);
   const handleCreateEntity = useCallback(
@@ -144,9 +158,17 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
       // the user-recognizable spreadsheet name on the connector card
       // (rather than the opaque spreadsheetId fallback).
       spreadsheetTitleRef.current = res.title;
+      const workbookName = generatedConnectorName(res.title, "Google Sheets");
+      const takenKeys = await loadTakenKeys(
+        sheetEntityKeyCandidates(
+          selectSheetResponseToWorkbook(res, spreadsheetId),
+          workbookName
+        )
+      );
+      setSheetKeyContext({ workbookName, takenKeys });
       return res;
     },
-    [selectSheetMutate]
+    [selectSheetMutate, loadTakenKeys]
   );
 
   const runInterpret: GoogleSheetsWorkflowCallbacks["runInterpret"] =
@@ -182,6 +204,10 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
           "Google Sheets"
         ),
         plan,
+        entityLabels: entityLabelsForRegions(
+          plan.regions,
+          entityOptionsRef.current
+        ),
         connectorInstanceId: ciId,
       });
       // Fire-and-forget cache invalidation: when the worker terminates,
@@ -248,6 +274,7 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
     spreadsheetTitleRef.current = "Google Sheets";
     setPickedLabel(null);
     setStagedEntities([]);
+    setSheetKeyContext({});
     workflow.reset();
     onClose();
   }, [workflow, onClose]);
@@ -323,17 +350,18 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
 
-  // #1480: the org-wide key check behind "+ Create new entity".
-  const { validateEntityKey } = useEntityKeyAvailability();
-
   const entityOptions = useMemo(
     () =>
       mergeStagedEntityOptions(
-        entityOptionsFromWorkbook(workflow.workbook),
+        entityOptionsFromWorkbook(workflow.workbook, sheetKeyContext),
         stagedEntities
       ),
-    [workflow.workbook, stagedEntities]
+    [workflow.workbook, sheetKeyContext, stagedEntities]
   );
+
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   // ── Render ─────────────────────────────────────────────────────────
 

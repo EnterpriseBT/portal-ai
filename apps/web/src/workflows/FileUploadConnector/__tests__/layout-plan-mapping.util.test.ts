@@ -6,8 +6,10 @@ import type { LayoutPlan } from "@portalai/core/contracts";
 
 import {
   draftsToRegions,
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
+  sheetEntityKeyCandidates,
   orphanToDraft,
   overallConfidenceFromPlan,
   planRegionsToDrafts,
@@ -879,11 +881,11 @@ describe("entityOptionsFromWorkbook", () => {
     expect(entityOptionsFromWorkbook(null)).toEqual([]);
   });
 
-  it("produces one staged option per sheet using sheet name as label and id as value", () => {
+  it("produces one staged option per sheet, labelled with the sheet's name and keyed from it (#1480)", () => {
     const options = entityOptionsFromWorkbook(makeWorkbook());
     expect(options).toEqual([
-      { value: "sheet_a", label: "Alpha", source: "staged" },
-      { value: "sheet_b", label: "Beta", source: "staged" },
+      { value: "alpha", label: "Alpha", source: "staged" },
+      { value: "beta", label: "Beta", source: "staged" },
     ]);
   });
 
@@ -903,6 +905,126 @@ describe("entityOptionsFromWorkbook", () => {
   });
 });
 
+describe("entityOptionsFromWorkbook — sheet entity keys (#1480)", () => {
+  const KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
+  const sheet = (id: string, name: string) => ({
+    id,
+    name,
+    rowCount: 1,
+    colCount: 1,
+    cells: [["x"]],
+  });
+
+  it("gives a tab with punctuation a valid key, not its sheet id, labelled with the tab's name", () => {
+    const [option] = entityOptionsFromWorkbook({
+      sheets: [sheet("sheet_0_q3-sales", "Q3-Sales")],
+    });
+    expect(option!.value).toMatch(KEY_PATTERN);
+    expect(option!.value.length).toBeLessThanOrEqual(58);
+    expect(option!.value).not.toBe("sheet_0_q3-sales");
+    expect(option!.label).toBe("Q3-Sales");
+  });
+
+  it("gives a tab named with a leading digit, or with nothing usable, a valid key", () => {
+    const options = entityOptionsFromWorkbook({
+      sheets: [sheet("sheet_0_2024", "2024"), sheet("sheet_1_!!!", "!!!")],
+    });
+    expect(options.map((o) => o.value)).toEqual(["f_2024", "field"]);
+  });
+
+  it("steps a taken tab key to the workbook name plus the tab, then to a numbered suffix", () => {
+    const wb = { sheets: [sheet("s0", "Contacts")] };
+    expect(
+      entityOptionsFromWorkbook(wb, {
+        workbookName: "Q3 Forecast",
+        takenKeys: new Set(["contacts"]),
+      })[0]!.value
+    ).toBe("q3_forecast_contacts");
+    expect(
+      entityOptionsFromWorkbook(wb, {
+        workbookName: "Q3 Forecast",
+        takenKeys: new Set([
+          "contacts",
+          "q3_forecast_contacts",
+          "q3_forecast_contacts_2",
+        ]),
+      })[0]!.value
+    ).toBe("q3_forecast_contacts_3");
+  });
+
+  it("names a generic tab (Sheet1) by the workbook too, even when its own key is free", () => {
+    const [option] = entityOptionsFromWorkbook(
+      { sheets: [sheet("s0", "Sheet1")] },
+      { workbookName: "Q3 Forecast" }
+    );
+    expect(option!.value).toBe("q3_forecast_sheet1");
+    expect(option!.label).toBe("Sheet1");
+  });
+
+  it("keeps a generic tab's own key when there's no workbook name and it's free", () => {
+    const [option] = entityOptionsFromWorkbook({
+      sheets: [sheet("s0", "Sheet1")],
+    });
+    expect(option!.value).toBe("sheet1");
+  });
+
+  it("gives two tabs that normalize alike distinct keys", () => {
+    const options = entityOptionsFromWorkbook({
+      sheets: [sheet("s0", "Q3 Sales"), sheet("s1", "Q3-Sales")],
+    });
+    expect(options.map((o) => o.value)).toEqual(["q3_sales", "q3_sales_2"]);
+  });
+
+  it("keeps a suffixed key within 58 characters", () => {
+    const long = "a".repeat(70);
+    const [option] = entityOptionsFromWorkbook(
+      { sheets: [sheet("s0", long)] },
+      { takenKeys: new Set(["a".repeat(58)]) }
+    );
+    expect(option!.value).toMatch(KEY_PATTERN);
+    expect(option!.value.length).toBeLessThanOrEqual(58);
+    expect(option!.value.endsWith("_2")).toBe(true);
+  });
+});
+
+describe("sheetEntityKeyCandidates (#1480)", () => {
+  it("lists each tab's key and its workbook-plus-tab key, once each", () => {
+    expect(
+      sheetEntityKeyCandidates(makeWorkbook(), "Q3 Forecast").sort()
+    ).toEqual(["alpha", "beta", "q3_forecast_alpha", "q3_forecast_beta"]);
+    expect(sheetEntityKeyCandidates(makeWorkbook()).sort()).toEqual([
+      "alpha",
+      "beta",
+    ]);
+    expect(sheetEntityKeyCandidates(null)).toEqual([]);
+  });
+});
+
+describe("entityLabelsForRegions (#1480)", () => {
+  const region = (target: string | null): RegionDraft => ({
+    id: `r_${target}`,
+    sheetId: "s0",
+    bounds: { startRow: 0, endRow: 1, startCol: 0, endCol: 0 },
+    targetEntityDefinitionId: target,
+  });
+
+  it("maps each staged target to its option's label, skipping DB options and unbound regions", () => {
+    expect(
+      entityLabelsForRegions(
+        [region("contacts"), region("contacts"), region("deals"), region(null)],
+        [
+          {
+            value: "contacts",
+            label: "Header only contacts",
+            source: "staged",
+          },
+          { value: "deals", label: "Deals", source: "db" },
+        ]
+      )
+    ).toEqual({ contacts: "Header only contacts" });
+  });
+});
+
 describe("mergeStagedEntityOptions", () => {
   const sheetOptions = entityOptionsFromWorkbook(makeWorkbook());
 
@@ -916,8 +1038,8 @@ describe("mergeStagedEntityOptions", () => {
       { value: "custom_b", label: "Custom B", source: "staged" },
     ]);
     expect(merged.map((o) => o.value)).toEqual([
-      "sheet_a",
-      "sheet_b",
+      "alpha",
+      "beta",
       "custom_a",
       "custom_b",
     ]);
@@ -925,16 +1047,12 @@ describe("mergeStagedEntityOptions", () => {
 
   it("drops staged entries that collide with a sheet option's value", () => {
     const merged = mergeStagedEntityOptions(sheetOptions, [
-      { value: "sheet_a", label: "Renamed", source: "staged" },
+      { value: "alpha", label: "Renamed", source: "staged" },
       { value: "custom_x", label: "Custom X", source: "staged" },
     ]);
-    expect(merged.map((o) => o.value)).toEqual([
-      "sheet_a",
-      "sheet_b",
-      "custom_x",
-    ]);
+    expect(merged.map((o) => o.value)).toEqual(["alpha", "beta", "custom_x"]);
     // Sheet option keeps its original label.
-    expect(merged.find((o) => o.value === "sheet_a")?.label).toBe("Alpha");
+    expect(merged.find((o) => o.value === "alpha")?.label).toBe("Alpha");
   });
 });
 

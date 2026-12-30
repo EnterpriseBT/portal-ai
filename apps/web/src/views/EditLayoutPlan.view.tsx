@@ -620,8 +620,8 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
   // editor's entity-picker has a matching option for every region the
   // user is editing — otherwise `regionDraftsToHints` reads the
   // `targetEntityDefinitionId` from the draft and the picker can't
-  // find it in `entityOptionsFromWorkbook(workbook)` (sheet-derived
-  // ids), so the field renders empty and the region looks "new".
+  // find it in `entityOptionsFromWorkbook(workbook)` (keys derived from
+  // the tab names), so the field renders empty and the region looks "new".
   React.useEffect(() => {
     if (!editContext?.editable || !editContext.workbookPreview) return;
     if (hydratedFromContextId === editContext.planId) return;

@@ -28,6 +28,7 @@ import { MicrosoftExcelRegionDrawingStep } from "./MicrosoftExcelRegionDrawingSt
 import { MicrosoftExcelReviewStep } from "./MicrosoftExcelReviewStep.component";
 import {
   MICROSOFT_EXCEL_WORKFLOW_STEPS,
+  selectWorkbookResponseToWorkbook,
   useMicrosoftExcelWorkflow,
 } from "./utils/microsoft-excel-workflow.util";
 import type { MicrosoftExcelWorkflowCallbacks } from "./utils/microsoft-excel-workflow.util";
@@ -35,12 +36,14 @@ import { toServerErrorFromUnknown } from "../_shared/spreadsheet/use-spreadsheet
 import { useOAuthPopupAuthorize } from "../../utils/oauth-popup.util";
 import { apiOrigin } from "../../utils/api-origin.util";
 import {
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   overallConfidenceFromPlan,
   planRegionsToDrafts,
   preserveUserRegionConfig,
   regionDraftsToHints,
+  sheetEntityKeyCandidates,
 } from "../FileUploadConnector/utils/layout-plan-mapping.util";
 import {
   buildIdentityUpdater,
@@ -120,6 +123,17 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
 
   // Staged entities created via "+ Create new entity" in the editor.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
+  // #1480: what the sheet options' keys are derived against: the name the
+  // connector commits with, and the organization's keys in use, looked up
+  // before the workbook is handed back so the picker never shows a key that
+  // is already taken.
+  const [sheetKeyContext, setSheetKeyContext] = useState<{
+    workbookName?: string;
+    takenKeys?: ReadonlySet<string>;
+  }>({});
+  const { validateEntityKey, loadTakenKeys } = useEntityKeyAvailability();
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
   const handleCreateEntity = useCallback(
     (key: string, label: string): string => {
       setStagedEntities((prev) => {
@@ -145,9 +159,20 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
         // the user-recognizable workbook name on the connector card
         // (rather than the opaque driveItemId).
         workbookTitleRef.current = res.title || FALLBACK_TITLE;
+        const workbookName = generatedConnectorName(
+          workbookTitleRef.current,
+          FALLBACK_TITLE
+        );
+        const takenKeys = await loadTakenKeys(
+          sheetEntityKeyCandidates(
+            selectWorkbookResponseToWorkbook(res, driveItemId),
+            workbookName
+          )
+        );
+        setSheetKeyContext({ workbookName, takenKeys });
         return res;
       },
-      [selectWorkbookMutate]
+      [selectWorkbookMutate, loadTakenKeys]
     );
 
   const runInterpret: MicrosoftExcelWorkflowCallbacks["runInterpret"] =
@@ -180,6 +205,10 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
         connectorDefinitionId,
         name: generatedConnectorName(workbookTitleRef.current, FALLBACK_TITLE),
         plan,
+        entityLabels: entityLabelsForRegions(
+          plan.regions,
+          entityOptionsRef.current
+        ),
         connectorInstanceId: ciId,
       });
       // Fire-and-forget cache invalidation: when the worker terminates,
@@ -245,6 +274,7 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
     connectorInstanceIdRef.current = null;
     workbookTitleRef.current = FALLBACK_TITLE;
     setStagedEntities([]);
+    setSheetKeyContext({});
     workflow.reset();
     onClose();
   }, [workflow, onClose]);
@@ -334,17 +364,18 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
 
-  // #1480: the org-wide key check behind "+ Create new entity".
-  const { validateEntityKey } = useEntityKeyAvailability();
-
   const entityOptions = useMemo(
     () =>
       mergeStagedEntityOptions(
-        entityOptionsFromWorkbook(workflow.workbook),
+        entityOptionsFromWorkbook(workflow.workbook, sheetKeyContext),
         stagedEntities
       ),
-    [workflow.workbook, stagedEntities]
+    [workflow.workbook, sheetKeyContext, stagedEntities]
   );
+
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   // ── Render ─────────────────────────────────────────────────────────
 

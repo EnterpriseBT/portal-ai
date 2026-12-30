@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,12 +37,14 @@ import {
 import type { FileUploadWorkflowCallbacks } from "./utils/file-upload-workflow.util";
 import type { UploadPhase } from "./utils/file-upload-fixtures.util";
 import {
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   overallConfidenceFromPlan,
   planRegionsToDrafts,
   preserveUserRegionConfig,
   regionDraftsToHints,
+  sheetEntityKeyCandidates,
 } from "./utils/layout-plan-mapping.util";
 import { lockPlanIdentityToRowPosition } from "./utils/lock-identity.util";
 
@@ -476,6 +484,17 @@ export const FileUploadConnectorWorkflow: React.FC<
   // affordance. Sheet-derived options always win on key collisions; see
   // `mergeStagedEntityOptions`.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
+  // #1480: what the sheet options' keys are derived against: the name the
+  // connector commits with, and the organization's keys in use, looked up
+  // before the workbook is handed back so the picker never shows a key that
+  // is already taken.
+  const [sheetKeyContext, setSheetKeyContext] = useState<{
+    workbookName?: string;
+    takenKeys?: ReadonlySet<string>;
+  }>({});
+  const { validateEntityKey, loadTakenKeys } = useEntityKeyAvailability();
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
 
   const handleCreateEntity = useCallback(
     (key: string, label: string): string => {
@@ -559,6 +578,11 @@ export const FileUploadConnectorWorkflow: React.FC<
         parseResult.sheets,
         sourceLabel
       );
+      const workbookName = deriveConnectorInstanceName(files);
+      const takenKeys = await loadTakenKeys(
+        sheetEntityKeyCandidates(converted, workbookName)
+      );
+      setSheetKeyContext({ workbookName, takenKeys });
       workbookRef.current = converted;
       uploadSessionIdRef.current = parseResult.uploadSessionId;
       return {
@@ -566,7 +590,7 @@ export const FileUploadConnectorWorkflow: React.FC<
         uploadSessionId: parseResult.uploadSessionId,
       };
     },
-    [presignMutate, confirmMutate, parseMutate, connectSse]
+    [presignMutate, confirmMutate, parseMutate, connectSse, loadTakenKeys]
   );
 
   const runInterpret: FileUploadWorkflowCallbacks["runInterpret"] = useCallback(
@@ -611,6 +635,10 @@ export const FileUploadConnectorWorkflow: React.FC<
             connectorDefinitionId,
             name: deriveConnectorInstanceName(filesRef.current),
             plan,
+            entityLabels: entityLabelsForRegions(
+              plan.regions,
+              entityOptionsRef.current
+            ),
             uploadSessionId,
           }),
         connect: connectSse,
@@ -677,6 +705,7 @@ export const FileUploadConnectorWorkflow: React.FC<
     uploadSessionIdRef.current = null;
     filesRef.current = [];
     setStagedEntities([]);
+    setSheetKeyContext({});
     workflow.reset();
     onClose();
   }, [workflow, onClose]);
@@ -684,11 +713,15 @@ export const FileUploadConnectorWorkflow: React.FC<
   const entityOptions = useMemo(
     () =>
       mergeStagedEntityOptions(
-        entityOptionsFromWorkbook(workflow.workbook),
+        entityOptionsFromWorkbook(workflow.workbook, sheetKeyContext),
         stagedEntities
       ),
-    [workflow.workbook, stagedEntities]
+    [workflow.workbook, sheetKeyContext, stagedEntities]
   );
+
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   const {
     regionsWithResolvedLabels,
@@ -699,9 +732,6 @@ export const FileUploadConnectorWorkflow: React.FC<
     resolveReferenceOptions,
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
-
-  // #1480: the org-wide key check behind "+ Create new entity".
-  const { validateEntityKey } = useEntityKeyAvailability();
 
   return (
     <FileUploadConnectorWorkflowUI
