@@ -31,7 +31,10 @@ import {
 import type { EntityRecordSelect, EntityRecordInsert } from "../schema/zod.js";
 import { wideTableStatementCache } from "../../services/wide-table-statement.cache.js";
 import { createLogger } from "../../utils/logger.util.js";
-import { wideTableRepo } from "./wide-table.repository.js";
+import {
+  REAP_CLEAR_UP_WINDOW_MS,
+  wideTableRepo,
+} from "./wide-table.repository.js";
 import { EntityRecordCountCache } from "../../services/entity-record-count.cache.js";
 
 /**
@@ -468,11 +471,11 @@ export class EntityRecordsRepository extends Repository<
     const reaped: string[] = [];
     // #1470: every sync reaps, so for a day after the release each one first
     // removes rows of deleted records a previous release left (ensureTable
-    // removes them at any time). A failure here leaves them for the next
-    // clear-up and doesn't stop the reap.
+    // and the hourly search-index sweep remove them for longer). A failure
+    // here leaves them for the next clear-up and doesn't stop the reap.
     try {
       await wideTableRepo.clearRowsOfDeletedRecords(connectorEntityId, client, {
-        onlyWithinReleaseWindow: true,
+        windowMs: REAP_CLEAR_UP_WINDOW_MS,
       });
     } catch (err) {
       logger.warn(

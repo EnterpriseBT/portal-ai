@@ -333,6 +333,21 @@ describe("wide-table-live-rows-only migration (#1470)", () => {
     ]);
   });
 
+  it("leaves entity_records with an index of each entity's deleted records", async () => {
+    const [index] = (await db.execute(sql`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'public'
+        AND tablename = 'entity_records'
+        AND indexname = 'entity_records_entity_deleted_idx'
+    `)) as unknown as Array<{ indexdef: string }>;
+
+    expect(index?.indexdef).toMatch(/USING btree/);
+    expect(index?.indexdef).toMatch(
+      /\(\s*connector_entity_id\s*,\s*deleted\s*\)/
+    );
+    expect(index?.indexdef).toMatch(/WHERE\s+\(?deleted IS NOT NULL\)?/);
+  });
+
   it("changes nothing on a second run", async () => {
     const { userId, organizationId } = await seedOrg("c");
     const t = await seedOldTable(organizationId, userId);

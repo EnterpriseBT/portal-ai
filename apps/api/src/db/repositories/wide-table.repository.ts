@@ -32,7 +32,8 @@ import {
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { assertNoRejectedGeometry } from "../../utils/wide-table-rejection.util.js";
 import { createLogger } from "../../utils/logger.util.js";
-import { withEntityLock } from "../advisory-lock.util.js";
+import { environment } from "../../environment.js";
+import { entityLockKey, withEntityLock } from "../advisory-lock.util.js";
 
 /**
  * Outcome of a wide-table upsert (#316). `repaired` counts rows whose geometry
@@ -244,8 +245,28 @@ const logger = createLogger({ module: "wide-table-repository" });
  */
 const CLEAR_UP_CLOCK_MARGIN_MS = 60 * 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** #1470: how long after the release the clear-up before a reap runs. */
-const CLEAR_UP_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const REAP_CLEAR_UP_WINDOW_MS = DAY_MS;
+
+/**
+ * #1470: how long after the release the other clear-ups run: until the
+ * retention purge has removed every record deleted since the release, and
+ * with it the record's row, plus a day for the purge's daily run. Read when
+ * called, as the purge reads the retention setting.
+ */
+export function untilPurgedClearUpWindowMs(): number {
+  return (environment.ENTITY_RECORD_RETENTION_DAYS + 1) * DAY_MS;
+}
+
+/**
+ * #1470: what a clear-up did. `cleared`: it ran over the entity's table (or
+ * found none). `busy`: the entity's lock was held and `lock: "skip"` was
+ * asked, so it did nothing. `closed`: the window has passed, or no release
+ * time is recorded, so it only read the release time.
+ */
+export type ClearUpOutcome = "cleared" | "busy" | "closed";
 
 let releaseMarkMissingReported = false;
 
@@ -998,26 +1019,14 @@ export class WideTableRepository {
   }
 
   /**
-   * #1470: remove rows of deleted records that a task on the previous release
-   * left behind. A record's delete deletes its row now, but that release's
-   * tasks didn't, for records they deleted after this release's migration
-   * ran (the migration removed every earlier one's row, and records the time
-   * it ran on the function it creates).
-   *
-   * It removes rows of records deleted since the release, on the database
-   * clock, less a margin for a difference between a task's clock and the
-   * database's. With `onlyWithinReleaseWindow` (the clear-up before each
-   * reap) it does so only for a day after the release, and after that day
-   * reads only the release time. Without a release time recorded it reads
-   * only that and does nothing more. It runs under the entity lock, so a
-   * record being brought back in another transaction is seen live once that
-   * transaction commits.
+   * #1470: the release time, when a clear-up of `windowMs` after it is still
+   * open; null once that window has passed or with no release time recorded.
+   * One statement.
    */
-  async clearRowsOfDeletedRecords(
-    connectorEntityId: string,
-    client: DbClient = db,
-    opts: { onlyWithinReleaseWindow?: boolean } = {}
-  ): Promise<void> {
+  async clearUpReleaseTime(
+    windowMs: number,
+    client: DbClient = db
+  ): Promise<number | null> {
     const [mark] = (await (client as typeof db).execute(sql`
       SELECT
         obj_description(
@@ -1034,24 +1043,55 @@ export class WideTableRepository {
           "The release time isn't recorded; rows of deleted records are not cleared"
         );
       }
-      return;
+      return null;
     }
     const release = Number(match[1]);
-    if (
-      opts.onlyWithinReleaseWindow &&
-      Number(mark!.now) >= release + CLEAR_UP_WINDOW_MS
-    ) {
-      return;
-    }
+    return Number(mark!.now) >= release + windowMs ? null : release;
+  }
+
+  /**
+   * #1470: remove rows of deleted records that a task on the previous release
+   * left behind. A record's delete deletes its row now, but that release's
+   * tasks didn't, for records they deleted after this release's migration
+   * ran (the migration removed every earlier one's row, and records the time
+   * it ran on the function it creates).
+   *
+   * For `windowMs` after the release it removes rows of records deleted
+   * since the release, on the database clock, less a margin for a difference
+   * between a task's clock and the database's. After that, or without a
+   * release time recorded, it only reads the release time. It runs under the
+   * entity lock, so a record being brought back in another transaction is
+   * seen live once that transaction commits. With `lock: "skip"` it does
+   * nothing when another transaction holds that lock, rather than wait.
+   */
+  async clearRowsOfDeletedRecords(
+    connectorEntityId: string,
+    client: DbClient,
+    opts: { windowMs: number; lock?: "wait" | "skip" }
+  ): Promise<ClearUpOutcome> {
+    const release = await this.clearUpReleaseTime(opts.windowMs, client);
+    if (release === null) return "closed";
     const quoted = `"${this.tableName(connectorEntityId)}"`;
-    await withEntityLock(client, connectorEntityId, async (tx) => {
+    const clear = async (tx: DbClient): Promise<ClearUpOutcome> => {
       const [table] = (await (tx as typeof db).execute(
         sql`SELECT to_regclass(${quoted}) IS NOT NULL AS "exists"`
       )) as unknown as Array<{ exists: boolean }>;
-      if (!table?.exists) return;
+      if (!table?.exists) return "cleared";
       await this.deleteByConnectorEntity(connectorEntityId, tx, {
         deletedSince: release - CLEAR_UP_CLOCK_MARGIN_MS,
       });
+      return "cleared";
+    };
+    if (opts.lock !== "skip") {
+      return withEntityLock(client, connectorEntityId, clear);
+    }
+    const key = entityLockKey(connectorEntityId);
+    return (client as typeof db).transaction(async (tx) => {
+      const [got] = (await tx.execute(
+        sql`SELECT pg_try_advisory_xact_lock(${key}::bigint) AS "locked"`
+      )) as unknown as Array<{ locked: boolean }>;
+      if (got?.locked !== true) return "busy";
+      return clear(tx as DbClient);
     });
   }
 

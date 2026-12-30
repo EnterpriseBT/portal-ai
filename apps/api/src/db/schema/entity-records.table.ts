@@ -96,5 +96,11 @@ export const entityRecords = pgTable(
     index("entity_records_deleted_purge_idx")
       .on(table.deleted)
       .where(sql`deleted IS NOT NULL`),
+    // #1470: an entity's deleted records, by when they were deleted. The
+    // clear-ups of rows a previous release left read an entity's records
+    // deleted since a time.
+    index("entity_records_entity_deleted_idx")
+      .on(table.connectorEntityId, table.deleted)
+      .where(sql`deleted IS NOT NULL`),
   ]
 );

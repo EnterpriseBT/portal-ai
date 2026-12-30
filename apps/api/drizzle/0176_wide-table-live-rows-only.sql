@@ -35,8 +35,14 @@
 --      portalai_supported_shape ("Applied at <epoch ms>"). An API task still
 --      on the previous release can leave the row of a record it deletes
 --      after that. WideTableRepository.clearRowsOfDeletedRecords removes
---      rows of records deleted since then: each time ensureTable runs, and
---      before each reap for a day after it.
+--      rows of records deleted since then: before each reap for a day after
+--      it; and each time ensureTable runs and in each hourly search-index
+--      sweep, until the retention purge has removed those records
+--      (ENTITY_RECORD_RETENTION_DAYS after it, plus a day). After that each
+--      clear-up only reads the comment.
+--   7. entity_records_entity_deleted_idx indexes each entity's deleted
+--      records by when they were deleted, for those clear-ups. Not
+--      CONCURRENTLY, as 0082: every migration runs in one transaction.
 --
 -- A second run changes nothing, and a table ensureTable already brought to
 -- shape gets only what it lacks. Two live rows for one key, or a row under
@@ -51,7 +57,8 @@
 -- 0173's first DROP INDEX. The DELETEs, the index build and the organization
 -- CHECK's scan each read a table once, and the UPDATEs of steps 4 and 5 read
 -- it once more each per geometry column (their CHECKs read nothing); the run
--- takes seconds at current sizes. Old API tasks still name `deleted` until
+-- takes seconds at current sizes. Step 7's build reads entity_records once
+-- and blocks writes to it until the migration commits. Old API tasks still name `deleted` until
 -- they drain, and those reads and writes fail in that window; a table an old task creates is brought to shape by
 -- ensureTable at the next boot reconcile or that entity's next sync.
 CREATE OR REPLACE FUNCTION portalai_supported_shape(g geometry)
@@ -216,3 +223,5 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "entity_records_entity_deleted_idx" ON "entity_records" USING btree ("connector_entity_id","deleted") WHERE deleted IS NOT NULL;

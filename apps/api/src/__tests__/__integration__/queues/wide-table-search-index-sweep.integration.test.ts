@@ -13,7 +13,14 @@
  * wraps the processor in one.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  jest,
+} from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import postgres from "postgres";
@@ -25,6 +32,8 @@ import {
 } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import { withEntityLock } from "../../../db/advisory-lock.util.js";
+import { WideTableRepository } from "../../../db/repositories/wide-table.repository.js";
+import { environment } from "../../../environment.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import * as schema from "../../../db/schema/index.js";
 import {
@@ -33,6 +42,7 @@ import {
   createUser,
   createOrganization,
 } from "../utils/application.util.js";
+import { asIfReleasedAt } from "../utils/release-mark.util.js";
 
 describe("wide-table search-index sweep (#649)", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -380,5 +390,204 @@ describe("wide-table search-index sweep (#649)", () => {
       failed: 0,
     });
     expect(summary.tablesScanned).toBe(1);
+  });
+
+  describe("rows a previous release left (#1470)", () => {
+    const HOUR = 60 * 60 * 1000;
+    const DAY = 24 * HOUR;
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    /** The id of one of the entity's records that has a row. */
+    async function recordWithRow(entityId: string): Promise<string> {
+      const [row] = (await dbT().execute(
+        sql.raw(`SELECT entity_record_id AS id FROM "er__${entityId}" LIMIT 1`)
+      )) as unknown as Array<{ id: string }>;
+      return row!.id;
+    }
+
+    async function deleteRecord(recordId: string, at: number): Promise<void> {
+      await dbT().execute(
+        sql`UPDATE entity_records SET deleted = ${at} WHERE id = ${recordId}`
+      );
+    }
+
+    async function hasRow(entityId: string, recordId: string) {
+      const rows = (await dbT().execute(
+        sql`SELECT 1 FROM ${sql.identifier(`er__${entityId}`)}
+            WHERE entity_record_id = ${recordId}`
+      )) as unknown as unknown[];
+      return rows.length > 0;
+    }
+
+    /** An entity with no text column, holding one record and its row. */
+    async function plainEntity(): Promise<{ id: string; record: string }> {
+      const now = Date.now();
+      const id = generateId();
+      entities.push(id);
+      await dbT()
+        .insert(schema.connectorEntities)
+        .values({
+          id,
+          organizationId: orgId,
+          connectorInstanceId: instanceId,
+          key: `plain_${generateId().slice(0, 6)}`,
+          label: "Plain",
+          created: now,
+          createdBy: "test",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+      await reconciler.reconcileEntity(id, db);
+      const record = generateId();
+      await dbT()
+        .insert(schema.entityRecords)
+        .values({
+          id: record,
+          organizationId: orgId,
+          connectorEntityId: id,
+          data: {},
+          sourceId: "src-plain",
+          checksum: "c",
+          syncedAt: now,
+          origin: "sync",
+          validationErrors: null,
+          isValid: true,
+          created: now,
+          createdBy: "test",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+      await dbT().execute(
+        sql`INSERT INTO ${sql.identifier(`er__${id}`)}
+            ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id")
+            VALUES (${record}, ${orgId}, ${now}, true, 'src-plain')`
+      );
+      return { id, record };
+    }
+
+    it("within the retention period after the release, removes the row of a record deleted since the release", async () => {
+      const id = await textEntity(2);
+      const left = await recordWithRow(id);
+      const appliedAt = Date.now() - 2 * DAY;
+      let summary!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      await asIfReleasedAt(dbT(), appliedAt, async () => {
+        await deleteRecord(left, appliedAt + HOUR);
+
+        summary = await wideTableSearchIndexSweepProcessor({
+          entityIds: [id],
+        });
+      });
+
+      expect(await hasRow(id, left)).toBe(false);
+      expect(summary).toMatchObject({ cleared: 1, failed: 0 });
+    });
+
+    it("removes such a row from an entity with no text column too", async () => {
+      const { id, record } = await plainEntity();
+      const appliedAt = Date.now() - HOUR;
+      await asIfReleasedAt(dbT(), appliedAt, async () => {
+        await deleteRecord(record, Date.now());
+
+        await wideTableSearchIndexSweepProcessor({ entityIds: [id] });
+      });
+
+      expect(await hasRow(id, record)).toBe(false);
+    });
+
+    it("past the retention period and a day after the release, leaves the row and clears no entity", async () => {
+      const id = await textEntity(2);
+      const left = await recordWithRow(id);
+      const clearUp = jest.spyOn(
+        WideTableRepository.prototype,
+        "clearRowsOfDeletedRecords"
+      );
+      const saved = environment.ENTITY_RECORD_RETENTION_DAYS;
+      environment.ENTITY_RECORD_RETENTION_DAYS = 2;
+      let summary!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      try {
+        const appliedAt = Date.now() - 3 * DAY - HOUR;
+        await asIfReleasedAt(dbT(), appliedAt, async () => {
+          await deleteRecord(left, appliedAt + HOUR);
+
+          summary = await wideTableSearchIndexSweepProcessor({
+            entityIds: [id],
+          });
+        });
+      } finally {
+        environment.ENTITY_RECORD_RETENTION_DAYS = saved;
+      }
+
+      expect(clearUp).not.toHaveBeenCalled();
+      expect(await hasRow(id, left)).toBe(true);
+      expect(summary).toMatchObject({ cleared: 0, failed: 0 });
+    });
+
+    it("a clear-up that fails is counted and logged, and the sweep still builds the entity's index", async () => {
+      const id = await textEntity();
+      await dropIndex(id);
+      jest
+        .spyOn(WideTableRepository.prototype, "clearRowsOfDeletedRecords")
+        .mockRejectedValue(new Error("clear-up failed"));
+
+      let summary!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      await asIfReleasedAt(dbT(), Date.now() - HOUR, async () => {
+        summary = await wideTableSearchIndexSweepProcessor({
+          entityIds: [id],
+        });
+      });
+
+      expect(summary).toMatchObject({ built: 1, cleared: 0, failed: 1 });
+      expect(await indexState(id)).toBe("valid");
+    });
+
+    it("leaves an entity whose lock is held for the next run, which removes the row", async () => {
+      const id = await textEntity(2);
+      const left = await recordWithRow(id);
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const acquired = new Promise<void>((r) => (locked = r));
+      let first!: Awaited<
+        ReturnType<typeof wideTableSearchIndexSweepProcessor>
+      >;
+      await asIfReleasedAt(dbT(), Date.now() - HOUR, async () => {
+        await deleteRecord(left, Date.now());
+        const holder = withEntityLock(db, id, async () => {
+          locked();
+          await held;
+        });
+        await acquired;
+        try {
+          first = await wideTableSearchIndexSweepProcessor({
+            entityIds: [id],
+          });
+          expect(await hasRow(id, left)).toBe(true);
+        } finally {
+          release();
+          await holder;
+        }
+
+        const next = await wideTableSearchIndexSweepProcessor({
+          entityIds: [id],
+        });
+        expect(next).toMatchObject({ cleared: 1, failed: 0 });
+      });
+
+      expect(first).toMatchObject({ cleared: 0, failed: 0 });
+      expect(await hasRow(id, left)).toBe(false);
+    });
   });
 });

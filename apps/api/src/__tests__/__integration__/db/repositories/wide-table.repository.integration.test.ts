@@ -26,7 +26,11 @@ import { sql } from "drizzle-orm";
 
 import { WideTableReconcilerService } from "../../../../services/wide-table-reconciler.service.js";
 import { WideTableStatementCache } from "../../../../services/wide-table-statement.cache.js";
-import { WideTableRepository } from "../../../../db/repositories/wide-table.repository.js";
+import {
+  REAP_CLEAR_UP_WINDOW_MS,
+  WideTableRepository,
+  untilPurgedClearUpWindowMs,
+} from "../../../../db/repositories/wide-table.repository.js";
 import { EntityRecordsRepository } from "../../../../db/repositories/entity-records.repository.js";
 import { EntityRecordCountCache } from "../../../../services/entity-record-count.cache.js";
 import type { DbClient } from "../../../../db/repositories/base.repository.js";
@@ -39,6 +43,7 @@ import {
   createOrganization,
 } from "../../utils/application.util.js";
 import { asIfReleasedAt } from "../../utils/release-mark.util.js";
+import { environment } from "../../../../environment.js";
 
 describe("WideTableRepository integration tests", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -685,27 +690,31 @@ describe("WideTableRepository integration tests", () => {
     return note;
   }
 
-  /** `db`, counting the statements and transactions run through it. */
-  function countingClient(): {
+  /** `inner` (`db` by default), counting the statements and transactions
+   *  run through it. */
+  function countingClient(inner: DbClient = db): {
     client: DbClient;
     statements: () => number;
     transactions: () => number;
   } {
     let statements = 0;
     let transactions = 0;
-    const target = db as unknown as Record<string | symbol, unknown>;
+    const target = inner as unknown as Record<string | symbol, unknown>;
     const client = new Proxy(target, {
       get(t, prop) {
         if (prop === "execute") {
           return (...args: unknown[]) => {
             statements += 1;
-            return (t.execute as (...a: unknown[]) => unknown)(...args);
+            return (t.execute as (...a: unknown[]) => unknown).apply(t, args);
           };
         }
         if (prop === "transaction") {
           return (...args: unknown[]) => {
             transactions += 1;
-            return (t.transaction as (...a: unknown[]) => unknown)(...args);
+            return (t.transaction as (...a: unknown[]) => unknown).apply(
+              t,
+              args
+            );
           };
         }
         return t[prop];
@@ -716,6 +725,57 @@ describe("WideTableRepository integration tests", () => {
       statements: () => statements,
       transactions: () => transactions,
     };
+  }
+
+  /** Run `fn` with the record retention setting at `days`, restored after. */
+  async function withRetentionDays(
+    days: number,
+    fn: () => Promise<void>
+  ): Promise<void> {
+    const saved = environment.ENTITY_RECORD_RETENTION_DAYS;
+    environment.ENTITY_RECORD_RETENTION_DAYS = days;
+    try {
+      await fn();
+    } finally {
+      environment.ENTITY_RECORD_RETENTION_DAYS = saved;
+    }
+  }
+
+  /** Runs `fn`, counting the statements and transactions of every clear-up
+   *  it runs, and what each did. */
+  async function countingClearUps(fn: () => Promise<void>): Promise<{
+    statements: number;
+    transactions: number;
+    outcomes: string[];
+  }> {
+    const original = WideTableRepository.prototype.clearRowsOfDeletedRecords;
+    let statements = 0;
+    let transactions = 0;
+    const outcomes: string[] = [];
+    const spy = jest
+      .spyOn(WideTableRepository.prototype, "clearRowsOfDeletedRecords")
+      .mockImplementation(async function (
+        this: WideTableRepository,
+        id,
+        client,
+        opts
+      ) {
+        const counting = countingClient(client);
+        try {
+          const outcome = await original.call(this, id, counting.client, opts);
+          outcomes.push(outcome);
+          return outcome;
+        } finally {
+          statements += counting.statements();
+          transactions += counting.transactions();
+        }
+      });
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return { statements, transactions, outcomes };
   }
 
   it("within a day of the release, ensureTable removes the row a previous release left for a record deleted since the release", async () => {
@@ -794,6 +854,85 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(live)).toBe(true);
   });
 
+  it("within the retention period and a day after the release, ensureTable still removes the row a previous release left", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 2 * DAY - 12 * HOUR;
+    await withRetentionDays(2, () =>
+      asIfReleasedAt(db, appliedAt, async () => {
+        await deleteRecord(left, appliedAt + HOUR);
+
+        await reconciler.ensureTable(entityId, db);
+      })
+    );
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasRecord(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("past the retention period and a day after the release, ensureTable's clear-up only reads the release time: no lock and no delete", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 3 * DAY - HOUR;
+    let counted!: Awaited<ReturnType<typeof countingClearUps>>;
+    await withRetentionDays(2, () =>
+      asIfReleasedAt(db, appliedAt, async () => {
+        await deleteRecord(left, appliedAt + HOUR);
+
+        counted = await countingClearUps(() =>
+          reconciler.ensureTable(entityId, db)
+        );
+      })
+    );
+
+    expect(counted).toEqual({
+      statements: 1,
+      transactions: 0,
+      outcomes: ["closed"],
+    });
+    expect(await hasWideRow(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("a clear-up that skips a held lock leaves the row while another transaction holds the entity, and removes it after", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - HOUR;
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    const outcomes: string[] = [];
+    try {
+      const otherDb = drizzle(other) as unknown as DbClient;
+      await asIfReleasedAt(db, appliedAt, async () => {
+        await deleteRecord(left, Date.now());
+        await withEntityLock(otherDb, entityId, async () => {
+          outcomes.push(
+            await repo.clearRowsOfDeletedRecords(entityId, db, {
+              windowMs: untilPurgedClearUpWindowMs(),
+              lock: "skip",
+            })
+          );
+          expect(await hasWideRow(left)).toBe(true);
+        });
+        outcomes.push(
+          await repo.clearRowsOfDeletedRecords(entityId, db, {
+            windowMs: untilPurgedClearUpWindowMs(),
+            lock: "skip",
+          })
+        );
+      });
+    } finally {
+      await other.end();
+    }
+
+    expect(outcomes).toEqual(["busy", "cleared"]);
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
   it("more than a day after the release, a clear-up limited to the day after the release only reads the release time: no lock and no delete", async () => {
     const left = generateId();
     const live = generateId();
@@ -804,7 +943,7 @@ describe("WideTableRepository integration tests", () => {
       await deleteRecord(left, appliedAt + 2 * HOUR);
 
       await repo.clearRowsOfDeletedRecords(entityId, counting.client, {
-        onlyWithinReleaseWindow: true,
+        windowMs: REAP_CLEAR_UP_WINDOW_MS,
       });
     });
 
@@ -820,7 +959,9 @@ describe("WideTableRepository integration tests", () => {
     await deleteRecord(left, Date.now() - HOUR);
     const counting = countingClient();
     await asIfReleasedAt(db, null, async () => {
-      await repo.clearRowsOfDeletedRecords(entityId, counting.client);
+      await repo.clearRowsOfDeletedRecords(entityId, counting.client, {
+        windowMs: untilPurgedClearUpWindowMs(),
+      });
     });
 
     expect(counting.statements()).toBe(1);

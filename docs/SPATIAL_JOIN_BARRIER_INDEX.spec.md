@@ -273,7 +273,7 @@ A second run finds no table with `deleted`, and no geometry column without its `
 
 **Release (decided 2026-12-29).** The migration shipped as `0175_wide-table-live-rows-only` (#1459 holds `0174`). Step 5 is added to that same unreleased file. `deleted` is dropped in this release. Wide-table reads and writes from old tasks fail until those tasks drain, and that is accepted; the deploy runs at a quiet time. Before the release, run the pre-release check above on prod: zero wide-table rows whose `organization_id` differs from their entity's.
 
-**Rollback past a day.** A sync removes the wide-table row of a record the previous release deleted only for a day after this release; every `ensureTable` (each deploy's boot reconcile, an entity's creation or reconcile) removes them at any time. So a rollback that keeps the previous release running for more than a day after this release needs, once it ends, a redeploy of this release, or a manual clean-up: remove the wide-table rows of records deleted since this release.
+**Rollback.** A sync removes the wide-table row of a record the previous release deleted only for a day after this release. Every `ensureTable` (each deploy's boot reconcile, an entity's creation or reconcile) and the hourly search-index sweep, which visits every live entity, remove them until the retention purge has removed those records: `ENTITY_RECORD_RETENTION_DAYS` (30 by default) plus a day after this release. After that they only read the release time. A rollback that ends, with this release deployed again, inside that period needs nothing more: every entity is cleared within the hour. One that runs past it needs, once it ends, a manual clean-up: remove the wide-table rows of records deleted since this release.
 
 No seed change.
 

@@ -2,6 +2,10 @@ import { sql } from "drizzle-orm";
 
 import { entityLockKey } from "../../db/advisory-lock.util.js";
 import { db, openLockConnection } from "../../db/client.js";
+import {
+  untilPurgedClearUpWindowMs,
+  wideTableRepo,
+} from "../../db/repositories/wide-table.repository.js";
 import { environment } from "../../environment.js";
 import { trgmIndexName } from "../../services/wide-table-reconciler.service.js";
 import { createLogger } from "../../utils/logger.util.js";
@@ -26,6 +30,9 @@ export interface WideTableSearchIndexSweepSummary {
   deferred: number;
   /** Anything else that failed; logged at warn, retried next run. */
   failed: number;
+  /** #1470: entities whose rows of deleted records a previous release left
+   *  were cleared. */
+  cleared: number;
   durationMs: number;
 }
 
@@ -35,6 +42,65 @@ const VANISHED_CODES = new Set(["42P01", "42703"]);
 function pgCode(error: unknown): string | undefined {
   const e = error as { code?: string; cause?: { code?: string } };
   return e?.code ?? e?.cause?.code;
+}
+
+/**
+ * #1470: until the retention purge has removed every record deleted since
+ * the release, remove each live entity's rows of deleted records a task on
+ * the previous release left, so an entity nothing syncs, edits or reconciles
+ * is cleared within the hour too. Past that, one read of the release time.
+ * An entity whose lock is held is left for the next run, and a failure is
+ * logged and counted, never stopping the sweep.
+ */
+async function clearRowsLeftByPreviousRelease(
+  summary: WideTableSearchIndexSweepSummary,
+  entityIds: string[] | undefined
+): Promise<void> {
+  const windowMs = untilPurgedClearUpWindowMs();
+  let entities: Array<{ id: string }>;
+  try {
+    if ((await wideTableRepo.clearUpReleaseTime(windowMs)) === null) return;
+    const scope = entityIds
+      ? sql`AND ce.id IN (${sql.join(
+          entityIds.map((id) => sql`${id}`),
+          sql`, `
+        )})`
+      : sql``;
+    entities = (await db.execute(sql`
+      SELECT ce.id
+      FROM connector_entities ce
+      WHERE ce.deleted IS NULL
+        AND to_regclass(quote_ident('er__' || ce.id)) IS NOT NULL ${scope}
+      ORDER BY ce.id
+    `)) as unknown as Array<{ id: string }>;
+  } catch (error) {
+    summary.failed += 1;
+    logger.warn(
+      { event: "wide-table.clear-up-failed", error },
+      "Clearing rows of deleted records failed; the next sweep retries"
+    );
+    return;
+  }
+  for (const { id } of entities) {
+    try {
+      const outcome = await wideTableRepo.clearRowsOfDeletedRecords(id, db, {
+        windowMs,
+        lock: "skip",
+      });
+      if (outcome === "cleared") summary.cleared += 1;
+    } catch (error) {
+      summary.failed += 1;
+      logger.warn(
+        {
+          event: "wide-table.clear-up-failed",
+          connectorEntityId: id,
+          code: pgCode(error),
+          error,
+        },
+        "Clearing rows of deleted records failed; the next sweep retries"
+      );
+    }
+  }
 }
 
 /**
@@ -64,6 +130,9 @@ function pgCode(error: unknown): string | undefined {
  * backlog spreads over several hourly runs instead of holding the maintenance
  * worker's single slot. Idempotent: a second run over a converged table does
  * nothing.
+ *
+ * Each run first clears rows a previous release left
+ * (`clearRowsLeftByPreviousRelease`, #1470).
  */
 export const wideTableSearchIndexSweepProcessor = async (opts?: {
   /** Default `WIDE_TABLE_SEARCH_INDEX_SWEEP_MAX_BUILDS`. 0 builds nothing
@@ -85,7 +154,10 @@ export const wideTableSearchIndexSweepProcessor = async (opts?: {
     failed: 0,
     durationMs: 0,
     busy: 0,
+    cleared: 0,
   };
+
+  await clearRowsLeftByPreviousRelease(summary, opts?.entityIds);
 
   // Desired state: every registered text column of a live entity whose table
   // exists. The entity filter mirrors the reconciler's (a deleted entity's

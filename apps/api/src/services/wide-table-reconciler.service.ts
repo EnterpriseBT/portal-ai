@@ -54,6 +54,7 @@ import {
   type WideTableStatementCache,
 } from "./wide-table-statement.cache.js";
 import {
+  untilPurgedClearUpWindowMs,
   wideTableRepo,
   type WideTableRepository,
 } from "../db/repositories/wide-table.repository.js";
@@ -489,7 +490,8 @@ export class WideTableReconcilerService {
   /**
    * Create the empty `er__<entityId>` table if it does not exist, bring an
    * older one to the current shape, and remove rows of records deleted since
-   * this release (#1470). Idempotent.
+   * this release (#1470), until the retention purge has removed those
+   * records. Idempotent.
    */
   async ensureTable(
     connectorEntityId: string,
@@ -526,7 +528,8 @@ export class WideTableReconcilerService {
       await this.healLegacyTombstones(tableName, tx);
       await this.wideTableRepo_.clearRowsOfDeletedRecords(
         connectorEntityId,
-        tx
+        tx,
+        { windowMs: untilPurgedClearUpWindowMs() }
       );
       await (tx as typeof db).execute(
         sql.raw(

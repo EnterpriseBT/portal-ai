@@ -1948,10 +1948,10 @@
             }
           ],
           "isUnique": true,
-          "where": "deleted IS NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "deleted IS NULL",
+          "concurrently": false
         },
         "entity_records_entity_synced_at_idx": {
           "name": "entity_records_entity_synced_at_idx",
@@ -1970,9 +1970,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "entity_records_entity_created_id_idx": {
           "name": "entity_records_entity_created_id_idx",
@@ -1997,10 +1997,10 @@
             }
           ],
           "isUnique": false,
-          "where": "deleted IS NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "deleted IS NULL",
+          "concurrently": false
         },
         "entity_records_entity_is_valid_idx": {
           "name": "entity_records_entity_is_valid_idx",
@@ -2019,9 +2019,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "entity_records_deleted_purge_idx": {
           "name": "entity_records_deleted_purge_idx",
@@ -2034,38 +2034,60 @@
             }
           ],
           "isUnique": false,
-          "where": "deleted IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "deleted IS NOT NULL",
+          "concurrently": false
+        },
+        "entity_records_entity_deleted_idx": {
+          "name": "entity_records_entity_deleted_idx",
+          "columns": [
+            {
+              "expression": "connector_entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "deleted",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "deleted IS NOT NULL",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "entity_records_organization_id_organizations_id_fk": {
           "name": "entity_records_organization_id_organizations_id_fk",
           "tableFrom": "entity_records",
-          "tableTo": "organizations",
           "columnsFrom": [
             "organization_id"
           ],
+          "tableTo": "organizations",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "entity_records_connector_entity_id_connector_entities_id_fk": {
           "name": "entity_records_connector_entity_id_connector_entities_id_fk",
           "tableFrom": "entity_records",
-          "tableTo": "connector_entities",
           "columnsFrom": [
             "connector_entity_id"
           ],
+          "tableTo": "connector_entities",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
