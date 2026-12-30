@@ -165,6 +165,9 @@ layoutPlansRouter.post(
  *       create, the worker rolls back so the client never sees an orphan
  *       connector. The terminal SSE event carries
  *       `LayoutPlanCommitJobResult` (`@portalai/core/models`).
+ *       `entityLabels` (#1480) names each new entity, by key; a target with
+ *       no entry is created with its key as its label, and an existing
+ *       entity keeps its label.
  *     security:
  *       - bearerAuth: []
  *     requestBody:

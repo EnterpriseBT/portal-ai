@@ -246,9 +246,15 @@ export const LayoutPlanCommitDraftRequestBodySchema = z
     plan: LayoutPlanSchema,
     uploadSessionId: z.string().min(1).optional(),
     connectorInstanceId: z.string().min(1).optional(),
+    /**
+     * #1480: the label each new entity is created with, by its key (the
+     * region's `targetEntityDefinitionId`). Used only when the entity is
+     * inserted; a target with no entry falls back to its key.
+     */
+    entityLabels: z.record(z.string(), nameField("Label")).optional(),
   })
   .strict()
-  // #801: the plan's user-authored text becomes the new entities' labels and
+  // #801: the plan's user-authored text becomes the new entities' keys and
   // field-mapping keys. LayoutPlanSchema itself stays unbounded (it also
   // parses stored plans on replay), so the limit is checked here.
   .superRefine((v, ctx) => {
@@ -258,6 +264,19 @@ export const LayoutPlanCommitDraftRequestBodySchema = z
         path: ["plan", ...issue.path],
         message: issue.message,
       });
+    }
+    if (v.entityLabels) {
+      const targets = new Set(
+        v.plan.regions.map((r) => r.targetEntityDefinitionId)
+      );
+      for (const key of Object.keys(v.entityLabels)) {
+        if (targets.has(key)) continue;
+        ctx.addIssue({
+          code: "custom",
+          path: ["entityLabels", key],
+          message: `Label given for "${key}", which no region targets`,
+        });
+      }
     }
   })
   .refine(

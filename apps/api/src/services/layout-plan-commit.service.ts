@@ -110,7 +110,11 @@ export class LayoutPlanCommitService {
     planId: string,
     organizationId: string,
     userId: string,
-    body: { workbook: Workbook | WorkbookData },
+    body: {
+      workbook: Workbook | WorkbookData;
+      /** #1480: a new entity's label, by key; absent keys use the key. */
+      entityLabels?: Record<string, string>;
+    },
     syncOptions: CommitSyncOptions = {}
   ): Promise<LayoutPlanCommitResult> {
     // ── 1. Verify ownership + load plan row ────────────────────────────
@@ -320,7 +324,8 @@ export class LayoutPlanCommitService {
             organizationId,
             connectorInstanceId,
             key: targetId,
-            label: targetId,
+            // #1480: used only on insert; an existing entity keeps its label.
+            label: body.entityLabels?.[targetId] ?? targetId,
             created: Date.now(),
             createdBy: userId,
             updated: null,

@@ -267,6 +267,7 @@ export class LayoutPlanDraftService {
         isExistingInstance,
         plan,
         workbookSource,
+        ...(body.entityLabels ? { entityLabels: body.entityLabels } : {}),
       },
     };
   }
@@ -290,6 +291,7 @@ export class LayoutPlanDraftService {
       connectorInstanceId,
       planId,
       workbookSource,
+      entityLabels,
     } = metadata;
 
     const workbook = await LayoutPlanDraftService.resolveWorkbookBySource(
@@ -314,7 +316,7 @@ export class LayoutPlanDraftService {
       planId,
       organizationId,
       userId,
-      { workbook },
+      { workbook, entityLabels },
       { onProgress, syncedAt: runStartedAt }
     );
 

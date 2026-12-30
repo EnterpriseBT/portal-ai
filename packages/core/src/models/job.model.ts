@@ -372,6 +372,8 @@ export const LayoutPlanCommitMetadataSchema = z.discriminatedUnion("kind", [
     isExistingInstance: z.boolean(),
     plan: z.unknown(),
     workbookSource: LayoutPlanCommitWorkbookSourceSchema,
+    /** #1480: the new entities' labels, by key, from the commit request. */
+    entityLabels: z.record(z.string(), z.string()).optional(),
   }),
   z.object({
     kind: z.literal("recommit"),

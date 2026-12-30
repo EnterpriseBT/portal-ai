@@ -1897,6 +1897,95 @@ describe("Layout Plans Draft Router", () => {
     });
 
     describe("#1480: entity labels", () => {
+      it("a draft commit creates the entity with the label the user typed", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const uploadSessionId = await seedUploadSession(
+          db as Db,
+          organizationId,
+          makeWorkbook(),
+          userId
+        );
+
+        const res = await request(app)
+          .post("/api/layout-plans/commit")
+          .set("Authorization", "Bearer test-token")
+          .send({
+            connectorDefinitionId,
+            name: "Labelled upload",
+            plan: makePlan(emailId, nameId),
+            uploadSessionId,
+            entityLabels: { contacts: "Header only contacts" },
+          });
+        expect(res.status).toBe(202);
+
+        // Run the queued job as the worker would.
+        const [job] = await (db as Db)
+          .select()
+          .from(schema.jobs)
+          .where(eq(schema.jobs.id, res.body.payload.jobId));
+        await layoutPlanCommitProcessor({
+          data: {
+            jobId: job!.id,
+            type: "layout_plan_commit",
+            ...(job!.metadata as object),
+          },
+          attemptsMade: 0,
+          opts: { attempts: 1 },
+          updateProgress: async () => undefined,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any);
+
+        const [entity] = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(
+            eq(
+              connectorEntities.connectorInstanceId,
+              res.body.payload.connectorInstanceId
+            )
+          );
+        expect(entity!.key).toBe("contacts");
+        expect(entity!.label).toBe("Header only contacts");
+      });
+
+      it("a target with no label is created with its key as the label", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const result = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Unlabelled upload",
+          plan: makePlan(emailId, nameId),
+          uploadSessionId: await seedUploadSession(
+            db as Db,
+            organizationId,
+            makeWorkbook(),
+            userId
+          ),
+        });
+        const [entity] = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(eq(connectorEntities.id, result.connectorEntityIds[0]!));
+        expect(entity!.label).toBe("contacts");
+      });
+
       it("a recommit keeps a label the user renamed, and the key", async () => {
         const emailId = await seedColumnDefinition(
           db as Db,
