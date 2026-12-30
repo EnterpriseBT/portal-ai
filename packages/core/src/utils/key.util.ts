@@ -3,8 +3,6 @@ import { sourceFieldToNormalizedKey } from "@portalai/spreadsheet-parsing";
 import { KEY_MAX_LENGTH } from "../contracts/text-limits.contract.js";
 
 /**
- * @keep web forms adopt it in #1481 slice 3
- *
  * The rule every platform key follows (#1481): lowercase letters, digits and
  * underscores, starting with a letter. The contracts still spell the same
  * literal inline; this copy is for forms that check a key before sending it.
@@ -12,8 +10,6 @@ import { KEY_MAX_LENGTH } from "../contracts/text-limits.contract.js";
 export const KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
 
 /**
- * @keep web forms adopt it in #1481 slice 3
- *
  * Turn a label (or name) into the key a form fills in as the user types it
  * (#1481). The result always matches `KEY_PATTERN` and fits
  * `KEY_MAX_LENGTH`, or is `""` when the label has no usable characters, so
@@ -37,8 +33,6 @@ export function labelToKey(text: string): string {
 }
 
 /**
- * @keep web forms adopt it in #1481 slice 3
- *
  * `key`, or `key` + `suffix` when `isReserved(key)`, with the base clipped so
  * the result still fits `KEY_MAX_LENGTH`. A per-object rule on top of
  * `labelToKey` (period sets add `_set`, views `_view`). `""` stays `""`.

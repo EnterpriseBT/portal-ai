@@ -20,13 +20,20 @@ import {
 import type { SelectOption } from "@portalai/core/ui";
 import Alert from "@mui/material/Alert";
 import type { ColumnDataType } from "@portalai/core/models";
-import { sourceLocatorToNormalizedKey } from "@portalai/core/contracts";
+import {
+  sourceFieldToNormalizedKey,
+  sourceLocatorToNormalizedKey,
+} from "@portalai/core/contracts";
 
 import type { ColumnBindingDraft } from "./utils/region-editor.types";
 import type { SearchResult } from "../../api/types";
 import type { ServerError } from "../../utils/api.util";
 import type { FormErrors } from "../../utils/form-validation.util";
 import { FormAlert } from "../../components/FormAlert.component";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../../utils/use-label-key.util";
 
 export interface BindingEditorPopoverUIProps {
   open: boolean;
@@ -211,10 +218,45 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
   );
   // Default normalized key derives from the source field name. Commit uses
   // the same derivation when no override is set, so what the user sees here
-  // is what gets written unless they edit it.
-  const derivedNormalizedKey =
-    derivedNormalizedKeyProp ??
-    sourceLocatorToNormalizedKey(draft.sourceLocator);
+  // is what gets written unless they edit it. #1481: with a name input, the
+  // default comes from the name being typed.
+  const derivedNormalizedKey = nameField
+    ? sourceFieldToNormalizedKey(draft.sourceField ?? "")
+    : (derivedNormalizedKeyProp ??
+      sourceLocatorToNormalizedKey(draft.sourceLocator));
+
+  // #1481: a synthetic binding's key follows its name until edited, through
+  // the import's own derivation (replayed plans derive keys with it). A
+  // saved override isn't following.
+  const labelKey = useLabelKey({
+    resetToken: `${open}:${draft.sourceLocator}`,
+    locked: !nameField,
+    derive: sourceFieldToNormalizedKey,
+  });
+  const { keyEdited } = labelKey;
+  const hasName = nameField !== undefined;
+  const draftKey = draft.normalizedKey ?? "";
+  const draftName = draft.sourceField ?? "";
+  React.useEffect(() => {
+    if (!open || !hasName) return;
+    if (draftKey && draftKey !== sourceFieldToNormalizedKey(draftName)) {
+      keyEdited(draftKey);
+    }
+  }, [open, hasName, draftKey, draftName, keyEdited]);
+
+  const handleNameChange = (value: string) => {
+    const key = labelKey.keyForLabel(value);
+    onChange(
+      key === undefined
+        ? { sourceField: value }
+        : { sourceField: value, normalizedKey: key }
+    );
+  };
+
+  const handleKeyChange = (value: string) => {
+    keyEdited(value);
+    onChange({ normalizedKey: value });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,7 +318,7 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
               inputRef={nameInputRef}
               label={nameField.label}
               value={draft.sourceField ?? ""}
-              onChange={(e) => onChange({ sourceField: e.target.value })}
+              onChange={(e) => handleNameChange(e.target.value)}
               disabled={isExcluded}
               helperText={nameField.helperText}
               fullWidth
@@ -344,12 +386,14 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
           <TextInput
             label="Normalized key"
             value={draft.normalizedKey ?? ""}
-            onChange={(e) => onChange({ normalizedKey: e.target.value })}
+            onChange={(e) => handleKeyChange(e.target.value)}
             disabled={isExcluded}
             error={!!errors.normalizedKey}
             helperText={
               errors.normalizedKey ??
-              `Defaults to the normalised source name ("${derivedNormalizedKey}"). Edit to override.`
+              (labelKey.following
+                ? KEY_FOLLOWS_LABEL_HELPER
+                : `Defaults to the normalised source name ("${derivedNormalizedKey}"). Edit to override.`)
             }
             slotProps={{
               htmlInput: {

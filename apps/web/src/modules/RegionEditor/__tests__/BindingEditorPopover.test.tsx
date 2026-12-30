@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom";
+import React from "react";
 import { jest } from "@jest/globals";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,6 +12,7 @@ import {
 import { BindingEditorPopoverUI } from "../BindingEditorPopover.component";
 import type { BindingEditorPopoverUIProps } from "../BindingEditorPopover.component";
 import type { ColumnBindingDraft } from "../utils/region-editor.types";
+import { itKeepsTheKeyFollowingTheLabel } from "../../../__tests__/key-follows-label.util";
 
 const baseBinding: ColumnBindingDraft = {
   sourceLocator: "header:Email",
@@ -219,7 +221,11 @@ describe("BindingEditorPopoverUI — synthetic locator (pivot / cellValueField)"
     });
     const input = screen.getByLabelText(/axis name/i);
     fireEvent.change(input, { target: { value: "captured_at" } });
-    expect(onChange).toHaveBeenCalledWith({ sourceField: "captured_at" });
+    // #1481: the key still follows the name, so it changes with it.
+    expect(onChange).toHaveBeenCalledWith({
+      sourceField: "captured_at",
+      normalizedKey: "captured_at",
+    });
   });
 
   test("autofocuses the nameField input after the popover opens", async () => {
@@ -367,5 +373,82 @@ describe("BindingEditorPopoverUI — roles (#795)", () => {
       { withTheme: true }
     );
     await expectNoAxeViolations(await screen.findByRole("dialog"));
+  });
+});
+
+describe("BindingEditorPopoverUI — key follows the axis name (#1481)", () => {
+  const pivot: ColumnBindingDraft = {
+    ...baseBinding,
+    sourceLocator: "pivot:pivot-1",
+    sourceField: "",
+    normalizedKey: "",
+  };
+
+  /** Holds the draft as ReviewStep does, re-seeded each time it opens. */
+  const Harness = ({
+    open,
+    initial = pivot,
+  }: {
+    open: boolean;
+    initial?: ColumnBindingDraft;
+  }) => {
+    const [draft, setDraft] = React.useState(initial);
+    const [seededFor, setSeededFor] = React.useState(open);
+    if (open !== seededFor) {
+      setSeededFor(open);
+      if (open) setDraft(initial);
+    }
+    return (
+      <BindingEditorPopoverUI
+        open={open}
+        anchorEl={document.body}
+        binding={initial}
+        draft={draft}
+        errors={{}}
+        serverError={null}
+        columnDefinitionSearch={makeSearchStub()}
+        nameField={{ label: "Axis name" }}
+        onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+        onApply={jest.fn()}
+        onCancel={jest.fn()}
+      />
+    );
+  };
+
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(<Harness open />);
+      return (open) => rerender(<Harness open={open} />);
+    },
+    label: () => screen.getByRole("textbox", { name: /^Axis name/ }),
+    key: () => screen.getByRole("textbox", { name: /^Normalized key/ }),
+    // The import's own derivation, which replayed plans depend on.
+    derivedKey: "f_2024_caf_sales",
+  });
+
+  test("shows the default from the name being typed", () => {
+    render(<Harness open />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Axis name/ }), {
+      target: { value: "Captured At" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /^Normalized key/ }), {
+      target: { value: "when" },
+    });
+    expect(screen.getByText(/"captured_at"/)).toBeInTheDocument();
+  });
+
+  test("leaves a saved override alone when the name changes", () => {
+    render(
+      <Harness
+        open
+        initial={{ ...pivot, sourceField: "Month", normalizedKey: "period" }}
+      />
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: /^Axis name/ }), {
+      target: { value: "Quarter" },
+    });
+    expect(
+      screen.getByRole("textbox", { name: /^Normalized key/ })
+    ).toHaveValue("period");
   });
 });

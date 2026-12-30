@@ -6,6 +6,10 @@ import type { SelectOption } from "@portalai/core/ui";
 import { BindingEditorPopoverUI } from "../BindingEditorPopover.component";
 import type { BindingEditorPopoverUIProps } from "../BindingEditorPopover.component";
 import type { ColumnBindingDraft } from "../utils/region-editor.types";
+import {
+  editKeyThenLabel,
+  typeLabel,
+} from "../../../stories/key-follows-label.play";
 
 const baseBinding: ColumnBindingDraft = {
   sourceLocator: "header:Email",
@@ -64,6 +68,8 @@ const AnchorHarness: React.FC<{
   referenceFieldOptions?: BindingEditorPopoverUIProps["referenceFieldOptions"];
   errors?: BindingEditorPopoverUIProps["errors"];
   serverError?: BindingEditorPopoverUIProps["serverError"];
+  titleOverride?: BindingEditorPopoverUIProps["titleOverride"];
+  nameField?: BindingEditorPopoverUIProps["nameField"];
 }> = ({
   initialDraft,
   columnDefinitionType,
@@ -72,6 +78,8 @@ const AnchorHarness: React.FC<{
   referenceFieldOptions,
   errors = {},
   serverError = null,
+  titleOverride,
+  nameField,
 }) => {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -98,6 +106,8 @@ const AnchorHarness: React.FC<{
         referenceFieldOptions={referenceFieldOptions}
         errors={errors}
         serverError={serverError}
+        titleOverride={titleOverride}
+        nameField={nameField}
         onChange={(patch) => {
           setDraft((prev) => ({ ...prev, ...patch }));
           fn()(patch);
@@ -195,4 +205,54 @@ export const ServerErrorAlert: Story = {
       code: "LAYOUT_PLAN_INVALID_REFERENCE",
     },
   },
+};
+
+/** #1481: a pivot axis, whose name the user types. */
+const PIVOT = {
+  initialDraft: {
+    ...baseBinding,
+    sourceLocator: "pivot:pivot-1",
+    sourceField: "",
+    normalizedKey: "",
+  },
+  titleOverride: { primary: "Pivot axis", kind: "Pivot axis" },
+  nameField: { label: "Axis name" },
+  columnDefinitionType: "string" as const,
+};
+
+/** #1481: typing "2024 Café Sales" fills in the key the import derives. */
+export const PivotKeyFollowsName: Story = {
+  args: PIVOT,
+  play: typeLabel(/^Axis name/),
+};
+
+/** #1481: after the key is edited, more typing in the name leaves it alone. */
+export const PivotKeyEdited: Story = {
+  args: PIVOT,
+  play: editKeyThenLabel(/^Axis name/, /^Normalized key/),
+};
+
+/** #1481: a saved override isn't following: renaming leaves it alone. */
+export const PivotSavedOverride: Story = {
+  args: {
+    ...PIVOT,
+    initialDraft: {
+      ...PIVOT.initialDraft,
+      sourceField: "Month",
+      normalizedKey: "period",
+    },
+  },
+  play: typeLabel(/^Axis name/, " of year"),
+};
+
+/** #1481: another binding in the region uses the key. */
+export const PivotKeyTaken: Story = {
+  args: {
+    ...PIVOT,
+    errors: {
+      normalizedKey:
+        "Duplicate normalizedKey override — conflicts with another binding.",
+    },
+  },
+  play: typeLabel(/^Axis name/, "Email"),
 };

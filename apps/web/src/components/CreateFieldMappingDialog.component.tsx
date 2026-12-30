@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 
 import { z } from "zod";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import Switch from "@mui/material/Switch";
+import TextField from "@mui/material/TextField";
 import { keyField } from "@portalai/core/contracts";
 import type { FieldMappingCreateRequestBody } from "@portalai/core/contracts";
 import {
@@ -11,9 +14,7 @@ import {
   Stack,
 } from "@portalai/core/ui";
 import type { SelectOption } from "@portalai/core/ui";
-import FormControlLabel from "@mui/material/FormControlLabel";
-import Switch from "@mui/material/Switch";
-import TextField from "@mui/material/TextField";
+import { KEY_PATTERN } from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import type { ServerError } from "../utils/api.util";
@@ -25,6 +26,10 @@ import {
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 import { getTypeConfig } from "../utils/column-definition-form.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../utils/use-label-key.util";
 
 // ── Validation ──────────────────────────────────────────────────────
 
@@ -32,7 +37,7 @@ const CreateFieldMappingFormSchema = z.object({
   connectorEntityId: z.string().min(1, "Connector entity is required"),
   sourceField: z.string().trim().min(1, "Source field is required"),
   normalizedKey: keyField("Normalized key").regex(
-    /^[a-z][a-z0-9_]*$/,
+    KEY_PATTERN,
     "Must be lowercase alphanumeric with underscores, starting with a letter"
   ),
   isPrimaryKey: z.boolean(),
@@ -44,7 +49,6 @@ interface CreateFieldMappingFormState {
   connectorEntityId: string;
   sourceField: string;
   normalizedKey: string;
-  normalizedKeyManuallyEdited: boolean;
   isPrimaryKey: boolean;
   required: boolean;
   defaultValue: string;
@@ -58,7 +62,6 @@ const INITIAL_FORM: CreateFieldMappingFormState = {
   connectorEntityId: "",
   sourceField: "",
   normalizedKey: "",
-  normalizedKeyManuallyEdited: false,
   isPrimaryKey: false,
   required: false,
   defaultValue: "",
@@ -67,14 +70,6 @@ const INITIAL_FORM: CreateFieldMappingFormState = {
   refNormalizedKey: null,
   refEntityKey: null,
 };
-
-function toSnakeCase(s: string): string {
-  return s
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "");
-}
 
 function validateForm(form: CreateFieldMappingFormState): FormErrors {
   const result = validateWithSchema(CreateFieldMappingFormSchema, {
@@ -123,6 +118,8 @@ export const CreateFieldMappingDialog: React.FC<
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const connectorEntityRef = useDialogAutoFocus(open);
+  // #1481: the normalized key follows the source field until it's edited.
+  const labelKey = useLabelKey({ resetToken: open });
 
   const typeConfig = getTypeConfig(columnDefinitionType);
 
@@ -139,20 +136,15 @@ export const CreateFieldMappingDialog: React.FC<
     value: CreateFieldMappingFormState[K]
   ) => {
     let next = { ...form, [field]: value };
-    // Auto-suggest normalizedKey from sourceField when not manually edited
-    if (
-      field === "sourceField" &&
-      typeof value === "string" &&
-      !next.normalizedKeyManuallyEdited
-    ) {
-      const suggested = toSnakeCase(value);
-      next = { ...next, normalizedKey: suggested };
+    if (field === "sourceField" && typeof value === "string") {
+      const key = labelKey.keyForLabel(value);
+      if (key !== undefined) next = { ...next, normalizedKey: key };
     }
-    if (field === "normalizedKey") {
-      next = { ...next, normalizedKeyManuallyEdited: true };
+    if (field === "normalizedKey" && typeof value === "string") {
+      labelKey.keyEdited(value);
     }
     setForm(next);
-    if (touched[field]) {
+    if (touched[field] || (field === "sourceField" && touched.normalizedKey)) {
       setErrors(validateForm(next));
     }
   };
@@ -275,7 +267,7 @@ export const CreateFieldMappingDialog: React.FC<
           error={touched.normalizedKey && !!errors.normalizedKey}
           helperText={
             (touched.normalizedKey && errors.normalizedKey) ||
-            "Auto-suggested from source field"
+            (labelKey.following ? KEY_FOLLOWS_LABEL_HELPER : undefined)
           }
           slotProps={{
             htmlInput: {

@@ -3,8 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { labelToKey } from "@portalai/core/utils";
 
 /**
- * @keep forms adopt it in #1481 slice 3
- *
  * The key field's helper text while its key follows the label (#1481). Once
  * the user edits the key, the form shows its own hint instead.
  */
@@ -16,8 +14,6 @@ export type LabelKeyEvent =
   | { type: "reset"; locked: boolean };
 
 /**
- * @keep forms adopt it in #1481 slice 3
- *
  * Whether the key follows the label after `event`: a typed key stops it, a
  * cleared key starts it again, and a reset follows unless the form edits an
  * existing object.
@@ -48,8 +44,6 @@ export interface LabelKeyBinding {
 }
 
 /**
- * @keep forms adopt it in #1481 slice 3
- *
  * The key follows the label as the user types it, until they edit the key
  * (#1481). The form keeps its own label and key state: on a label change it
  * sets the key to `keyForLabel(label)` when that's defined, and on a key

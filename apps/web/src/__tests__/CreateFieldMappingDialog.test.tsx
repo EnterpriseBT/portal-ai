@@ -10,6 +10,8 @@ const {
 } = await import("./test-utils");
 const { CreateFieldMappingDialog } =
   await import("../components/CreateFieldMappingDialog.component");
+const { itKeepsTheKeyFollowingTheLabel } =
+  await import("./key-follows-label.util");
 
 const defaultProps = {
   open: true,
@@ -507,5 +509,31 @@ describe("CreateFieldMappingDialog — length limits (#801)", () => {
     ).toBeInTheDocument();
     expect(key).toHaveAttribute("aria-invalid", "true");
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("CreateFieldMappingDialog — key follows the source field (#1481)", () => {
+  // The connector entity comes first, so it keeps the first focus.
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(
+        <CreateFieldMappingDialog {...defaultProps} />
+      );
+      return (open) =>
+        rerender(<CreateFieldMappingDialog {...defaultProps} open={open} />);
+    },
+    label: () => screen.getByRole("textbox", { name: /^Source Field/ }),
+    key: () => screen.getByRole("textbox", { name: /^Normalized Key/ }),
+    focusesLabel: false,
+  });
+
+  it("clips a long source field to the key limit", () => {
+    render(<CreateFieldMappingDialog {...defaultProps} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Source Field/ }), {
+      target: { value: "a".repeat(80) },
+    });
+    expect(
+      screen.getByRole("textbox", { name: /^Normalized Key/ })
+    ).toHaveValue("a".repeat(58));
   });
 });
