@@ -157,6 +157,58 @@ describe("useEntityKeyAvailability (#1480)", () => {
       );
     });
 
+    it("a re-pick keeps the current context until its lookup succeeds, and after its workbook fails to load", async () => {
+      keysInUseMock.mockResolvedValue(inUse("contacts"));
+      const { result } = renderHook(() => useEntityKeyAvailability());
+      await act(() =>
+        result.current.startSheetKeyPick()(workbook("Contacts"), "Sales")
+      );
+
+      // The re-pick claims, then its workbook fetch fails: apply never runs.
+      act(() => {
+        result.current.startSheetKeyPick();
+      });
+
+      expect(result.current.sheetKeyContext.workbookName).toBe("Sales");
+      expect([...result.current.sheetKeyContext.takenKeys!]).toEqual([
+        "contacts",
+      ]);
+    });
+
+    it("a re-pick of the same workbook whose key lookup fails keeps the current context", async () => {
+      keysInUseMock.mockResolvedValueOnce(inUse("contacts"));
+      const { result } = renderHook(() => useEntityKeyAvailability());
+      await act(() =>
+        result.current.startSheetKeyPick()(workbook("Contacts"), "Sales")
+      );
+
+      keysInUseMock.mockRejectedValueOnce(new Error("network down"));
+      await act(() =>
+        result.current.startSheetKeyPick()(workbook("Contacts"), "Sales")
+      );
+
+      expect(result.current.sheetKeyContext.workbookName).toBe("Sales");
+      expect([...result.current.sheetKeyContext.takenKeys!]).toEqual([
+        "contacts",
+      ]);
+    });
+
+    it("a pick of another workbook whose key lookup fails derives against its own name, nothing taken", async () => {
+      keysInUseMock.mockResolvedValueOnce(inUse("contacts"));
+      const { result } = renderHook(() => useEntityKeyAvailability());
+      await act(() =>
+        result.current.startSheetKeyPick()(workbook("Contacts"), "Sales")
+      );
+
+      keysInUseMock.mockRejectedValueOnce(new Error("network down"));
+      await act(() =>
+        result.current.startSheetKeyPick()(workbook("Deals"), "Pipeline")
+      );
+
+      expect(result.current.sheetKeyContext.workbookName).toBe("Pipeline");
+      expect([...result.current.sheetKeyContext.takenKeys!]).toEqual([]);
+    });
+
     it("leaves the connector's own keys out of the taken keys", async () => {
       keysInUseMock.mockResolvedValue({
         inUse: [

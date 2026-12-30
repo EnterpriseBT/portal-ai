@@ -38,9 +38,12 @@ type ApplySheetKeyPick = (
  *   connector whose entity holds it.
  * - `startSheetKeyPick` claims a pick before its workbook is fetched, and
  *   returns the function that looks up the keys the workbook's sheets could
- *   take. That sets `sheetKeyContext` only if no later pick has started and
- *   its `signal` isn't aborted, so a slow first pick can't overwrite a
- *   second. `resetSheetKeyContext` clears it when the workflow resets.
+ *   take. That replaces `sheetKeyContext` only if no later pick has started
+ *   and its `signal` isn't aborted, so a slow first pick can't overwrite a
+ *   second. Until then the current context stays: a pick whose workbook
+ *   never loads changes nothing, and a failed lookup for the same workbook
+ *   keeps its context. `resetSheetKeyContext` clears it when the workflow
+ *   resets.
  * - `loadTakenKeys` gets every key in use among the candidates, and their
  *   numbered variants (`<key>_<n>`), so a sheet's key can step to a free
  *   suffix. A failed lookup counts as nothing taken: the commit is still
@@ -67,36 +70,43 @@ export function useEntityKeyAvailability(): {
     [keysInUse]
   );
 
-  const loadTakenKeys = useCallback(
+  // Throws when the lookup fails; `loadTakenKeys` and the picks decide
+  // what a failure means for them.
+  const fetchTakenKeys = useCallback(
     async (
       candidates: string[],
       ownConnectorInstanceId?: string
     ): Promise<ReadonlySet<string>> => {
       const keys = [...new Set(candidates)];
-      if (keys.length === 0) return new Set();
-      try {
-        const taken = new Set<string>();
-        for (
-          let i = 0;
-          i < keys.length;
-          i += CONNECTOR_ENTITY_KEYS_IN_USE_MAX
-        ) {
-          const { inUse } = await keysInUse({
-            keys: keys.slice(i, i + CONNECTOR_ENTITY_KEYS_IN_USE_MAX),
-            includeNumbered: true,
-          });
-          for (const r of inUse) {
-            if (r.connectorInstanceId !== ownConnectorInstanceId) {
-              taken.add(r.key);
-            }
+      const taken = new Set<string>();
+      for (let i = 0; i < keys.length; i += CONNECTOR_ENTITY_KEYS_IN_USE_MAX) {
+        const { inUse } = await keysInUse({
+          keys: keys.slice(i, i + CONNECTOR_ENTITY_KEYS_IN_USE_MAX),
+          includeNumbered: true,
+        });
+        for (const r of inUse) {
+          if (r.connectorInstanceId !== ownConnectorInstanceId) {
+            taken.add(r.key);
           }
         }
-        return taken;
+      }
+      return taken;
+    },
+    [keysInUse]
+  );
+
+  const loadTakenKeys = useCallback(
+    async (
+      candidates: string[],
+      ownConnectorInstanceId?: string
+    ): Promise<ReadonlySet<string>> => {
+      try {
+        return await fetchTakenKeys(candidates, ownConnectorInstanceId);
       } catch {
         return new Set();
       }
     },
-    [keysInUse]
+    [fetchTakenKeys]
   );
 
   const [sheetKeyContext, setSheetKeyContext] = useState<SheetKeyContext>({});
@@ -104,20 +114,33 @@ export function useEntityKeyAvailability(): {
   const pickRef = useRef(0);
 
   const startSheetKeyPick = useCallback((): ApplySheetKeyPick => {
+    // Claiming only bumps the pick: the current context stays until this
+    // pick's lookup lands, so a re-pick whose workbook fails to load leaves
+    // the live workbook's options (and the regions bound to them) as they were.
     const pick = ++pickRef.current;
-    setSheetKeyContext({});
     const current = (signal?: AbortSignal) =>
       pick === pickRef.current && !signal?.aborted;
     return async (workbook, workbookName, options = {}) => {
       if (!current(options.signal)) return;
-      const takenKeys = await loadTakenKeys(
-        sheetEntityKeyCandidates(workbook, workbookName),
-        options.ownConnectorInstanceId
-      );
+      let takenKeys: ReadonlySet<string> | null;
+      try {
+        takenKeys = await fetchTakenKeys(
+          sheetEntityKeyCandidates(workbook, workbookName),
+          options.ownConnectorInstanceId
+        );
+      } catch {
+        takenKeys = null;
+      }
       if (!current(options.signal)) return;
-      setSheetKeyContext({ workbookName, takenKeys });
+      setSheetKeyContext((prev) => {
+        if (takenKeys) return { workbookName, takenKeys };
+        // A failed lookup keeps the same workbook's context; another
+        // workbook's keys derive against its own name, nothing taken.
+        if (prev.workbookName === workbookName) return prev;
+        return { workbookName, takenKeys: new Set() };
+      });
     };
-  }, [loadTakenKeys]);
+  }, [fetchTakenKeys]);
 
   const resetSheetKeyContext = useCallback(() => {
     pickRef.current++;
