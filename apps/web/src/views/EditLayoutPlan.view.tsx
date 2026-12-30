@@ -205,6 +205,8 @@ export interface EditLayoutPlanViewUIProps {
   onLeaveView: () => void;
   /** Re-runs the queries behind a `loadError` (#1480). */
   onRetry?: () => void;
+  /** A Retry's refetch is in flight: Retry shows busy and won't re-run. */
+  retrying?: boolean;
   onNavigate: (href: string) => void;
   /**
    * Runs the AI interpret pipeline against the current rectangles +
@@ -263,6 +265,7 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   onBack,
   onLeaveView,
   onRetry,
+  retrying = false,
   onNavigate,
   onInterpret,
   isInterpreting,
@@ -328,8 +331,13 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
           <FormAlert serverError={loadError} />
           <Stack direction="row" spacing={1}>
             {onRetry ? (
-              <Button onClick={onRetry} variant="contained">
-                Retry
+              <Button
+                onClick={retrying ? undefined : onRetry}
+                variant="contained"
+                aria-disabled={retrying || undefined}
+                aria-busy={retrying || undefined}
+              >
+                {retrying ? "Retrying…" : "Retry"}
               </Button>
             ) : null}
             <Button onClick={onLeaveView} variant="outlined">
@@ -944,18 +952,28 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
 
   // #1480: the connector instance names the workbook the tab keys derive
   // against, so the editor waits on it as on the edit context.
+  // A query's error counts only while it has no data: a failed background
+  // refetch (a job's invalidation, window focus) keeps the data, and the open
+  // editor with it.
+  const editContextLoadError = editContextQuery.data
+    ? null
+    : editContextQuery.error;
+  const instanceLoadError = instanceQuery.data ? null : instanceQuery.error;
   const loadError = useMemo(
-    () => toServerError(editContextQuery.error ?? instanceQuery.error),
-    [editContextQuery.error, instanceQuery.error]
+    () => toServerError(editContextLoadError ?? instanceLoadError),
+    [editContextLoadError, instanceLoadError]
   );
+  const retrying =
+    (!!editContextLoadError && !!editContextQuery.isFetching) ||
+    (!!instanceLoadError && !!instanceQuery.isFetching);
   const { refetch: refetchEditContext } = editContextQuery;
   const { refetch: refetchInstance } = instanceQuery;
   const handleRetry = useCallback(() => {
-    if (editContextQuery.error) void refetchEditContext();
-    if (instanceQuery.error) void refetchInstance();
+    if (editContextLoadError) void refetchEditContext();
+    if (instanceLoadError) void refetchInstance();
   }, [
-    editContextQuery.error,
-    instanceQuery.error,
+    editContextLoadError,
+    instanceLoadError,
     refetchEditContext,
     refetchInstance,
   ]);
@@ -1072,6 +1090,7 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       }
       loadError={loadError}
       onRetry={handleRetry}
+      retrying={retrying}
       commitError={commitError}
       isCommitting={isCommitting}
       canWrite={canWrite}

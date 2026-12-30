@@ -84,6 +84,9 @@ const renamedEntityContext = {
   entityCatalog: [{ id: "contacts", label: "Renamed contacts" }],
 };
 let currentEditContext: typeof editContext = editContext;
+// #1480: the edit-context query's state beyond its data, overridable to fail.
+const editContextRefetch = jest.fn();
+let editContextQueryState: Record<string, unknown> = {};
 
 const keysInUseMock = jest.fn(async () => ({
   inUse: [
@@ -145,7 +148,10 @@ jest.unstable_mockModule("../utils/use-running-job-subscriptions.util", () => ({
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     connectorInstanceLayoutPlans: {
-      getEditContext: () => query(currentEditContext),
+      getEditContext: () => ({
+        ...query(currentEditContext),
+        ...editContextQueryState,
+      }),
       commit: () => commitMutation,
       patch: () => patchMutation,
     },
@@ -316,6 +322,71 @@ describe("EditLayoutPlanView (container) — the tab options wait for the key lo
     expect(keysInUseMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(instanceRefetch).toHaveBeenCalled();
+  });
+});
+
+describe("EditLayoutPlanView (container) — a failed refresh keeps the editor (#1480)", () => {
+  const failure = { message: "Refresh failed", code: "INTERNAL_ERROR" };
+  beforeEach(() => {
+    instanceRefetch.mockClear();
+    editContextRefetch.mockClear();
+  });
+  afterEach(() => {
+    instanceQuery = instanceQueryOk;
+    editContextQueryState = {};
+  });
+
+  it("keeps the editor when the connector query's background refetch fails", async () => {
+    instanceQuery = () => ({
+      ...(instanceQueryOk() as object),
+      error: failure,
+      refetch: instanceRefetch,
+    });
+    renderPage();
+    expect(
+      await screen.findByRole("combobox", { name: /Target entity/ })
+    ).toBeTruthy();
+    expect(screen.queryByText("Refresh failed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("keeps the editor when the edit context's background refetch fails", async () => {
+    editContextQueryState = { error: failure, refetch: editContextRefetch };
+    renderPage();
+    expect(
+      await screen.findByRole("combobox", { name: /Target entity/ })
+    ).toBeTruthy();
+    expect(screen.queryByText("Refresh failed")).toBeNull();
+  });
+
+  it("an edit context that failed with no data shows the error with Retry", async () => {
+    editContextQueryState = {
+      data: undefined,
+      error: failure,
+      refetch: editContextRefetch,
+    };
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Refresh failed"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(editContextRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a Retry in flight shows a busy Retry that doesn't refetch again", async () => {
+    instanceQuery = () => ({
+      data: undefined,
+      isLoading: false,
+      isFetching: true,
+      error: failure,
+      refetch: instanceRefetch,
+    });
+    renderPage();
+    const retry = await screen.findByRole("button", { name: /Retrying/ });
+    expect(retry).toHaveAttribute("aria-busy", "true");
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(retry);
+    expect(instanceRefetch).not.toHaveBeenCalled();
   });
 });
 

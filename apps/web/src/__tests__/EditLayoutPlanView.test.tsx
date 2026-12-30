@@ -222,6 +222,24 @@ describe("EditLayoutPlanViewUI", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("a Retry in flight shows a busy, disabled Retry that doesn't re-run (#1480)", () => {
+    const onRetry = jest.fn();
+    render(
+      <EditLayoutPlanViewUI
+        {...baseProps}
+        editContext={null}
+        loadError={{ message: "Connector lookup failed", code: "X" }}
+        onRetry={onRetry}
+        retrying
+      />
+    );
+    const retry = screen.getByRole("button", { name: /Retrying/ });
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(retry).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(retry);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
   it("renders a no-write-access notice instead of the editor without write", () => {
     const editContext = makeEditableContext();
     const regions = makeEditableDraftsFromContext(editContext);
