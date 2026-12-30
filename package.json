@@ -22,6 +22,8 @@
 		"lint:nginx-advisories": "node scripts/nginx-advisories.mjs --self-test",
 		"lint:review-chain": "node scripts/check-review-chain.mjs",
 		"lint:worktree-stack": "node scripts/worktree-stack.self-test.mjs",
+		"lint:regression-proof": "node scripts/regression-proof.self-test.mjs",
+		"regression-proof": "node scripts/regression-proof.mjs",
 		"lint:migrations": "node scripts/check-migrations.mjs",
 		"lint:helm": "node scripts/check-helm.mjs",
 		"lint:web-bundle": "node scripts/check-web-bundle.mjs",

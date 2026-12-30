@@ -26,7 +26,7 @@ Feature PRDs are elicited against the **PRD dimension checklist** in `.claude/sk
 
 ## Condensed path for small tickets
 
-When sizing chose `condensed`, `/discovery <N> condensed` writes a single `docs/<SLUG>.condensed.md` covering discovery + spec + plan + smoke (exemplar: `.claude/skills/discovery/EXAMPLE.condensed.md`). The `.condensed.md` suffix is load-bearing — it is what makes the sweep above mechanical, since a bare `<SLUG>.md` is indistinguishable from a durable reference. Shape: `**Why.**` → `## Current shape` → `## Decision — <name>` → `## Plan — <n> slice(s)` → `## Smoke (manual, against your dev stack)` → `## Out of scope`, ≤ ~80 lines. `/spec` and `/plan` are not run on a condensed branch (they detect the single doc and defer to it); `/smoke` refreshes the embedded Smoke section, which is the ticket's merge gate.
+When sizing chose `condensed`, `/discovery <N> condensed` writes a single `docs/<SLUG>.condensed.md` covering discovery + spec + plan + smoke (exemplar: `.claude/skills/discovery/EXAMPLE.condensed.md`). The `.condensed.md` suffix is load-bearing — it is what makes the sweep above mechanical, since a bare `<SLUG>.md` is indistinguishable from a durable reference. Shape: `**Why.**` → `## Current shape` → `## Decision — <name>` → `## Plan — <n> slice(s)` → `## Smoke (manual, against your dev stack)` → `## Out of scope`, ≤ ~80 lines. `/spec` and `/plan` are not run on a condensed branch (they detect the single doc and defer to it); `/smoke` refreshes the embedded Smoke section, which is the ticket's merge gate (on a bug fix it also adds the Regression proof, the fix's tests run against the pre-fix source).
 
 ## Enterprise-scale considerations in discovery
 

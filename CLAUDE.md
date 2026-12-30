@@ -46,6 +46,7 @@ npm run test             # Jest tests across monorepo
 npm run storybook        # Storybook (core :7006, web :7007)
 npm run lint:release-notes                         # This branch carries a release note (#1128)
 npm run lint:unused                                # No new unused files, exports or dependencies (#1451); needs a build
+npm run regression-proof                           # A bug fix's new tests run against the pre-fix source (/smoke records it, #1478)
 npm run release-notes:compile -- --version vX.Y.Z  # Release-prep: compile the notes into core
 ```
 
@@ -209,7 +210,7 @@ Every non-trivial change lives on **one branch** with **one PR**, opened early (
 | 4. Implementation | Code + tests, one commit per testable slice | Always |
 | 5. Code review | `/code-review` over the branch diff, findings in its native output, confirmed on the PR | Per the coverage matrix |
 | 6. Security review | `/security-review` likewise | Per the coverage matrix |
-| 7. Smoke | `docs/<SLUG>.smoke.md`: acceptance walkthrough from the spec's criteria | Before merge; condensed tickets embed it in their single doc |
+| 7. Smoke | `docs/<SLUG>.smoke.md`: acceptance walkthrough from the spec's criteria; on a bug fix, a regression proof that its tests fail without the fix | Before merge; condensed tickets embed it in their single doc |
 | 8. Adversarial | `docs/<SLUG>.adversarial.md`: edge-case and misuse probes | After smoke, per the coverage matrix |
 
 Each phase has a skill: `/ticket` → `/discovery` → `/spec` → `/plan` → implementation → `/maid` → `/code-review` → `/security-review` → `/smoke` → `/adversarial-review` (`/smoke-walk` walks the smoke and adversarial checklists), with `/epic` for multi-ticket parents and `/release` for a prod release. `/maid` removes what the branch left unused; it isn't a gate row. **Implementation starts only after discovery/spec/plan are confirmed**: the skills draft, the user confirms.
@@ -251,7 +252,7 @@ The rest of the process (ticket kinds, sizing, filing, epics, branch protection)
 A PR merges only when **all** hold: CI is green, **and** the human has confirmed each *required* review-chain phase: **code-review**, **security**, **smoke** and **adversarial**.
 
 - `/code-review` and `/security-review` (Claude Code built-ins) report through their native output, with no phase doc.
-- `/smoke` and `/adversarial-review` scaffold `docs/<SLUG>.smoke.md` (acceptance) and `docs/<SLUG>.adversarial.md` (edge-case and misuse probes), every box unchecked and each step tagged *agent-walkable*, *manual-only* (`— manual`) or *backend* (`— backend`).
+- `/smoke` and `/adversarial-review` scaffold `docs/<SLUG>.smoke.md` (acceptance) and `docs/<SLUG>.adversarial.md` (edge-case and misuse probes), every box unchecked and each step tagged *agent-walkable*, *manual-only* (`— manual`) or *backend* (`— backend`). On a bug fix, `/smoke` also records a **Regression proof** (`npm run regression-proof`): the branch's new and changed tests run against the merge-base source, with the real failure pasted; the human reviews it when confirming smoke.
 - **`/smoke-walk` walks the automatable steps** in a real browser (Playwright MCP, `@portalai/e2e` fixture) and reports evidence per step: `verified` / `mismatch` / `could-not-automate`. Manual-only steps (third-party redirects, payments, real vendor accounts, visual judgment) are the human's walk.
 - Findings are **fixed in-PR or waived-with-reason** on the PR's `## Merge gate` checklist; an unresolved, unwaived finding blocks merge. Bugs found in a walk go through the doc's bug-filing template.
 - **The agent never checks a box and never merges.** It produces evidence; the human confirms (a false `verified` forges the gate as surely as a pre-checked box).

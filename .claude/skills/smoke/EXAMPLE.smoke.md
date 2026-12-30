@@ -10,6 +10,24 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, set type `Bug`, lin
 
 ---
 
+## Regression proof
+
+A feature branch, so this doc has none. On a bug fix, `/smoke` step 2a pastes the section `npm run regression-proof` prints here, above Preflight, with its box unchecked for the human. From a replay of #1457's merged fix, trimmed:
+
+> - [ ] Proof reviewed — backend
+>
+> **Verdict: proven.** Base `4b2df67a~1`, merge base `d540a3f9`. Command: `npm run regression-proof -- --base 4b2df67a~1`
+>
+> | Test | Result |
+> |---|---|
+> | `apps/web/src/__tests__/SettingsRename.test.tsx` › … renders the tab and opens each dialog without a duplicate-key warning | caught |
+>
+> 10 other cases in these files passed on both sources.
+>
+> On the old source: `expect(received).toEqual(expected)`: expected `[]`, received two "Encountered two children with the same key" warnings.
+
+---
+
 ## Preflight
 
 ### Environment

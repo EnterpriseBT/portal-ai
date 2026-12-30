@@ -104,6 +104,12 @@ jobs:
       - name: Check the worktree stack rules
         run: npm run lint:worktree-stack
 
+      # The bug-fix regression proof (#1478): above all, that the branch's
+      # source is always put back, even after a failed or killed run, and
+      # that an empty test list never runs a whole suite.
+      - name: Check the regression proof script
+        run: npm run lint:regression-proof
+
       # The sharded integration suite's control logic (#857): above all, that
       # the shard assignment puts every test file in exactly one shard. A
       # file that lands in none is never run, and nothing else would notice.
