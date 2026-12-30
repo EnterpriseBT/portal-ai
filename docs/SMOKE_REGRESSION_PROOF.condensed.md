@@ -34,18 +34,25 @@
 - **Revert:** all other changed paths under `apps/*` and `packages/*` (shipped source, `apps/api/drizzle/`, `apps/api/fixtures/`).
 
 Revert works on the working tree only and never touches the index:
-- modified or deleted files: `git restore --source=<mb> --worktree -- <paths>`;
-- files the branch added: `rm`.
+- files the branch added: `rm` first (and any folder that leaves empty), so a file ↔ folder swap works;
+- then modified or deleted files: `git restore --source=<mb> --worktree -- <paths>`.
 
-Restore reverses it: `git restore --source=HEAD --worktree -- <modified+added>`, then `rm` the deleted ones. Before reverting, the script writes `.git/regression-proof.json` (base, head, the three path lists). Git never shows that file. The restore runs in `finally` and on SIGINT/SIGTERM. A later run refuses while the file exists. `--restore` replays the restore after a SIGKILL or container suspend, then checks that `git status --porcelain` is empty and HEAD hasn't moved. The script never uses `git stash` or a WIP commit: a stash pops other tickets' entries, and a commit can leak into the branch. A temporary worktree was rejected because it needs a fresh `npm ci`, builds and env files (`worktree:up`), which takes minutes.
+Restore reverses it in the same order: `rm` the files the branch deleted, then `git restore --source=HEAD --worktree -- <modified+added>`.
 
-**4. Rebuilds.** Every library package with reverted source (its `main` is under `dist/`: core, spreadsheet-parsing, cli-env, admin-cli, devops-cli, demo-toolpack) is rebuilt with `npx turbo run build --filter=<pkg>… --output-logs=errors-only`. That happens before the old run and again after the restore. Rebuilding every changed library is simpler than working out which consumer reads dist and which maps to src, and it is safe. The restore rebuild is usually a turbo cache hit.
+Guards (from the PR #1483 review):
+- **Before reverting**, the script refuses when any path the swap touches is on disk as an untracked or ignored file, or sits under one (`git status --untracked-files=all --ignored=matching -- <paths>`), naming it. It also refuses while this checkout's API port answers (`PORT` in `apps/api/.env`, else 3001), since a running dev stack would reload onto the reverted source, unless `--allow-running-stack`.
+- **The state file**, `.git/regression-proof.json`, records the base, head, the three path lists, and each path's merge-base and branch blobs. Git never shows that file. The revert runs inside the guarded block: a revert that fails partway is put back before the error is raised. A later run refuses while the file exists.
+- **Restore touches only the reverted paths.** For each one it compares what's on disk with the blob it reverted to: a match is restored, the branch's blob is already back, anything else was edited during the run. An edited path is kept, named, and left in the state file, with the command to take the branch's version; nothing is overwritten. Unrelated files created during the run don't block it. It then checks `git status --porcelain -- <reverted paths>` and that HEAD hasn't moved, and removes the state file.
+- **Restore runs** in `finally`, after an interrupt, and with `--restore` after a SIGKILL or container suspend. The script never uses `git stash` or a WIP commit: a stash pops other tickets' entries, and a commit can leak into the branch. A temporary worktree was rejected because it needs a fresh `npm ci`, builds and env files (`worktree:up`), which takes minutes.
 
-**5. Runs and outcomes.** One run per (package, suite): `npm run <suite> --workspace <pkg> -- --testPathPattern '<escaped alternation>' --json --outputFile <tmp>`, old source first, then the fix. The script never spawns a test script with an empty pattern, because an empty pattern would match the whole suite. Each test case is classified from the jest JSON:
+**4. Rebuilds.** Every library package with reverted source (its `main` is under `dist/`: core, spreadsheet-parsing, cli-env, admin-cli, devops-cli, demo-toolpack) is rebuilt with `npx turbo run build --filter=<pkg>… --output-logs=errors-only`. That happens before the old run and again after the restore, including after an interrupt: the script says the source and builds are back only once both are, and prints the exact `npx turbo run build --filter=…` command when the rebuild fails (exit 4). `--restore` rebuilds the same way. Rebuilding every changed library is simpler than working out which consumer reads dist and which maps to src, and it is safe. The restore rebuild is usually a turbo cache hit.
+
+**5. Runs and outcomes.** One run per (package, suite): `npm run <suite> --workspace <pkg> -- --testPathPattern '<escaped alternation>' --json --outputFile <tmp>`, old source first, then the fix. Each test and build runs in its own process group and is waited on until it exits, not until its pipes close. A timeout or an interrupt sends the group SIGTERM, then SIGKILL after a grace period, and whatever a run leaves behind is killed when it exits. The script never spawns a test script with an empty pattern, because an empty pattern would match the whole suite. Each test case is classified from the jest JSON:
 
 | Old source | Fix | Label | Proof? |
 |---|---|---|---|
-| assertion failed | passed | **caught** (failure message pasted, ANSI stripped, ≤ 20 lines) | yes |
+| a jest expectation failed (`matcherResult`, or an `expect…` message from `rejects`/`resolves`/`expect.assertions`) | passed | **caught** (failure message pasted, ANSI stripped, repo-relative paths, ≤ 20 lines) | yes |
+| threw instead (TypeError, ENOENT, a throwing query) | passed | **errored on old source** | no |
 | suite failed to load (`testExecError`, or 0 assertion results: missing import, ts-jest type error) | passed | **could not load on old source** + first error line | no |
 | passed | passed | **not caught** (named) | no |
 | any | failed | **red on the fix**: stop | no |
@@ -55,7 +62,8 @@ Verdicts and exit codes:
 - **proven** (exit 0): at least one case was caught, nothing is red on the fix, and there was no infrastructure failure.
 - **no proof** (exit 1): with the reason, which covers the "no new or changed tests" case.
 - exit 3: a precondition failed (dirty tree, no base, a leftover state file) or an infrastructure failure.
-- exit 4: the restore failed. The script prints the `--restore` command.
+- exit 4: the restore or the rebuild after it failed. The script prints what to do and the `--restore` command.
+- exit 130: interrupted, after the source and builds are back.
 
 The script prints a paste-ready markdown block. On a branch that adds a migration (a changed path under `apps/api/drizzle/`), the test database isn't reset. The integration results carry a schema caveat and count as **evidence only**: a caught integration case is labelled `caught (evidence only: schema caveat)` and never makes the verdict proven. Only a caught unit case can.
 

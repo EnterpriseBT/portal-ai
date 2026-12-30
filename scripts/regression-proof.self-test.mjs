@@ -8,8 +8,9 @@
  */
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,6 +18,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   EXIT,
   ProofError,
+  apiPort,
+  assertNoRunningStack,
   STATE_FILE,
   classify,
   classifyPath,
@@ -29,6 +32,7 @@ import {
   restoreSource,
   revertSource,
   runProof,
+  spawnGroup,
   stripAnsi,
   testPathPattern,
   testRuns,
@@ -154,6 +158,11 @@ function report(root, files) {
               fullName: c.name,
               status: c.status,
               failureMessages: c.message ? [c.message] : [],
+              failureDetails:
+                c.status !== "failed"
+                  ? []
+                  : (c.details ??
+                    (c.errored ? [{}] : [{ matcherResult: { pass: false } }])),
             })),
           }
     ),
@@ -910,6 +919,437 @@ test("runProof: a failed build is infrastructure, and the tree is still restored
   assert.equal(out.result.verdict, "infrastructure");
   assert.equal(calls.length, 0);
   assert.equal(status(root), "");
+});
+
+// Review fixes (#1483): what counts as caught
+
+test("errored on old source: a TypeError or thrown error is labelled, never proof", () => {
+  const root = "/r";
+  const result = verdictOf({
+    old: [
+      readRun(
+        root,
+        okRun(root, [
+          {
+            file: T,
+            cases: [
+              {
+                name: "adds",
+                status: "failed",
+                message: "TypeError: sum is not a function",
+                errored: true,
+              },
+            ],
+          },
+        ])
+      ),
+    ],
+    fix: [
+      readRun(
+        root,
+        okRun(root, [{ file: T, cases: [{ name: "adds", status: "passed" }] }])
+      ),
+    ],
+  });
+  assert.equal(result.verdict, "no proof");
+  assert.equal(result.rows[0].label, "errored on old source");
+  assert.match(result.reasons.join(" "), /errored on the old source/i);
+});
+
+test("caught: rejects and expect.assertions failures count as expectations", () => {
+  const root = "/r";
+  for (const details of [
+    [
+      {
+        message:
+          "expect(received).rejects.toThrow()\n\nReceived promise resolved",
+      },
+    ],
+    [{ message: "expect.assertions(1)\n\nExpected one assertion" }],
+  ]) {
+    const result = verdictOf({
+      old: [
+        readRun(
+          root,
+          okRun(root, [
+            {
+              file: T,
+              cases: [
+                { name: "adds", status: "failed", message: "x", details },
+              ],
+            },
+          ])
+        ),
+      ],
+      fix: [
+        readRun(
+          root,
+          okRun(root, [
+            { file: T, cases: [{ name: "adds", status: "passed" }] },
+          ])
+        ),
+      ],
+    });
+    assert.equal(result.verdict, "proven", JSON.stringify(details));
+  }
+});
+
+// Review fixes (#1483): stopping a hung run
+
+const HANGING_CHILD = `
+const { spawn } = require("node:child_process");
+const g = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: "inherit" });
+console.log("GRANDCHILD " + g.pid);
+if (process.argv[1] === "exit") setTimeout(() => process.exit(0), 200);
+else setInterval(() => {}, 1000);
+`;
+
+/** Running, not a zombie: an orphan waits for a PID 1 that may never reap it. */
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
+  } catch {
+    return true;
+  }
+};
+
+async function gone(pid, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (!alive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return false;
+}
+
+const grandchildOf = (stdout) => Number(/GRANDCHILD (\d+)/.exec(stdout)?.[1]);
+
+test("a timed-out run kills its whole process group, even a grandchild that ignores SIGTERM", async () => {
+  const started = Date.now();
+  const out = await spawnGroup(
+    process.execPath,
+    ["-e", HANGING_CHILD, "hang"],
+    {
+      timeoutMs: 500,
+      graceMs: 300,
+    }
+  );
+  assert.equal(out.timedOut, true);
+  assert.ok(Date.now() - started < 5000, "resolved promptly");
+  const pid = grandchildOf(out.output);
+  assert.ok(pid > 0, out.output);
+  assert.ok(await gone(pid), "grandchild killed");
+});
+
+test("a run resolves when its command exits, even if a grandchild still holds the output pipe", async () => {
+  const started = Date.now();
+  const out = await spawnGroup(
+    process.execPath,
+    ["-e", HANGING_CHILD, "exit"],
+    {
+      timeoutMs: 20000,
+      graceMs: 300,
+    }
+  );
+  assert.equal(out.timedOut, false);
+  assert.equal(out.exitCode, 0);
+  assert.ok(Date.now() - started < 5000, "did not wait for the pipe to close");
+  assert.ok(await gone(grandchildOf(out.output)), "leftover grandchild killed");
+});
+
+test("an abort kills the running group", async () => {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 300);
+  const out = await spawnGroup(
+    process.execPath,
+    ["-e", HANGING_CHILD, "hang"],
+    {
+      timeoutMs: 20000,
+      graceMs: 300,
+      signal: controller.signal,
+    }
+  );
+  assert.equal(out.aborted, true);
+  assert.ok(await gone(grandchildOf(out.output)));
+});
+
+test("an interrupt mid-run restores the source, then rebuilds before it says so", async () => {
+  const { root, mergeBase } = fixRepo();
+  const controller = new AbortController();
+  const builds = [];
+  await assert.rejects(
+    runProof({
+      root,
+      baseRef: "origin/main",
+      mergeBase,
+      libraries: new Set(["apps/web"]),
+      signal: controller.signal,
+      runner: () => {
+        controller.abort();
+        return { exitCode: null, timedOut: false, aborted: true, report: null };
+      },
+      builder: () => {
+        builds.push(
+          /fixed/.test(read(root, "apps/web/src/sum.ts")) ? "fix" : "old"
+        );
+        return { ok: true };
+      },
+    }),
+    (e) =>
+      e instanceof ProofError &&
+      e.exitCode === EXIT.INTERRUPTED &&
+      /source and builds are back/.test(e.message)
+  );
+  assert.deepEqual(builds, ["old", "fix"]);
+  assert.equal(status(root), "");
+  assert.ok(!stateExists(root));
+});
+
+test("an interrupt whose rebuild fails prints the exact build command", async () => {
+  const { root, mergeBase } = fixRepo();
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(
+    runProof({
+      root,
+      baseRef: "origin/main",
+      mergeBase,
+      libraries: new Set(["apps/web"]),
+      signal: controller.signal,
+      runner: () => {
+        controller.abort();
+        return { exitCode: null, timedOut: false, aborted: true, report: null };
+      },
+      builder: () =>
+        ++calls === 1
+          ? { ok: true }
+          : {
+              ok: false,
+              error: "tsc failed",
+              command: "npx turbo run build --filter=@portalai/web",
+            },
+    }),
+    (e) =>
+      e instanceof ProofError &&
+      e.exitCode === EXIT.RESTORE_FAILED &&
+      /npx turbo run build --filter=@portalai\/web/.test(e.message) &&
+      !/are back/.test(e.message)
+  );
+  assert.equal(status(root), "");
+});
+
+// Review fixes (#1483): revert and restore edge cases
+
+/** Base holds a file `widget`; the fix replaces it with a folder `widget/`. */
+function swapRepo({ toFolder = true } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "regression-proof-"));
+  tmpRoots.push(root);
+  git(root, "init", "-q", "-b", "main");
+  if (toFolder) write(root, "apps/web/src/widget", "base file\n");
+  else write(root, "apps/web/src/widget/index.ts", "base folder\n");
+  const mergeBase = commitAll(root, "base");
+  git(root, "checkout", "-q", "-b", "fix/2-swap");
+  fs.rmSync(path.join(root, "apps/web/src/widget"), { recursive: true });
+  if (toFolder) write(root, "apps/web/src/widget/index.ts", "fix folder\n");
+  else write(root, "apps/web/src/widget", "fix file\n");
+  const head = commitAll(root, "fix");
+  return { root, mergeBase, head };
+}
+
+for (const toFolder of [true, false]) {
+  test(`a ${toFolder ? "file → folder" : "folder → file"} swap reverts and restores`, async () => {
+    const { root, mergeBase, head } = swapRepo({ toFolder });
+    const plan = plannedRevert(root, mergeBase);
+    await withRevertedSource(
+      root,
+      { mergeBase, head, revert: plan.revert },
+      async () => {
+        const target = toFolder
+          ? "apps/web/src/widget"
+          : "apps/web/src/widget/index.ts";
+        assert.match(read(root, target), /base/);
+      }
+    );
+    assert.equal(status(root), "");
+    assert.match(
+      read(
+        root,
+        toFolder ? "apps/web/src/widget/index.ts" : "apps/web/src/widget"
+      ),
+      /fix/
+    );
+  });
+}
+
+test("a revert that fails partway is put back, and the error says so", async () => {
+  const { root, mergeBase, head } = fixRepo();
+  const plan = plannedRevert(root, mergeBase);
+  const revert = {
+    ...plan.revert,
+    deleted: [...plan.revert.deleted, "apps/web/src/never-existed.ts"],
+  };
+  let ran = false;
+  await assert.rejects(
+    withRevertedSource(root, { mergeBase, head, revert }, async () => {
+      ran = true;
+    }),
+    ProofError
+  );
+  assert.equal(ran, false);
+  assert.equal(status(root), "");
+  assert.ok(!stateExists(root));
+});
+
+test("an unrelated new file during the run doesn't block the restore", async () => {
+  const { root, mergeBase, head } = fixRepo();
+  const plan = plannedRevert(root, mergeBase);
+  await withRevertedSource(
+    root,
+    { mergeBase, head, revert: plan.revert },
+    async () => {
+      write(root, "notes.txt", "mine\n");
+    }
+  );
+  assert.equal(status(root), "?? notes.txt");
+  assert.ok(!stateExists(root));
+  assert.match(read(root, "apps/web/src/sum.ts"), /fixed/);
+});
+
+test("an edit to a reverted path during the run is reported and kept, never overwritten", async () => {
+  const { root, mergeBase, head } = fixRepo();
+  const plan = plannedRevert(root, mergeBase);
+  await assert.rejects(
+    withRevertedSource(
+      root,
+      { mergeBase, head, revert: plan.revert },
+      async () => {
+        write(root, "apps/web/src/sum.ts", "my edit\n");
+      }
+    ),
+    (e) =>
+      e instanceof ProofError &&
+      e.exitCode === EXIT.RESTORE_FAILED &&
+      /apps\/web\/src\/sum\.ts/.test(e.message)
+  );
+  assert.equal(read(root, "apps/web/src/sum.ts"), "my edit\n");
+  assert.ok(exists(root, "apps/web/src/added.ts"), "the other paths are back");
+  assert.ok(stateExists(root));
+  // Taking the branch's version by hand lets --restore finish.
+  git(
+    root,
+    "restore",
+    "--source=HEAD",
+    "--worktree",
+    "--",
+    "apps/web/src/sum.ts"
+  );
+  restoreSource(root);
+  assert.equal(status(root), "");
+  assert.ok(!stateExists(root));
+});
+
+test("an ignored or untracked file at a path the swap touches is refused by name", async () => {
+  const { root, mergeBase, head } = fixRepo();
+  const plan = plannedRevert(root, mergeBase);
+  fs.writeFileSync(
+    path.join(root, ".git/info/exclude"),
+    "apps/web/src/gone.ts\n"
+  );
+  write(root, "apps/web/src/gone.ts", "ignored local file\n");
+  await assert.rejects(
+    withRevertedSource(
+      root,
+      { mergeBase, head, revert: plan.revert },
+      async () => {}
+    ),
+    (e) =>
+      e instanceof ProofError &&
+      e.exitCode === EXIT.PRECONDITION &&
+      /apps\/web\/src\/gone\.ts/.test(e.message)
+  );
+  assert.equal(read(root, "apps/web/src/gone.ts"), "ignored local file\n");
+  assert.match(read(root, "apps/web/src/sum.ts"), /fixed/);
+  assert.ok(!stateExists(root));
+});
+
+// Review fixes (#1483): a running dev stack
+
+test("a server on the checkout's API port blocks the run unless --allow-running-stack", async () => {
+  const { root } = fixRepo();
+  const server = net.createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const { port } = server.address();
+  write(root, "apps/api/.env", `NODE_ENV=development\nPORT=${port}\n`);
+  try {
+    await assert.rejects(
+      assertNoRunningStack(root, {}),
+      (e) =>
+        e instanceof ProofError &&
+        e.exitCode === EXIT.PRECONDITION &&
+        new RegExp(String(port)).test(e.message) &&
+        /--allow-running-stack/.test(e.message)
+    );
+    await assertNoRunningStack(root, { allow: true });
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+  await assertNoRunningStack(root, {});
+  assert.equal(apiPort(fixRepo().root), 3001, "3001 with no .env");
+});
+
+test("CLI: Ctrl-C during a hung test run stops it, puts the source back and exits 130", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "regression-proof-"));
+  tmpRoots.push(root);
+  git(root, "init", "-q", "-b", "main");
+  write(
+    root,
+    "package.json",
+    JSON.stringify({ name: "t", private: true, workspaces: ["apps/*"] })
+  );
+  write(
+    root,
+    "apps/web/package.json",
+    JSON.stringify({
+      name: "web",
+      scripts: { "test:unit": "sleep 600 #" },
+    })
+  );
+  write(root, "apps/web/src/sum.ts", "bug\n");
+  const mergeBase = commitAll(root, "base");
+  git(root, "update-ref", "refs/remotes/origin/main", mergeBase);
+  git(root, "checkout", "-q", "-b", "fix/3-hang");
+  write(root, "apps/web/src/sum.ts", "fixed\n");
+  write(root, "apps/web/src/__tests__/sum.test.ts", "test\n");
+  commitAll(root, "fix");
+
+  const child = spawn(
+    process.execPath,
+    [CLI, "--no-fetch", "--base", "origin/main", "--allow-running-stack"],
+    {
+      cwd: root,
+      env: GIT_ENV,
+    }
+  );
+  let stderr = "";
+  child.stderr.on("data", (c) => {
+    stderr += c;
+    if (/test:unit in apps\/web/.test(stderr) && !child.signalSent) {
+      child.signalSent = true;
+      setTimeout(() => child.kill("SIGINT"), 300);
+    }
+  });
+  const code = await new Promise((resolve) => child.on("exit", resolve));
+  assert.equal(code, EXIT.INTERRUPTED, `exit ${code}\n${stderr}`);
+  assert.match(stderr, /source is back/);
+  assert.equal(status(root), "");
+  assert.ok(!stateExists(root));
+  assert.equal(read(root, "apps/web/src/sum.ts"), "fixed\n");
 });
 
 // ── Harness ─────────────────────────────────────────────────────────────────

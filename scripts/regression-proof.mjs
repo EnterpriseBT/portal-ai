@@ -7,14 +7,15 @@
  * reverts the way it does, is in regression-proof.lib.mjs.
  *
  * Usage:
- *   npm run regression-proof [-- --base <ref>] [--no-fetch] [--timeout <min>] [--heading-level 2|3]
+ *   npm run regression-proof [-- --base <ref>] [--no-fetch] [--timeout <min>] [--heading-level 2|3] [--allow-running-stack]
  *   npm run regression-proof -- --restore     put the source back after a killed run
  *
  * Exit: 0 proven · 1 no proof · 2 usage · 3 precondition or infrastructure ·
- * 4 the restore failed (run --restore).
+ * 4 the restore or rebuild failed (run --restore) · 130 interrupted (source
+ * and builds put back first).
  */
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,13 +23,15 @@ import path from "node:path";
 import {
   EXIT,
   ProofError,
+  assertNoRunningStack,
   classifyPath,
   resolveBase,
   restoreSource,
   runProof,
+  spawnGroup,
 } from "./regression-proof.lib.mjs";
 
-const HELP = `Usage: npm run regression-proof [-- --base <ref>] [--no-fetch] [--timeout <minutes>] [--heading-level 2|3]
+const HELP = `Usage: npm run regression-proof [-- --base <ref>] [--no-fetch] [--timeout <minutes>] [--heading-level 2|3] [--allow-running-stack]
        npm run regression-proof -- --restore`;
 
 function parseArgs(argv) {
@@ -37,6 +40,7 @@ function parseArgs(argv) {
     timeoutMin: 15,
     headingLevel: 2,
     restore: false,
+    allowRunningStack: false,
     base: undefined,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -50,6 +54,7 @@ function parseArgs(argv) {
     if (arg === "--base") opts.base = value();
     else if (arg === "--no-fetch") opts.fetch = false;
     else if (arg === "--restore") opts.restore = true;
+    else if (arg === "--allow-running-stack") opts.allowRunningStack = true;
     else if (arg === "--timeout") opts.timeoutMin = Number(value());
     else if (arg === "--heading-level") opts.headingLevel = Number(value());
     else if (arg === "--help" || arg === "-h") {
@@ -87,56 +92,31 @@ function libraries(root) {
   return byDir;
 }
 
-let current = null;
-
-/** Spawns a command, streaming its output to stderr and keeping a tail. */
-function exec(cmd, args, { cwd, timeoutMs }) {
-  return new Promise((resolve) => {
-    let tail = "";
-    let timedOut = false;
-    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    current = child;
-    const keep = (chunk) => {
-      process.stderr.write(chunk);
-      tail = (tail + chunk).slice(-4000);
-    };
-    child.stdout.on("data", keep);
-    child.stderr.on("data", keep);
-    const timer = timeoutMs
-      ? setTimeout(() => {
-          timedOut = true;
-          child.kill("SIGTERM");
-        }, timeoutMs)
-      : null;
-    child.on("close", (exitCode) => {
-      clearTimeout(timer);
-      current = null;
-      resolve({ exitCode, timedOut, stderr: tail });
-    });
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      current = null;
-      resolve({ exitCode: null, timedOut, stderr: error.message });
-    });
-  });
-}
+const tailOf = (text) => text.trim().split("\n").slice(-3).join(" ");
 
 function makeBuilder(root, names) {
   return async (dirs) => {
-    const filters = dirs.map((d) => `--filter=${names.get(d)}`);
+    const args = [
+      "turbo",
+      "run",
+      "build",
+      ...dirs.map((d) => `--filter=${names.get(d)}`),
+      "--output-logs=errors-only",
+    ];
     say(`building ${dirs.join(", ")}`);
-    const { exitCode, stderr } = await exec(
-      "npx",
-      ["turbo", "run", "build", ...filters, "--output-logs=errors-only"],
-      { cwd: root }
-    );
-    return exitCode === 0
+    // Not aborted by an interrupt: the rebuild after one has to finish.
+    const out = await spawnGroup("npx", args, { cwd: root, echo: true });
+    return out.exitCode === 0
       ? { ok: true }
-      : { ok: false, error: stderr.trim().split("\n").slice(-3).join(" ") };
+      : {
+          ok: false,
+          error: tailOf(out.output),
+          command: `npx ${args.join(" ")}`,
+        };
   };
 }
 
-function makeRunner(root, timeoutMs) {
+function makeRunner(root, timeoutMs, signal) {
   return async (run) => {
     const outputFile = path.join(
       os.tmpdir(),
@@ -145,7 +125,7 @@ function makeRunner(root, timeoutMs) {
     say(`${run.suite} in ${run.pkg}: ${run.files.length} file(s)`);
     // The pattern is never empty (testPathPattern refuses), so this never
     // runs a whole suite: the same rule the scoped-tests hook enforces.
-    const result = await exec(
+    const out = await spawnGroup(
       "npm",
       [
         "run",
@@ -159,7 +139,7 @@ function makeRunner(root, timeoutMs) {
         "--outputFile",
         outputFile,
       ],
-      { cwd: root, timeoutMs }
+      { cwd: root, timeoutMs, signal, echo: true }
     );
     let report = null;
     if (fs.existsSync(outputFile)) {
@@ -170,8 +150,32 @@ function makeRunner(root, timeoutMs) {
       }
       fs.rmSync(outputFile, { force: true });
     }
-    return { ...result, report };
+    return { ...out, stderr: out.output, report };
   };
+}
+
+async function restore(root, libs, builder) {
+  const revert = restoreSource(root);
+  if (!revert) {
+    say("nothing to restore");
+    return EXIT.PROVEN;
+  }
+  const dirs = [
+    ...new Set(
+      [...revert.modified, ...revert.added, ...revert.deleted].map(
+        (f) => classifyPath(f).pkg
+      )
+    ),
+  ].filter((d) => libs.has(d));
+  if (dirs.length) {
+    const built = await builder(dirs);
+    if (!built.ok) {
+      say(`the source is back, but the rebuild failed. Run: ${built.command}`);
+      return EXIT.RESTORE_FAILED;
+    }
+  }
+  say("the branch's source and builds are back; git status is clean");
+  return EXIT.PROVEN;
 }
 
 async function main() {
@@ -180,50 +184,26 @@ async function main() {
     encoding: "utf8",
   }).trim();
   const libs = libraries(root);
+  const controller = new AbortController();
   const builder = makeBuilder(root, libs);
 
-  if (opts.restore) {
-    const revert = restoreSource(root);
-    if (!revert) {
-      say("nothing to restore");
-      return EXIT.PROVEN;
-    }
-    say("the branch's source is back; git status is clean");
-    const dirs = [
-      ...new Set(
-        [...revert.modified, ...revert.added, ...revert.deleted].map(
-          (f) => classifyPath(f).pkg
-        )
-      ),
-    ].filter((d) => libs.has(d));
-    if (dirs.length && !(await builder(dirs)).ok) {
-      say(
-        `rebuild failed; run npx turbo run build ${dirs.map((d) => `--filter=${libs.get(d)}`).join(" ")}`
-      );
-      return EXIT.PRECONDITION;
-    }
-    return EXIT.PROVEN;
-  }
+  if (opts.restore) return restore(root, libs, builder);
 
+  await assertNoRunningStack(root, { allow: opts.allowRunningStack });
   const base = resolveBase(root, { override: opts.base, fetch: opts.fetch });
   say(`base ${base.ref} at ${base.mergeBase.slice(0, 8)} (${base.reason})`);
 
-  for (const [signal, code] of [
-    ["SIGINT", 130],
-    ["SIGTERM", 143],
-  ]) {
+  // An interrupt stops the running group; runProof then restores the source
+  // and rebuilds before it reports. A second one gives up and leaves the
+  // state file for --restore.
+  for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
-      current?.kill("SIGTERM");
-      try {
-        if (restoreSource(root))
-          say("interrupted: the branch's source is back");
-      } catch (error) {
-        say(
-          `${error.message}\nThen run: npm run regression-proof -- --restore`
-        );
+      if (controller.signal.aborted) {
+        say("interrupted again: run npm run regression-proof -- --restore");
         process.exit(EXIT.RESTORE_FAILED);
       }
-      process.exit(code);
+      say(`${signal}: stopping, then putting the source and builds back`);
+      controller.abort();
     });
   }
 
@@ -233,8 +213,9 @@ async function main() {
     baseRef: base.ref,
     mergeBase: base.mergeBase,
     libraries: new Set(libs.keys()),
-    runner: makeRunner(root, opts.timeoutMin * 60_000),
+    runner: makeRunner(root, opts.timeoutMin * 60_000, controller.signal),
     builder,
+    signal: controller.signal,
     headingLevel: opts.headingLevel,
     command,
   });
@@ -248,7 +229,10 @@ main().then(
   (error) => {
     if (error instanceof ProofError) {
       say(error.message);
-      if (error.exitCode === EXIT.RESTORE_FAILED)
+      if (
+        error.exitCode === EXIT.RESTORE_FAILED &&
+        !/--restore/.test(error.message)
+      )
         say("then run: npm run regression-proof -- --restore");
       process.exit(error.exitCode);
     }

@@ -38,18 +38,21 @@ git log --oneline <base>..HEAD       # implementation commits must exist
 
 **When:** the issue's type is `Bug` (`gh issue view <N> --repo EnterpriseBT/portal-ai --json issueType`). With no type set, a `fix/` branch counts as a bug fix. When the type and the branch prefix disagree, the **issue type wins**. `--force` runs the step anyway on request. On any other branch skip this step: the smoke doc has no Regression proof, exactly as before.
 
-**Run it before writing the doc**, on a clean tree, in the background (a run can take minutes):
+**Run it before writing the doc and before the walk**, on a clean tree, with this checkout's dev stack stopped (a running stack reloads onto the reverted source; the script refuses while the checkout's API port answers, unless `--allow-running-stack`). Run it in the background, since a run can take minutes, and **don't touch the checkout until it exits**: it reverts files in place.
 
 ```bash
 git status --porcelain                 # must be empty: the script refuses otherwise
 npm run regression-proof -- --base origin/<baseRefName>    # omit --base with no PR: it picks main or the epic
 ```
 
-`scripts/regression-proof.mjs` puts the branch's non-test source back to its merge-base version, rebuilds the library packages that changed, runs only the branch's new and changed test files (`test:unit` and `test:integration` separately, always with `--testPathPattern`), restores the source, rebuilds, and runs them again on the fix. It never uses `git stash`. Its stdout is the section to paste. Exit codes: `0` proven, `1` no proof (the reason is in the section), `3` precondition or infrastructure, `4` the restore failed: run `npm run regression-proof -- --restore` and confirm `git status` is clean before anything else.
+Start the dev stack for the smoke walk only after the script has exited.
+
+`scripts/regression-proof.mjs` puts the branch's non-test source back to its merge-base version, rebuilds the library packages that changed, runs only the branch's new and changed test files (`test:unit` and `test:integration` separately, always with `--testPathPattern`), restores the source, rebuilds, and runs them again on the fix. It never uses `git stash`. Its stdout is the section to paste. Exit codes: `0` proven, `1` no proof (the reason is in the section), `3` precondition or infrastructure, `130` interrupted (the source and builds are back), `4` the restore or rebuild failed: do what the message says (a path edited during the run is kept and named, never overwritten), run `npm run regression-proof -- --restore`, and confirm `git status` is clean before anything else.
 
 **Paste the section as printed**: `## Regression proof` in a `.smoke.md` just above `## Preflight` (its own section, so `/smoke-walk` never reads its box as a preflight item); inside a condensed doc's `## Smoke` with `--heading-level 3`. Its one box, `- [ ] Proof reviewed — backend`, stays unchecked. Then act on the verdict:
 
-- **proven:** at least one test fails on the old source with an assertion and passes on the fix. The pasted failure is the evidence.
+- **proven:** at least one test fails a jest expectation (`expect(…)`, `rejects`/`resolves`, `expect.assertions`) on the old source and passes on the fix. The pasted failure is the evidence.
+- **errored on old source:** the test threw on the old source (a TypeError, ENOENT, a throwing query) instead of failing an expectation. Labelled, never proof: assert the behaviour with `expect(…)` (e.g. `expect(queryBy…).…` rather than a throwing `getBy…`) and re-run.
 - **no proof, not caught:** every test passes on the old source too. Improve the test so it fails there, then re-run; or record in the section why no automated test can reproduce the bug. Never report the proof as done.
 - **could not load on old source:** a test imports something the fix added, or hits a type error. That is labelled, not proof; a test through an interface that exists before the fix is.
 - **evidence only (schema caveat):** on a branch that adds a migration, the old-source integration run used the fix's schema, so its catches are evidence, never proof.

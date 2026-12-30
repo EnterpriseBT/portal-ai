@@ -12,8 +12,9 @@
  * Design: docs/SMOKE_REGRESSION_PROOF.condensed.md (#1478).
  */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,6 +24,7 @@ export const EXIT = {
   USAGE: 2,
   PRECONDITION: 3,
   RESTORE_FAILED: 4,
+  INTERRUPTED: 130,
 };
 
 export const STATE_FILE = "regression-proof.json";
@@ -224,6 +226,7 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
       for (const a of r.assertionResults ?? []) {
         cases.set(a.fullName, {
           status: a.status,
+          expectation: isExpectationFailure(a.failureDetails),
           message: trimMessage(
             relativize((a.failureMessages ?? []).join("\n"), root)
           ),
@@ -233,6 +236,21 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
     }
   }
   return { infra: null, files };
+}
+
+/**
+ * Whether a failed case failed on a jest expectation: `expect(…)` sets
+ * `matcherResult`; `rejects`/`resolves` and `expect.assertions` only leave an
+ * `expect…` message. A TypeError, ENOENT or other thrown error has neither.
+ */
+function isExpectationFailure(details) {
+  return (details ?? []).some(
+    (d) =>
+      d &&
+      typeof d === "object" &&
+      ("matcherResult" in d ||
+        /^expect[.(]/.test(stripAnsi(String(d.message ?? "")).trim()))
+  );
 }
 
 const firstLine = (s) =>
@@ -297,6 +315,9 @@ export function classify({ tests, old, fix, migration }) {
       } else if (before.loadError) {
         label = "could not load on old source";
         message = before.loadError;
+      } else if (b?.status === "failed" && !b.expectation) {
+        label = "errored on old source";
+        message = b.message;
       } else if (b?.status === "failed") {
         label =
           migration && suite === "test:integration"
@@ -362,6 +383,11 @@ export function classify({ tests, old, fix, migration }) {
   ];
   if (unloaded.length)
     reasons.push(`Could not load on the old source: ${unloaded.join(", ")}.`);
+  const errored = named("errored on old source");
+  if (errored.length)
+    reasons.push(
+      `Errored on the old source rather than failing an expectation (not proof): ${errored.join(", ")}. Assert the behaviour with expect(…) so the old source fails on it.`
+    );
   const passing = named("not caught");
   if (passing.length)
     reasons.push(
@@ -530,64 +556,199 @@ function assertClean(root) {
   }
 }
 
+const revertedPaths = (revert) => [
+  ...revert.modified,
+  ...revert.added,
+  ...revert.deleted,
+];
+
+/**
+ * Refuses when a path the swap writes or removes is on disk as an untracked
+ * or ignored file (or sits under one), which the swap would clobber.
+ */
+function assertNothingInTheWay(root, revert) {
+  const paths = revertedPaths(revert);
+  const ancestors = new Set();
+  for (const file of paths) {
+    for (
+      let dir = path.posix.dirname(file);
+      dir !== ".";
+      dir = path.posix.dirname(dir)
+    ) {
+      const stat = statOf(root, dir);
+      if (stat && !stat.isDirectory()) ancestors.add(dir);
+    }
+  }
+  const candidates = [...paths, ...ancestors];
+  if (!candidates.length) return;
+  const found = git(root, [
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+    "--ignored=matching",
+    "--",
+    ...candidates,
+  ])
+    .split("\n")
+    .filter((l) => l.startsWith("??") || l.startsWith("!!"))
+    .map((l) => l.slice(3));
+  if (found.length) {
+    throw new ProofError(
+      `untracked or ignored files sit where the old source goes; move them first: ${found.join(", ")}`
+    );
+  }
+}
+
+/** The blob a commit holds at `file`, or null (absent, or a folder there). */
+function blobAt(root, rev, file) {
+  const m = /^\d+ blob ([0-9a-f]+)\t/.exec(
+    git(root, ["ls-tree", rev, "--", file])
+  );
+  return m ? m[1] : null;
+}
+
+/** `lstat`, or null when nothing is there (including under a file). */
+function statOf(root, file) {
+  try {
+    return fs.lstatSync(path.join(root, file));
+  } catch {
+    return null;
+  }
+}
+
+/** The blob the working tree holds at `file`, or null (absent, or a folder). */
+function blobOnDisk(root, file) {
+  const stat = statOf(root, file);
+  if (!stat || stat.isDirectory()) return null;
+  return git(root, ["hash-object", "--", file]);
+}
+
+/** Removes a file, then each parent folder the removal left empty. */
+function removeFile(root, file) {
+  fs.rmSync(path.join(root, file), { force: true });
+  for (
+    let dir = path.posix.dirname(file);
+    dir !== ".";
+    dir = path.posix.dirname(dir)
+  ) {
+    try {
+      fs.rmdirSync(path.join(root, dir));
+    } catch {
+      break; // not empty, or already gone
+    }
+  }
+}
+
 function restorePaths(root, source, files) {
   if (files.length)
     git(root, ["restore", `--source=${source}`, "--worktree", "--", ...files]);
 }
 
-/** Puts the reverted source back at its merge-base version, recording it first. */
+/**
+ * Puts the reverted source back at its merge-base version, recording each
+ * path's merge-base and branch blobs first. Files the branch added go before
+ * the merge-base files come back, so a file ↔ folder swap works.
+ */
 export function revertSource(root, { mergeBase, head, revert }) {
+  const entries = revertedPaths(revert).map((file) => ({
+    file,
+    reverted: blobAt(root, mergeBase, file),
+    branch: blobAt(root, head, file),
+  }));
   fs.writeFileSync(
     statePath(root),
-    JSON.stringify({ mergeBase, head, revert }, null, 2)
+    JSON.stringify({ mergeBase, head, revert, entries }, null, 2)
   );
+  for (const file of revert.added) removeFile(root, file);
   restorePaths(root, mergeBase, [...revert.modified, ...revert.deleted]);
-  for (const file of revert.added)
-    fs.rmSync(path.join(root, file), { force: true });
 }
 
 /**
- * Puts the branch's source back from the state file, then checks the tree.
+ * Puts the branch's source back from the state file, touching only the
+ * reverted paths. A path edited since the revert is left as it is and named.
  * Returns the reverted paths, or null when there was nothing to restore.
  */
 export function restoreSource(root) {
-  const file = statePath(root);
-  if (!fs.existsSync(file)) return null;
-  const { head, revert } = JSON.parse(fs.readFileSync(file, "utf8"));
+  const stateFile = statePath(root);
+  if (!fs.existsSync(stateFile)) return null;
+  const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
   const now = git(root, ["rev-parse", "HEAD"]);
-  if (now !== head) {
+  if (now !== state.head) {
     throw new ProofError(
-      `HEAD moved from ${head.slice(0, 8)} to ${now.slice(0, 8)} since the source was reverted. ` +
-        `Check out ${head.slice(0, 8)}, then run \`npm run regression-proof -- --restore\`.`,
+      `HEAD moved from ${state.head.slice(0, 8)} to ${now.slice(0, 8)} since the source was reverted. ` +
+        `Check out ${state.head.slice(0, 8)}, then run \`npm run regression-proof -- --restore\`.`,
       EXIT.RESTORE_FAILED
     );
+  }
+  const toRemove = [];
+  const toRestore = [];
+  const edited = [];
+  for (const e of state.entries) {
+    const current = blobOnDisk(root, e.file);
+    if (current === e.branch) continue; // already the branch's version
+    if (current !== e.reverted) edited.push(e);
+    else if (e.branch === null) toRemove.push(e.file);
+    else toRestore.push(e.file);
   }
   try {
-    restorePaths(root, "HEAD", [...revert.modified, ...revert.added]);
-    for (const f of revert.deleted)
-      fs.rmSync(path.join(root, f), { force: true });
+    for (const file of toRemove) removeFile(root, file);
+    restorePaths(root, "HEAD", toRestore);
   } catch (error) {
     throw new ProofError(
-      `couldn't restore the branch's source: ${error.message}`,
+      `couldn't restore the branch's source: ${firstLine(error.message)}`,
       EXIT.RESTORE_FAILED
     );
   }
-  const dirty = git(root, ["status", "--porcelain"]);
+  if (edited.length) {
+    fs.writeFileSync(
+      stateFile,
+      JSON.stringify({ ...state, entries: edited }, null, 2)
+    );
+    const how = edited
+      .map((e) =>
+        e.branch === null
+          ? `${e.file} (the branch deletes it: remove it)`
+          : `${e.file} (take the branch's version: git restore --source=HEAD --worktree -- ${e.file})`
+      )
+      .join("; ");
+    throw new ProofError(
+      `these reverted paths were edited while the proof ran, so they were left as they are: ${how}. ` +
+        "Keep a copy of your edit, do that, then run `npm run regression-proof -- --restore`.",
+      EXIT.RESTORE_FAILED
+    );
+  }
+  const dirty = git(root, [
+    "status",
+    "--porcelain",
+    "--",
+    ...state.entries.map((e) => e.file),
+  ]);
   if (dirty) {
     throw new ProofError(
-      `the tree isn't clean after the restore:\n${dirty}`,
+      `the reverted paths aren't clean after the restore:\n${dirty}`,
       EXIT.RESTORE_FAILED
     );
   }
-  fs.rmSync(file);
-  return revert;
+  fs.rmSync(stateFile);
+  return state.revert;
 }
 
-/** Runs `fn` with the source reverted, restoring it however `fn` ends. */
+/**
+ * Runs `fn` with the source reverted, restoring it however `fn` ends. A
+ * revert that fails partway is put back before the error is raised.
+ */
 export async function withRevertedSource(root, args, fn) {
   assertNoState(root);
   assertClean(root);
-  revertSource(root, args);
+  assertNothingInTheWay(root, args.revert);
+  try {
+    revertSource(root, args);
+  } catch (error) {
+    restoreSource(root);
+    throw new ProofError(
+      `the revert failed partway (${firstLine(error.message)}); the branch's source is back`
+    );
+  }
   try {
     return await fn();
   } finally {
@@ -595,13 +756,130 @@ export async function withRevertedSource(root, args, fn) {
   }
 }
 
+// ── Processes ───────────────────────────────────────────────────────────────
+
+/**
+ * Runs a command in its own process group and resolves when it exits, not
+ * when its pipes close (a leftover grandchild can hold those open). A
+ * timeout or an abort sends the group SIGTERM, then SIGKILL after `graceMs`;
+ * whatever the command leaves behind is killed when it exits.
+ */
+export function spawnGroup(
+  cmd,
+  args,
+  { cwd, timeoutMs, graceMs = 5000, signal, echo = false } = {}
+) {
+  return new Promise((resolve) => {
+    let output = "";
+    let timedOut = false;
+    let aborted = false;
+    let settled = false;
+    let graceTimer = null;
+    let drainTimer = null;
+    const child = spawn(cmd, args, {
+      cwd,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const keep = (chunk) => {
+      if (echo) process.stderr.write(chunk);
+      output = (output + chunk).slice(-8000);
+    };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    const killGroup = (sig) => {
+      try {
+        process.kill(-child.pid, sig);
+      } catch {
+        // the group is already gone
+      }
+    };
+    const stop = () => {
+      killGroup("SIGTERM");
+      graceTimer = setTimeout(() => killGroup("SIGKILL"), graceMs);
+    };
+    const timer = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          stop();
+        }, timeoutMs)
+      : null;
+    const onAbort = () => {
+      aborted = true;
+      stop();
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    let exitCode = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(graceTimer);
+      clearTimeout(drainTimer);
+      signal?.removeEventListener("abort", onAbort);
+      killGroup("SIGKILL");
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ exitCode, timedOut, aborted, output });
+    };
+    child.on("exit", (code) => {
+      exitCode = code;
+      drainTimer = setTimeout(finish, 250); // let buffered output arrive
+    });
+    child.on("close", finish);
+    child.on("error", (error) => {
+      output += error.message;
+      finish();
+    });
+  });
+}
+
+/** The API port of this checkout: `PORT` in apps/api/.env, else 3001. */
+export function apiPort(root) {
+  const env = path.join(root, "apps/api/.env");
+  const m = fs.existsSync(env)
+    ? /^PORT=(\d+)\s*$/m.exec(fs.readFileSync(env, "utf8"))
+    : null;
+  return m ? Number(m[1]) : 3001;
+}
+
+const listening = (port) =>
+  new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    const done = (result) => {
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(500, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+
+/**
+ * Refuses while this checkout's API port answers: a running dev stack would
+ * reload onto the reverted source mid-run.
+ */
+export async function assertNoRunningStack(root, { allow = false } = {}) {
+  if (allow) return;
+  const port = apiPort(root);
+  if (await listening(port)) {
+    throw new ProofError(
+      `something is listening on port ${port}, this checkout's API port. A running dev stack reloads onto the reverted source mid-run. ` +
+        "Stop it and re-run (the smoke walk comes after the proof), or pass --allow-running-stack."
+    );
+  }
+}
+
 // ── The whole proof ─────────────────────────────────────────────────────────
 
 /**
  * Runs the proof. `runner(run)` runs one `testRuns` entry and resolves to
- * `{ exitCode, timedOut, report, stderr }`; `builder(pkgDirs)` rebuilds
- * library packages and resolves to `{ ok, error }`. Both are injected so the
- * self-test never starts jest or a build.
+ * `{ exitCode, timedOut, aborted, report, stderr }`; `builder(pkgDirs)`
+ * rebuilds library packages and resolves to `{ ok, error, command }`. Both
+ * are injected so the self-test never starts jest or a build. An aborted
+ * `signal` stops at the next step: the source is restored and the libraries
+ * rebuilt before the interruption is reported.
  */
 export async function runProof({
   root,
@@ -610,6 +888,7 @@ export async function runProof({
   libraries,
   runner,
   builder,
+  signal,
   headingLevel = 2,
   command = "npm run regression-proof",
 }) {
@@ -618,32 +897,99 @@ export async function runProof({
   const head = git(root, ["rev-parse", "HEAD"]);
   const plan = planChanges(changesSince(root, mergeBase), { libraries });
   const runs = plan.tests.length ? testRuns(plan.tests) : [];
+  const interrupted = () => new ProofError("interrupted", EXIT.INTERRUPTED);
 
-  const phase = async (name) => {
-    if (plan.rebuild.length) {
-      const built = await builder(plan.rebuild);
-      if (!built.ok)
-        return [
-          {
-            infra: `the ${name} build failed: ${firstLine(built.error ?? "")}`,
-            files: new Map(),
-          },
-        ];
-    }
+  const rebuild = async () =>
+    plan.rebuild.length ? builder(plan.rebuild) : { ok: true };
+  const rebuildFailed = (built, prefix) =>
+    new ProofError(
+      `${prefix}: the branch's source is back, but rebuilding ${plan.rebuild.join(", ")} failed (${firstLine(built.error ?? "")}). Run: ${built.command ?? "npx turbo run build"}`,
+      EXIT.RESTORE_FAILED
+    );
+
+  const runAll = async () => {
     const results = [];
-    for (const run of runs) results.push(readRun(root, await runner(run)));
+    for (const run of runs) {
+      if (signal?.aborted) throw interrupted();
+      const out = await runner(run);
+      if (out.aborted || signal?.aborted) throw interrupted();
+      results.push(readRun(root, out));
+    }
     return results;
   };
 
   let old = [];
   let fix = [];
   if (runs.length) {
-    old = await withRevertedSource(
-      root,
-      { mergeBase, head, revert: plan.revert },
-      async () => phase("old-source")
-    );
-    fix = await phase("fix");
+    let builtOld = false;
+    try {
+      old = await withRevertedSource(
+        root,
+        { mergeBase, head, revert: plan.revert },
+        async () => {
+          if (signal?.aborted) throw interrupted();
+          if (plan.rebuild.length) {
+            builtOld = true;
+            const built = await builder(plan.rebuild);
+            if (signal?.aborted) throw interrupted();
+            if (!built.ok) {
+              return [
+                {
+                  infra: `the old-source build failed: ${firstLine(built.error ?? "")}`,
+                  files: new Map(),
+                },
+              ];
+            }
+          }
+          return runAll();
+        }
+      );
+    } catch (error) {
+      if (error.exitCode === EXIT.RESTORE_FAILED || !builtOld) {
+        if (error.exitCode === EXIT.INTERRUPTED) {
+          throw new ProofError(
+            "interrupted: the branch's source is back (no builds to redo)",
+            EXIT.INTERRUPTED
+          );
+        }
+        throw error;
+      }
+      const built = await rebuild();
+      const prefix =
+        error.exitCode === EXIT.INTERRUPTED ? "interrupted" : error.message;
+      if (!built.ok) throw rebuildFailed(built, prefix);
+      if (error.exitCode === EXIT.INTERRUPTED) {
+        throw new ProofError(
+          "interrupted: the branch's source and builds are back",
+          EXIT.INTERRUPTED
+        );
+      }
+      throw error;
+    }
+    const built = await rebuild();
+    if (signal?.aborted) {
+      if (!built.ok) throw rebuildFailed(built, "interrupted");
+      throw new ProofError(
+        "interrupted: the branch's source and builds are back",
+        EXIT.INTERRUPTED
+      );
+    }
+    fix = built.ok
+      ? await runAll().catch((error) => {
+          if (error.exitCode === EXIT.INTERRUPTED) {
+            throw new ProofError(
+              "interrupted: the branch's source and builds are back",
+              EXIT.INTERRUPTED
+            );
+          }
+          throw error;
+        })
+      : [
+          {
+            infra: `the fix build failed: ${firstLine(built.error ?? "")}`,
+            files: new Map(),
+          },
+        ];
   }
   const result = classify({
     tests: plan.tests,
