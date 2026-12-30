@@ -227,8 +227,8 @@ async function runDissolve(
   const rawPipelineSql = pipeline.sql;
   // Set only once the SQL gate below has passed (#667).
   let pipelineSql = "";
-  // #1470: the views whose barriers the pipeline can run without.
-  let liftBarriersOf: string[] = [];
+  // #1470: the validated pipeline, whose lifts each transaction decides.
+  let validatedSql = "";
 
   // #643: dissolve the caller's own view scope, not the org-wide data. The
   // scope hash keys the rows so a viewer is only ever served coverage computed
@@ -250,9 +250,7 @@ async function runDissolve(
     assertRelationsAllowed(validated.relations, build);
     // #667: every embed below runs exactly the validated text, fenced.
     pipelineSql = fenceSql(validated.cleaned);
-    liftBarriersOf = await barriersSafeToLift(build, validated.cleaned, db, {
-      geometryColumn: "geom",
-    });
+    validatedSql = validated.cleaned;
   } catch (err) {
     if (err instanceof ApiError && err.code === ApiCode.PORTAL_SQL_FORBIDDEN) {
       logger.warn(
@@ -286,12 +284,15 @@ async function runDissolve(
   // `RESET ROLE` the owner copies the rows into map_dissolve_geometries. The
   // pipeline is gate-validated above, so it can't issue its own RESET ROLE.
   const STAGE = "_dissolve_rows";
-  const openStagedSession = (tx: Tx) =>
+  // #1470: decided in each transaction, against the tables as they are then.
+  const liftBarriersOf = (tx: Tx) =>
+    barriersSafeToLift(build, validatedSql, tx, { geometryColumn: "geom" });
+  const openStagedSession = async (tx: Tx) =>
     openSqlSession(tx, build, {
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
       timeZone,
       organizationId,
-      liftBarriersOf,
+      liftBarriersOf: await liftBarriersOf(tx),
       readOnly: false,
       beforeRole: async (t) => {
         await t.execute(
@@ -316,7 +317,7 @@ async function runDissolve(
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
       timeZone,
       organizationId,
-      liftBarriersOf,
+      liftBarriersOf: await liftBarriersOf(tx),
     });
     const countExpr = colorByColumn
       ? `count(DISTINCT (${quoteIdent(colorByColumn)})::text)`

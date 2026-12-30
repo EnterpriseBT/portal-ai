@@ -899,10 +899,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         ).resolves.toMatchObject({ ok: true });
       });
 
-      afterEach(() => {
-        SpatialPredicateCheckService.resetForTests();
-        ShapeCheckGuard.resetForTests();
-      });
+      afterEach(() => SpatialPredicateCheckService.resetForTests());
 
       const pairs = (rows: Array<Record<string, unknown>>) =>
         rows.map((r) => `${r.a_name}-${r.b_name}`).sort();
@@ -1004,6 +1001,95 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         const { rows, lifted } = await run(JOINS[0]![1]);
         expect(pairs(rows)).toEqual(["far-far", "near-near"]);
         expect(lifted).toEqual(["parcels_b", "parcels_view"]);
+      });
+
+      it("a spatial join sees a shape check removed after an earlier join, on its next statement", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        expect((await run(JOINS[0]![1])).lifted).toEqual([
+          "parcels_b",
+          "parcels_view",
+        ]);
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE "er__${parcelsEntityId}" DROP CONSTRAINT "${await shapeCheck("_kind")}"`
+          )
+        );
+        const { rows, lifted } = await run(JOINS[0]![1]);
+        expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+        expect(lifted).toEqual([]);
+      });
+
+      it("concurrent shape checks return promptly while another transaction holds a table they read locked", async () => {
+        let release!: () => void;
+        const released = new Promise<void>((r) => (release = r));
+        let locked!: () => void;
+        const isLocked = new Promise<void>((r) => (locked = r));
+        const holder = db.transaction(async (t) => {
+          await t.execute(
+            sql.raw(
+              `LOCK TABLE "er__${parcelsEntityId}" IN ACCESS EXCLUSIVE MODE`
+            )
+          );
+          locked();
+          await released;
+        });
+        await isLocked;
+        const check = () =>
+          db.transaction((t) =>
+            ShapeCheckGuard.tablesHeld([parcelsEntityId], t)
+          );
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timedOut = new Promise<string>((r) => {
+          timer = setTimeout(() => r("timed out"), 5000);
+        });
+        try {
+          const verdicts = await Promise.race([
+            Promise.all([check(), check()]),
+            timedOut,
+          ]);
+          expect(verdicts).toEqual([true, true]);
+        } finally {
+          clearTimeout(timer);
+          release();
+          await holder;
+        }
+      });
+
+      it("a shape check that can't be read keeps the barriers, and is logged once", async () => {
+        const failing = {
+          transaction: async () => {
+            throw new Error("unreachable");
+          },
+        } as unknown as Parameters<typeof ShapeCheckGuard.tablesHeld>[1];
+        const logged: Array<{ event?: string }> = [];
+        const child = logger.child.bind(logger);
+        const spy = jest.spyOn(logger, "child").mockImplementation(((
+          ...args: Parameters<typeof logger.child>
+        ) => {
+          const c = child(...args);
+          for (const level of ["warn", "error"] as const) {
+            const original = c[level].bind(c);
+            c[level] = ((obj: unknown, ...rest: unknown[]) => {
+              logged.push(obj as { event?: string });
+              return (original as (...a: unknown[]) => void)(obj, ...rest);
+            }) as (typeof c)[typeof level];
+          }
+          return c;
+        }) as typeof logger.child);
+        try {
+          expect(
+            await ShapeCheckGuard.tablesHeld([parcelsEntityId], failing)
+          ).toBe(false);
+          expect(
+            await ShapeCheckGuard.tablesHeld([parcelsEntityId], failing)
+          ).toBe(false);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(
+          logged.filter((l) => l.event === "wide-table.shape-guard-unreadable")
+        ).toHaveLength(1);
       });
 
       it("lifts nothing until the spatial check has passed", async () => {
