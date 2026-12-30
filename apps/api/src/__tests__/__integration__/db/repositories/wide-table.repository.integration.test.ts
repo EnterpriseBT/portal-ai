@@ -872,6 +872,73 @@ describe("WideTableRepository integration tests", () => {
     expect(committedAtInvalidate).toEqual([2, 4]);
   });
 
+  it("a reap and a wide-table write over the same records, run together, both finish without a deadlock", async () => {
+    const n = 400;
+    // Ids ascending while their sync times descend, so an id-ordered and a
+    // time-ordered pass meet head on.
+    const ids = Array.from({ length: n }, () => generateId()).sort();
+    const base = Date.now() - 600_000;
+    const now = Date.now();
+    const typed = db as ReturnType<typeof drizzle>;
+    for (let round = 0; round < 8; round++) {
+      const roundIds = ids
+        .map((id) => `${id.slice(0, -4)}${String(round).padStart(4, "0")}`)
+        .sort();
+      await typed.insert(schema.entityRecords).values(
+        roundIds.map((id, i) => ({
+          id,
+          organizationId: orgId,
+          connectorEntityId: entityId,
+          sourceId: `src-${round}-${i}`,
+          isValid: true,
+          validationErrors: null,
+          normalizedData: {},
+          syncedAt: base + (n - i),
+          data: {},
+          checksum: `c-${round}-${i}`,
+          origin: "sync" as const,
+          created: now,
+          createdBy: "test-system",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        })) as never
+      );
+      const rows = roundIds.map((id, i) => ({
+        entity_record_id: id,
+        organization_id: orgId,
+        synced_at: base + (n - i),
+        is_valid: true,
+        source_id: `src-${round}-${i}`,
+      }));
+      const results = await Promise.allSettled([
+        new EntityRecordsRepository().reapBeforeWatermark(
+          entityId,
+          Date.now(),
+          "test-system",
+          db,
+          { chunkSize: n }
+        ),
+        repo.upsertMany(entityId, rows, db),
+      ]);
+      const outcome = (r: PromiseSettledResult<unknown>) => {
+        if (r.status === "fulfilled") return "ok";
+        const err = r.reason as { code?: string; cause?: { code?: string } };
+        return err.cause?.code ?? err.code ?? String(r.reason);
+      };
+      expect(results.map(outcome)).toEqual(["ok", "ok"]);
+      const reap = (results[0] as PromiseFulfilledResult<{ degraded: boolean }>)
+        .value;
+      expect(reap.degraded).toBe(false);
+      // Whichever ran first, the records end deleted with no wide rows.
+      const left = (await db.execute(
+        sql`SELECT count(*)::int AS n FROM ${sql.raw(`"er__${entityId}"`)}`
+      )) as unknown as Array<{ n: number }>;
+      expect(left[0]!.n).toBe(0);
+    }
+  });
+
   // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
 
   it("deleteByConnectorEntity removes every wide row whose record is deleted", async () => {

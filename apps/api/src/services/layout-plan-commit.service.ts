@@ -1248,7 +1248,9 @@ export class LayoutPlanCommitService {
               mappings
             )
           ),
-          locked
+          locked,
+          // #1470: this transaction just wrote the records.
+          { recordsWrittenInTransaction: true }
         );
       }
 
@@ -1278,7 +1280,9 @@ export class LayoutPlanCommitService {
               mappings
             )
           ),
-          locked
+          locked,
+          // #1470: this transaction just wrote the records.
+          { recordsWrittenInTransaction: true }
         );
       }
 

@@ -153,7 +153,9 @@ export async function importRows(
           (toUpsert as any[]).map((r) =>
             projectToWideRow(r, mappingsForProjection)
           ),
-          tx
+          tx,
+          // #1470: this transaction just wrote the records.
+          { recordsWrittenInTransaction: true }
         );
       });
     }

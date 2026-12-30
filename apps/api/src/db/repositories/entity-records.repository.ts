@@ -523,29 +523,34 @@ export class EntityRecordsRepository extends Repository<
     chunkSize: number,
     sourceIdPattern?: string
   ): Promise<string[]> {
-    const typed = client as typeof db;
-    const candidates = typed
-      .select({ id: entityRecords.id })
-      .from(entityRecords)
-      .where(
-        and(
-          eq(entityRecords.connectorEntityId, connectorEntityId),
-          lt(entityRecords.syncedAt, watermarkMs),
-          this.notDeleted(),
-          sourceIdPattern
-            ? sql`${entityRecords.sourceId} ~ ${sourceIdPattern}`
-            : undefined
-        )
+    // Oldest first, along the index the scan already uses, so a reap that
+    // stops partway has removed the stalest records. The chosen rows are
+    // then locked in id order, the order a wide-table write locks them in,
+    // so the two can't deadlock; the lock re-checks they're still stale
+    // and live.
+    const result = (await (client as typeof db).execute(sql`
+      WITH picked AS (
+        SELECT "id" FROM "entity_records"
+        WHERE "connector_entity_id" = ${connectorEntityId}
+          AND "synced_at" < ${watermarkMs}
+          AND "deleted" IS NULL${
+            sourceIdPattern ? sql` AND "source_id" ~ ${sourceIdPattern}` : sql``
+          }
+        ORDER BY "synced_at"
+        LIMIT ${chunkSize}
+      ), locked AS (
+        SELECT "id" FROM "entity_records"
+        WHERE "id" IN (SELECT "id" FROM picked)
+          AND "synced_at" < ${watermarkMs}
+          AND "deleted" IS NULL
+        ORDER BY "id"
+        FOR UPDATE
       )
-      // Oldest first, along the index the scan already uses, so a reap that
-      // stops partway has removed the stalest records.
-      .orderBy(entityRecords.syncedAt)
-      .limit(chunkSize);
-    const result = (await typed
-      .update(this.table)
-      .set({ deleted: Date.now(), deletedBy } as never)
-      .where(inArray(entityRecords.id, candidates))
-      .returning({ id: entityRecords.id })) as Array<{ id: string }>;
+      UPDATE "entity_records"
+      SET "deleted" = ${Date.now()}, "deleted_by" = ${deletedBy}
+      WHERE "id" IN (SELECT "id" FROM locked)
+      RETURNING "id"
+    `)) as unknown as Array<{ id: string }>;
     return result.map((r) => r.id);
   }
 

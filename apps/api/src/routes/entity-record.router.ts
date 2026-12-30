@@ -825,7 +825,9 @@ entityRecordRouter.post(
                 mappings
               ),
             ],
-            tx
+            tx,
+            // #1470: this transaction just wrote the records.
+            { recordsWrittenInTransaction: true }
           );
           assertNoRejectedGeometry(mirrored);
           // Return the hydrated shape so the response carries
@@ -1068,7 +1070,9 @@ entityRecordRouter.post(
           const mirrored = await DbService.repository.wideTable.upsertMany(
             connectorEntityId,
             toUpsert.map((r) => projectToWideRow(r, mappings)),
-            tx
+            tx,
+            // #1470: this transaction just wrote the records.
+            { recordsWrittenInTransaction: true }
           );
           assertNoRejectedGeometry(mirrored, { batch: true });
         }

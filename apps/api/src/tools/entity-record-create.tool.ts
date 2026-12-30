@@ -242,7 +242,9 @@ export class EntityRecordCreateTool extends Tool<typeof InputSchema> {
                     mappings
                   )
                 ),
-                tx
+                tx,
+                // #1470: this transaction just wrote the records.
+                { recordsWrittenInTransaction: true }
               );
               rejected.push(...mirrored.rejected);
             }

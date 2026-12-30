@@ -458,7 +458,14 @@ export class WideTableRepository {
   async upsertMany(
     connectorEntityId: string,
     rows: ReadonlyArray<Record<string, unknown>>,
-    client: DbClient = db
+    client: DbClient = db,
+    opts: {
+      /**
+       * #1470: the caller's transaction has just written these records live,
+       * so it holds their row locks and they need no check here.
+       */
+      recordsWrittenInTransaction?: boolean;
+    } = {}
   ): Promise<WideTableUpsertResult> {
     if (rows.length === 0) return { repaired: 0, rejected: [] };
 
@@ -520,45 +527,56 @@ export class WideTableRepository {
       .map((c) => `"${c}" = EXCLUDED."${c}"`)
       .join(", ");
 
+    const writeChunk = async (
+      chunk: ReadonlyArray<Record<string, unknown>>,
+      tx: typeof db
+    ) => {
+      if (chunk.length === 0) return;
+      await this.deleteRowsOfDeletedRecordsForKeys(
+        connectorEntityId,
+        chunk.map((row) => String(row["source_id"])),
+        tx
+      );
+      const tuples = chunk.map((row) => {
+        const valueExprs = colsInOrder.map((col) =>
+          wideValueExpr(row, col, pgTypeByColumn.get(col) ?? "text")
+        );
+        return sql`(${sql.join(valueExprs, sql`, `)})`;
+      });
+      await tx.execute(
+        sql`INSERT INTO ${sql.raw(tableName)} (${sql.raw(insertColList)}) VALUES ${sql.join(
+          tuples,
+          sql`, `
+        )} ON CONFLICT ("entity_record_id") DO UPDATE SET ${sql.raw(setClauses)}`
+      );
+    };
+
     for (let i = 0; i < rows.length; i += WIDE_TABLE_CHUNK_SIZE) {
+      const slice = rows.slice(i, i + WIDE_TABLE_CHUNK_SIZE);
+      if (opts.recordsWrittenInTransaction) {
+        await writeChunk(slice, client as typeof db);
+        continue;
+      }
       await (client as typeof db).transaction(async (tx) => {
         // #1470: a wide row is a live record's. The chunk's live records are
-        // read FOR SHARE, so a delete of one waits for this write, and its
-        // own wide-row delete then removes the row; a record already
+        // read FOR SHARE, in id order (the order a reap locks them in, so
+        // the two can't deadlock): a delete of one waits for this write, and
+        // its own wide-row delete then removes the row; a record already
         // deleted gets no row.
-        const ids = rows
-          .slice(i, i + WIDE_TABLE_CHUNK_SIZE)
-          .map((row) => String(row["entity_record_id"]));
         const liveRows = (await tx.execute(
           sql`SELECT "id" FROM "entity_records"
               WHERE "id" IN (${sql.join(
-                ids.map((id) => sql`${id}`),
+                slice.map((row) => sql`${String(row["entity_record_id"])}`),
                 sql`, `
               )})
                 AND "deleted" IS NULL
+              ORDER BY "id"
               FOR SHARE`
         )) as unknown as Array<{ id: string }>;
         const live = new Set(liveRows.map((r) => r.id));
-        const chunk = rows
-          .slice(i, i + WIDE_TABLE_CHUNK_SIZE)
-          .filter((row) => live.has(String(row["entity_record_id"])));
-        if (chunk.length === 0) return;
-        await this.deleteRowsOfDeletedRecordsForKeys(
-          connectorEntityId,
-          chunk.map((row) => String(row["source_id"])),
-          tx
-        );
-        const tuples = chunk.map((row) => {
-          const valueExprs = colsInOrder.map((col) =>
-            wideValueExpr(row, col, pgTypeByColumn.get(col) ?? "text")
-          );
-          return sql`(${sql.join(valueExprs, sql`, `)})`;
-        });
-        await tx.execute(
-          sql`INSERT INTO ${sql.raw(tableName)} (${sql.raw(insertColList)}) VALUES ${sql.join(
-            tuples,
-            sql`, `
-          )} ON CONFLICT ("entity_record_id") DO UPDATE SET ${sql.raw(setClauses)}`
+        await writeChunk(
+          slice.filter((row) => live.has(String(row["entity_record_id"]))),
+          tx as unknown as typeof db
         );
       });
     }
