@@ -31,6 +31,12 @@
 --      covers. The expression and the name are WideTableReconcilerService's
 --      (supportedShapeSql, shapeCheckName).
 --
+--   6. The time this migration ran is recorded once, as the comment on
+--      portalai_supported_shape ("Applied at <epoch ms>"). An API task still
+--      on the previous release can leave the row of a record it deletes
+--      after that; WideTableReconcilerService.ensureTable removes rows of
+--      records deleted since then.
+--
 -- A second run changes nothing, and a table ensureTable already brought to
 -- shape gets only what it lacks. Two live rows for one key, or a row under
 -- another organization, fail the migration and its transaction rolls every
@@ -73,6 +79,19 @@ BEGIN
   );
 END
 $fn$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF obj_description(
+       'portalai_supported_shape(geometry)'::regprocedure, 'pg_proc'
+     ) IS NULL THEN
+    EXECUTE format(
+      'COMMENT ON FUNCTION portalai_supported_shape(geometry) IS %L',
+      'Applied at ' || (extract(epoch FROM now()) * 1000)::bigint
+    );
+  END IF;
+END
+$$;
 --> statement-breakpoint
 DO $$
 DECLARE

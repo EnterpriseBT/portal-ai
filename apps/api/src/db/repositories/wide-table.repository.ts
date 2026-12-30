@@ -998,7 +998,7 @@ export class WideTableRepository {
    * layout callers that legitimately hold a bounded id list.
    *
    * `opts.deletedSince` limits it to records deleted at or after that time
-   * (#1470: the startup reconcile's clean-up of rows an older task left).
+   * (#1470: ensureTable's clean-up of rows a previous release's task left).
    */
   async deleteByConnectorEntity(
     connectorEntityId: string,

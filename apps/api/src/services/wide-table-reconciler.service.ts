@@ -476,9 +476,35 @@ export class ShapeCheckGuard {
   }
 }
 
-/** How far back the startup reconcile looks for rows of deleted records
- *  (#1470): a day covers a deploy window. */
-const LEFTOVER_ROW_WINDOW_MS = 24 * 60 * 60 * 1000;
+/**
+ * #1470: a record's delete deletes its wide row, but an API task still on the
+ * previous release may not, for a record it deletes after this release's
+ * migration ran (the migration removed every earlier one's row). The
+ * migration records that time on the function it creates; the margin covers
+ * a difference between a task's clock and the database's.
+ */
+const RELEASE_MARK_MARGIN_MS = 60 * 60 * 1000;
+
+let releaseMarkMissingReported = false;
+
+/** When this release's migration ran, or undefined when it isn't recorded. */
+async function releaseAppliedAt(client: DbClient): Promise<number | undefined> {
+  const [row] = (await (client as typeof db).execute(sql`
+    SELECT obj_description(
+      to_regprocedure('portalai_supported_shape(geometry)'), 'pg_proc'
+    ) AS "note"
+  `)) as unknown as Array<{ note: string | null }>;
+  const match = /^Applied at (\d+)$/.exec(row?.note ?? "");
+  if (match) return Number(match[1]);
+  if (!releaseMarkMissingReported) {
+    releaseMarkMissingReported = true;
+    logger.warn(
+      { event: "wide-table.release-mark-missing" },
+      "The release time isn't recorded; rows of every deleted record are removed instead"
+    );
+  }
+  return undefined;
+}
 
 export class WideTableReconcilerService {
   constructor(
@@ -490,7 +516,11 @@ export class WideTableReconcilerService {
     private readonly statementCache: WideTableStatementCache = wideTableStatementCache
   ) {}
 
-  /** Create the empty `er__<entityId>` table if it does not exist. Idempotent. */
+  /**
+   * Create the empty `er__<entityId>` table if it does not exist, bring an
+   * older one to the current shape, and remove rows of records deleted since
+   * this release (#1470). Idempotent.
+   */
   async ensureTable(
     connectorEntityId: string,
     client: DbClient = db
@@ -524,6 +554,16 @@ export class WideTableReconcilerService {
         `er__${connectorEntityId}__source_id_unique`
       );
       await this.healLegacyTombstones(tableName, tx);
+      // Under the entity lock, so a record being brought back in another
+      // transaction is seen live once that transaction commits.
+      const appliedAt = await releaseAppliedAt(tx);
+      await this.wideTableRepo_.deleteByConnectorEntity(
+        connectorEntityId,
+        tx,
+        appliedAt === undefined
+          ? {}
+          : { deletedSince: appliedAt - RELEASE_MARK_MARGIN_MS }
+      );
       await (tx as typeof db).execute(
         sql.raw(
           `CREATE UNIQUE INDEX IF NOT EXISTS ${sourceIdIndex} ` +
@@ -689,20 +729,9 @@ export class WideTableReconcilerService {
    */
   async reconcileEntity(
     connectorEntityId: string,
-    client: DbClient = db,
-    opts: { atStartup?: boolean } = {}
+    client: DbClient = db
   ): Promise<void> {
     await this.ensureTable(connectorEntityId, client);
-    if (opts.atStartup) {
-      // #1470: a record's delete deletes its wide row, but a task still
-      // running the previous release during a deploy may not. Rows of
-      // records deleted within the window are removed once, here.
-      await this.wideTableRepo_.deleteByConnectorEntity(
-        connectorEntityId,
-        client,
-        { deletedSince: Date.now() - LEFTOVER_ROW_WINDOW_MS }
-      );
-    }
 
     const desired = await this.computeDesired(connectorEntityId, client);
     const actual = await this.columnsRepo.findByConnectorEntityId(
@@ -757,9 +786,7 @@ export class WideTableReconcilerService {
         skipped++;
         continue;
       }
-      await this.reconcileEntity((entity as { id: string }).id, db, {
-        atStartup: true,
-      });
+      await this.reconcileEntity((entity as { id: string }).id, db);
       reconciled++;
     }
     return { reconciled, skipped };

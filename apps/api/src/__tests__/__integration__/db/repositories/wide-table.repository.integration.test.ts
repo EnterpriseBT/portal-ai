@@ -30,6 +30,7 @@ import { WideTableRepository } from "../../../../db/repositories/wide-table.repo
 import { EntityRecordsRepository } from "../../../../db/repositories/entity-records.repository.js";
 import { EntityRecordCountCache } from "../../../../services/entity-record-count.cache.js";
 import type { DbClient } from "../../../../db/repositories/base.repository.js";
+import { withEntityLock } from "../../../../db/advisory-lock.util.js";
 import * as schema from "../../../../db/schema/index.js";
 import {
   generateId,
@@ -667,53 +668,106 @@ describe("WideTableRepository integration tests", () => {
   });
 
   const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
 
-  it("the startup reconcile removes rows of records deleted within the last day, and leaves rows of records deleted before it", async () => {
-    const recent = generateId();
-    const older = generateId();
-    await seedTwoWideRows(recent, older);
-    await db.execute(
-      sql`UPDATE "entity_records" SET "deleted" = ${Date.now() - HOUR} WHERE "id" = ${recent}`
-    );
-    await db.execute(
-      sql`UPDATE "entity_records" SET "deleted" = ${Date.now() - 48 * HOUR} WHERE "id" = ${older}`
-    );
-
-    await reconciler.reconcileEntity(entityId, db, { atStartup: true });
-
-    expect(await hasWideRow(recent)).toBe(false);
-    expect(await hasWideRow(older)).toBe(true);
-    expect(await hasRecord(recent)).toBe(true);
-  });
-
-  it("a reconcile outside startup, and ensureTable, leave rows of deleted records alone", async () => {
-    const r1 = generateId();
-    const r2 = generateId();
-    await seedTwoWideRows(r1, r2, { deleted: Date.now() - HOUR });
-
-    await reconciler.ensureTable(entityId, db);
-    await reconciler.reconcileEntity(entityId, db);
-
-    expect(await hasWideRow(r1)).toBe(true);
-    expect(await hasWideRow(r2)).toBe(true);
-  });
-
-  it("the startup reconcile runs every entity's reconcile as a startup one", async () => {
-    const calls: unknown[][] = [];
-    const spy = jest
-      .spyOn(reconciler, "reconcileEntity")
-      .mockImplementation(async (...args: unknown[]) => {
-        calls.push(args);
-      });
+  /**
+   * Run `fn` as if this release had been applied at `appliedAt`: the time
+   * its migration records on the function it creates, restored after.
+   */
+  async function asIfReleasedAt(
+    appliedAt: number,
+    fn: () => Promise<void>
+  ): Promise<void> {
+    const [{ note }] = (await db.execute(
+      sql`SELECT obj_description(
+            'portalai_supported_shape(geometry)'::regprocedure, 'pg_proc'
+          ) AS note`
+    )) as unknown as Array<{ note: string | null }>;
+    const set = (text: string | null) =>
+      db.execute(
+        sql.raw(
+          `COMMENT ON FUNCTION portalai_supported_shape(geometry) IS ${
+            text === null ? "NULL" : `'${text.replace(/'/g, "''")}'`
+          }`
+        )
+      );
+    await set(`Applied at ${appliedAt}`);
     try {
-      await reconciler.reconcileAll();
+      await fn();
     } finally {
-      spy.mockRestore();
+      await set(note);
     }
-    expect(calls.length).toBeGreaterThan(0);
-    for (const args of calls) {
-      expect(args).toContainEqual({ atStartup: true });
+  }
+
+  async function deleteRecord(recordId: string, at: number): Promise<void> {
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${at} WHERE "id" = ${recordId}`
+    );
+  }
+
+  it("ensureTable removes the row a previous release left for a record deleted since this release, even days later", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    await asIfReleasedAt(Date.now() - 5 * DAY, async () => {
+      await deleteRecord(left, Date.now() - 3 * DAY);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasRecord(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("ensureTable leaves rows of records deleted well before this release", async () => {
+    const before = generateId();
+    const live = generateId();
+    await seedTwoWideRows(before, live);
+    const appliedAt = Date.now() - 5 * DAY;
+    await asIfReleasedAt(appliedAt, async () => {
+      await deleteRecord(before, appliedAt - DAY);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(before)).toBe(true);
+  });
+
+  it("ensureTable waits for a record being brought back and keeps its row", async () => {
+    const back = generateId();
+    const live = generateId();
+    await seedTwoWideRows(back, live);
+    await deleteRecord(back, Date.now());
+
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    let ensured!: Promise<void>;
+    try {
+      const otherDb = drizzle(other) as unknown as DbClient;
+      await withEntityLock(otherDb, entityId, async (tx) => {
+        await tx.execute(
+          sql`UPDATE "entity_records" SET "deleted" = NULL WHERE "id" = ${back}`
+        );
+        ensured = reconciler.ensureTable(entityId, db);
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const [w] = (await tx.execute(
+            sql`SELECT count(*)::int AS c FROM pg_stat_activity
+                WHERE wait_event = 'advisory' AND pid <> pg_backend_pid()`
+          )) as unknown as Array<{ c: number }>;
+          if (w.c > 0) break;
+          if (Date.now() > deadline)
+            throw new Error("ensureTable never waited");
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      });
+      await ensured;
+    } finally {
+      await other.end();
     }
+
+    expect(await hasRecord(back)).toBe(true);
+    expect(await hasWideRow(back)).toBe(true);
   });
 
   it("deleteByConnectorEntity with a since bound removes only rows of records deleted since then", async () => {
