@@ -31,6 +31,9 @@ import { queryKeys } from "./keys";
 import type { QueryOptions, SearchHookOptions, SearchResult } from "./types";
 
 const CONNECTOR_ENTITIES_URL = "/api/connector-entities";
+// A fixed collection path, not an object's: a refusal here has no object to
+// re-fetch (#688/#711).
+const KEYS_IN_USE_URL = `${CONNECTOR_ENTITIES_URL}/keys-in-use`;
 
 const defaultMapItem = (entity: ConnectorEntity): SelectOption => ({
   value: entity.id,
@@ -129,7 +132,7 @@ export const connectorEntities = {
       ConnectorEntityKeysInUseResponsePayload,
       ConnectorEntityKeysInUseRequestBody
     >({
-      url: `${CONNECTOR_ENTITIES_URL}/keys-in-use`,
+      url: KEYS_IN_USE_URL,
       method: "POST",
     }),
 
