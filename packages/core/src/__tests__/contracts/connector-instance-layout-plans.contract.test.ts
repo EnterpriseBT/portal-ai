@@ -1,6 +1,10 @@
 import { describe, it, expect } from "@jest/globals";
 
-import { LayoutPlanCommitDraftRequestBodySchema } from "../../contracts/connector-instance-layout-plans.contract.js";
+import {
+  CommitLayoutPlanRequestBodySchema,
+  entityLabelTargetIssues,
+  LayoutPlanCommitDraftRequestBodySchema,
+} from "../../contracts/connector-instance-layout-plans.contract.js";
 import { NAME_MAX_LENGTH } from "../../contracts/text-limits.contract.js";
 
 const REGION_ID = "11111111-1111-4111-8111-111111111111";
@@ -112,5 +116,42 @@ describe("LayoutPlanCommitDraftRequestBodySchema entityLabels (#1480)", () => {
     expect(LayoutPlanCommitDraftRequestBodySchema.safeParse(rest).success).toBe(
       true
     );
+  });
+});
+
+describe("CommitLayoutPlanRequestBodySchema entityLabels (#1480)", () => {
+  it("accepts labels on a recommit, by key", () => {
+    const result = CommitLayoutPlanRequestBodySchema.safeParse({
+      connectorInstanceId: "ci_1",
+      entityLabels: { deals: "Deals pipeline" },
+    });
+    expect(result.error?.issues ?? []).toEqual([]);
+    expect(result.data?.entityLabels).toEqual({ deals: "Deals pipeline" });
+  });
+
+  it("holds each label to the same rules as the draft commit", () => {
+    const parse = (label: string) =>
+      CommitLayoutPlanRequestBodySchema.safeParse({
+        connectorInstanceId: "ci_1",
+        entityLabels: { deals: label },
+      }).error?.issues.map((i) => i.message);
+    expect(parse("a".repeat(NAME_MAX_LENGTH + 1))).toEqual([
+      `Label must be ${NAME_MAX_LENGTH} characters or fewer`,
+    ]);
+    expect(parse("   ")).toEqual(["Label is required"]);
+  });
+
+  it("entityLabelTargetIssues names each key no region of the plan targets", () => {
+    expect(
+      entityLabelTargetIssues(
+        { contacts: "Contacts", deals: "Deals" },
+        plan("contacts") as never
+      )
+    ).toEqual([
+      {
+        key: "deals",
+        message: 'Label given for "deals", which no region targets',
+      },
+    ]);
   });
 });

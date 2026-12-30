@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -46,6 +52,7 @@ import {
 } from "../modules/RegionEditor/utils/identity-panel-wiring.util";
 import {
   draftsToRegions,
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   orphanToDraft,
@@ -836,6 +843,9 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     }
   }, [editContext, regions, connectorInstanceId, interpretMutate, toast]);
 
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
+
   const handleCommit = useCallback(async () => {
     if (!editContext?.editable || !editContext.workbookPreview) return;
     // The commit endpoint's body schema requires exactly one of
@@ -844,13 +854,13 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     // which chunked-cache prefix to read the workbook from. Without
     // this the 400 LAYOUT_PLAN_INVALID_PAYLOAD fires before the job
     // is even enqueued.
-    const body =
+    const source =
       editContext.connectorDefinitionSlug === "file-upload"
         ? editContext.uploadSessionId
           ? { uploadSessionId: editContext.uploadSessionId }
           : null
         : { connectorInstanceId };
-    if (!body) {
+    if (!source) {
       // file-upload connector with no recoverable upload session —
       // the edit-context branch should have rendered the
       // SOURCE_REMOVED notice and not even mounted the editor, but
@@ -884,7 +894,15 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       return;
     }
     try {
-      await recommitMutate(body);
+      await recommitMutate({
+        ...source,
+        // #1480: an entity this recommit creates gets the label the user
+        // sees for it; an existing entity keeps its own.
+        entityLabels: entityLabelsForRegions(
+          nextRegions,
+          entityOptionsRef.current
+        ),
+      });
       await queryClient.invalidateQueries({
         queryKey: queryKeys.connectorInstances.root,
       });
@@ -983,6 +1001,9 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       stagedEntities
     );
   }, [editWorkbook, sheetKeyContext, stagedEntities]);
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   // Slice 3c — per-rectangle slice loader. Dispatches by the connector
   // definition slug; file-upload also needs the `uploadSessionId` the

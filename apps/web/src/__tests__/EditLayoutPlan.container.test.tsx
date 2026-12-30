@@ -113,6 +113,7 @@ const instanceQueryOk = () =>
     },
   });
 let instanceQuery: () => unknown = instanceQueryOk;
+
 const mutation = {
   mutateAsync: jest.fn(),
   mutate: jest.fn(),
@@ -120,6 +121,11 @@ const mutation = {
   error: null,
   reset: jest.fn(),
 };
+
+// #1480: the recommit's calls, apart from the other mutations.
+const interpretMutation = { ...mutation, mutateAsync: jest.fn() };
+const patchMutation = { ...mutation, mutateAsync: jest.fn() };
+const commitMutation = { ...mutation, mutateAsync: jest.fn() };
 
 jest.unstable_mockModule("@tanstack/react-router", () => ({
   useNavigate: () => jest.fn(),
@@ -140,14 +146,14 @@ jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     connectorInstanceLayoutPlans: {
       getEditContext: () => query(currentEditContext),
-      commit: () => mutation,
-      patch: () => mutation,
+      commit: () => commitMutation,
+      patch: () => patchMutation,
     },
     connectorInstances: {
       get: () => instanceQuery(),
       runningJobs: () => query({ runningJobs: [] }),
     },
-    layoutPlans: { interpret: () => mutation },
+    layoutPlans: { interpret: () => interpretMutation },
     // The review step's binding editor (#795).
     columnDefinitions: {
       listAll: () => query({ columnDefinitions: [] }),
@@ -170,7 +176,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   },
 }));
 
-const { render, screen, fireEvent, within } =
+const { render, screen, fireEvent, within, waitFor } =
   await import("@testing-library/react");
 const { ThemeProvider } = await import("@portalai/core/ui");
 const { EditLayoutPlanView } = await import("../views/EditLayoutPlan.view");
@@ -310,5 +316,51 @@ describe("EditLayoutPlanView (container) — the tab options wait for the key lo
     expect(keysInUseMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(instanceRefetch).toHaveBeenCalled();
+  });
+});
+
+describe("EditLayoutPlanView (container) — the recommit's entity labels (#1480)", () => {
+  afterEach(() => {
+    currentEditContext = editContext;
+  });
+
+  async function interpretThenCommit() {
+    interpretMutation.mutateAsync.mockImplementation(async () => ({
+      plan: currentEditContext.plan,
+      models: [],
+    }));
+    patchMutation.mutateAsync.mockImplementation(async () => ({}));
+    commitMutation.mutateAsync.mockReset();
+    commitMutation.mutateAsync.mockImplementation(async () => ({}));
+    renderPage();
+    await screen.findByRole("combobox", { name: /Target entity/ });
+    fireEvent.click(screen.getByRole("button", { name: /interpret/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /commit plan/i })
+    );
+    await waitFor(() =>
+      expect(commitMutation.mutateAsync).toHaveBeenCalledTimes(1)
+    );
+    return commitMutation.mutateAsync.mock.calls[0]![0];
+  }
+
+  it("names an entity the recommit creates with its tab's label", async () => {
+    // No entity yet: the first commit failed before creating it.
+    currentEditContext = { ...renamedEntityContext, entityCatalog: [] };
+    keysInUseMock.mockImplementationOnce(async () => ({ inUse: [] }));
+
+    expect(await interpretThenCommit()).toEqual({
+      connectorInstanceId: "ci_1",
+      entityLabels: { contacts: "Contacts" },
+    });
+  });
+
+  it("sends no label for an entity the connector already has", async () => {
+    currentEditContext = renamedEntityContext;
+
+    expect(await interpretThenCommit()).toEqual({
+      connectorInstanceId: "ci_1",
+      entityLabels: {},
+    });
   });
 });

@@ -12,6 +12,7 @@ import {
   InterpretInputSchema,
   LayoutPlanSchema,
 } from "./spreadsheet-parsing.contract.js";
+import type { LayoutPlan } from "./spreadsheet-parsing.contract.js";
 
 // ── Request schemas ───────────────────────────────────────────────────────
 
@@ -87,11 +88,41 @@ export type LayoutPlanResponsePayload = z.infer<
  *     (google-sheets, microsoft-excel) that already own a populated
  *     instance cache under `connector:wb:<slug>:{id}`.
  */
+/**
+ * #1480: the label each new entity is created with, by its key (a region's
+ * `targetEntityDefinitionId`). Used only when the commit inserts the entity;
+ * an existing entity keeps its label, and a target with no entry falls back
+ * to its key.
+ */
+const EntityLabelsSchema = z.record(z.string(), nameField("Label"));
+
+/**
+ * #1480: the `entityLabels` keys that no region of `plan` targets, each a
+ * refusal. Both commits run it: the draft against the plan it carries, the
+ * recommit against the stored plan it commits.
+ */
+export function entityLabelTargetIssues(
+  entityLabels: Record<string, string>,
+  plan: Pick<LayoutPlan, "regions">
+): { key: string; message: string }[] {
+  const targets = new Set(
+    (plan.regions ?? []).map((r) => r.targetEntityDefinitionId)
+  );
+  return Object.keys(entityLabels)
+    .filter((key) => !targets.has(key))
+    .map((key) => ({
+      key,
+      message: `Label given for "${key}", which no region targets`,
+    }));
+}
+
 // #745: an unknown key is a 400 naming it, not silently dropped.
 export const CommitLayoutPlanRequestBodySchema = z
   .object({
     uploadSessionId: z.string().min(1).optional(),
     connectorInstanceId: z.string().min(1).optional(),
+    /** #1480: as on the draft commit; checked against the stored plan. */
+    entityLabels: EntityLabelsSchema.optional(),
   })
   .strict()
   .refine(
@@ -246,12 +277,8 @@ export const LayoutPlanCommitDraftRequestBodySchema = z
     plan: LayoutPlanSchema,
     uploadSessionId: z.string().min(1).optional(),
     connectorInstanceId: z.string().min(1).optional(),
-    /**
-     * #1480: the label each new entity is created with, by its key (the
-     * region's `targetEntityDefinitionId`). Used only when the entity is
-     * inserted; a target with no entry falls back to its key.
-     */
-    entityLabels: z.record(z.string(), nameField("Label")).optional(),
+    /** #1480: see `EntityLabelsSchema`. */
+    entityLabels: EntityLabelsSchema.optional(),
   })
   .strict()
   // #801: the plan's user-authored text becomes the new entities' keys and
@@ -266,15 +293,11 @@ export const LayoutPlanCommitDraftRequestBodySchema = z
       });
     }
     if (v.entityLabels) {
-      const targets = new Set(
-        v.plan.regions.map((r) => r.targetEntityDefinitionId)
-      );
-      for (const key of Object.keys(v.entityLabels)) {
-        if (targets.has(key)) continue;
+      for (const issue of entityLabelTargetIssues(v.entityLabels, v.plan)) {
         ctx.addIssue({
           code: "custom",
-          path: ["entityLabels", key],
-          message: `Label given for "${key}", which no region targets`,
+          path: ["entityLabels", issue.key],
+          message: issue.message,
         });
       }
     }

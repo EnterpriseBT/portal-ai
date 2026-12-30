@@ -2175,6 +2175,168 @@ describe("Layout Plans Draft Router", () => {
       });
     });
 
+    describe("#1480: a recommit's entity labels", () => {
+      // A file-upload connector recommits over an upload session of its own.
+      beforeEach(async () => {
+        await (db as Db)
+          .update(connectorDefinitions)
+          .set({ slug: "file-upload" })
+          .where(eq(connectorDefinitions.id, connectorDefinitionId));
+      });
+
+      /** Commit `contacts`, then store a plan whose region targets `key`. */
+      async function committedPlanTargeting(key: string) {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const first = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Contacts",
+          plan: makePlan(emailId, nameId),
+          uploadSessionId: await seedUploadSession(
+            db as Db,
+            organizationId,
+            makeWorkbook(),
+            userId
+          ),
+        });
+        const [planRow] = await (db as Db)
+          .select()
+          .from(connectorInstanceLayoutPlans)
+          .where(
+            eq(
+              connectorInstanceLayoutPlans.connectorInstanceId,
+              first.connectorInstanceId
+            )
+          );
+        const plan = structuredClone(planRow!.plan) as LayoutPlan;
+        plan.regions[0]!.targetEntityDefinitionId = key;
+        await (db as Db)
+          .update(connectorInstanceLayoutPlans)
+          .set({ plan })
+          .where(eq(connectorInstanceLayoutPlans.id, planRow!.id));
+        return {
+          instanceId: first.connectorInstanceId,
+          planId: planRow!.id,
+        };
+      }
+
+      /** POST the recommit over a fresh upload session of the instance. */
+      async function recommitRoute(
+        instanceId: string,
+        planId: string,
+        extra: Record<string, unknown>
+      ) {
+        const uploadSessionId = await seedUploadSession(
+          db as Db,
+          organizationId,
+          makeWorkbook(),
+          userId
+        );
+        const now = Date.now();
+        await (db as Db).insert(schema.jobs).values({
+          id: generateId(),
+          organizationId,
+          type: "layout_plan_commit",
+          status: "completed",
+          progress: 100,
+          metadata: {
+            kind: "recommit",
+            organizationId,
+            userId,
+            connectorInstanceId: instanceId,
+            planId,
+            workbookSource: { kind: "uploadSession", uploadSessionId },
+          },
+          result: null,
+          error: null,
+          startedAt: now,
+          completedAt: now,
+          bullJobId: null,
+          attempts: 1,
+          maxAttempts: 1,
+          created: now,
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+        return request(app)
+          .post(
+            `/api/connector-instances/${instanceId}/layout-plan/${planId}/commit`
+          )
+          .set("Authorization", "Bearer test-token")
+          .send({ uploadSessionId, ...extra });
+      }
+
+      async function entityByKey(instanceId: string, key: string) {
+        const rows = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(eq(connectorEntities.connectorInstanceId, instanceId));
+        return rows.find((r) => r.key === key);
+      }
+
+      it("creates a new entity with the label the user typed", async () => {
+        const { instanceId, planId } = await committedPlanTargeting("deals");
+
+        const res = await recommitRoute(instanceId, planId, {
+          entityLabels: { deals: "Deals pipeline" },
+        });
+        expect(res.status).toBe(202);
+        await runQueuedCommitJob(res.body.payload.jobId);
+
+        expect((await entityByKey(instanceId, "deals"))!.label).toBe(
+          "Deals pipeline"
+        );
+      });
+
+      it("never relabels an entity the connector already has", async () => {
+        const { instanceId, planId } = await committedPlanTargeting("contacts");
+
+        const res = await recommitRoute(instanceId, planId, {
+          entityLabels: { contacts: "New label" },
+        });
+        expect(res.status).toBe(202);
+        await runQueuedCommitJob(res.body.payload.jobId);
+
+        expect((await entityByKey(instanceId, "contacts"))!.label).toBe(
+          "contacts"
+        );
+      });
+
+      it("refuses a label for a key no region of the stored plan targets", async () => {
+        const { instanceId, planId } = await committedPlanTargeting("deals");
+
+        const res = await recommitRoute(instanceId, planId, {
+          entityLabels: { contacts: "Contacts" },
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_INVALID_PAYLOAD);
+        expect(res.body.message).toContain('"contacts"');
+      });
+
+      it("refuses a label past the name limit", async () => {
+        const { instanceId, planId } = await committedPlanTargeting("deals");
+
+        const res = await recommitRoute(instanceId, planId, {
+          entityLabels: { deals: "x".repeat(121) },
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_INVALID_PAYLOAD);
+      });
+    });
+
     describe("C1 duplicate-target guard", () => {
       it("returns 400 LAYOUT_PLAN_DUPLICATE_ENTITY when the plan has two regions with the same targetEntityDefinitionId", async () => {
         const emailId = await seedColumnDefinition(
