@@ -17,6 +17,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { parseEnv } from "node:util";
 
 export const EXIT = {
   PROVEN: 0,
@@ -226,7 +227,10 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
       for (const a of r.assertionResults ?? []) {
         cases.set(a.fullName, {
           status: a.status,
-          expectation: isExpectationFailure(a.failureDetails),
+          caught: isCaughtFailure(
+            a.failureDetails,
+            (a.failureMessages ?? []).join("\n")
+          ),
           message: trimMessage(
             relativize((a.failureMessages ?? []).join("\n"), root)
           ),
@@ -238,18 +242,39 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
   return { infra: null, files };
 }
 
+/** supertest's own assertion messages (status, body, header), from its source. */
+const SUPERTEST_ASSERTIONS = [
+  /^expected \d{3} "[^"]*", got \d{3} "/,
+  /^expected one of "[^"]*", got \d{3} "/,
+  /^expected .* response body, got /,
+  /^expected body .* to match \//,
+  /^expected "[^"]+" (?:matching .*, got "|of ".*", got "|header field$)/,
+];
+
 /**
- * Whether a failed case failed on a jest expectation: `expect(…)` sets
- * `matcherResult`; `rejects`/`resolves` and `expect.assertions` only leave an
- * `expect…` message. A TypeError, ENOENT or other thrown error has neither.
+ * Whether a failed case failed on an assertion, as jest 29's JSON reports it:
+ *   - a jest expectation: `expect(…)` sets `matcherResult`; `rejects`,
+ *     `resolves` and `expect.assertions` leave an `expect…` message;
+ *   - Testing Library's element queries (getBy, findBy, waitFor) throw a
+ *     TestingLibraryElementError;
+ *   - supertest's `.expect(status | body | header)`.
+ * Anything else (TypeError, ReferenceError, SyntaxError, Cannot find module,
+ * ENOENT, a thrown Error) is a crash: "errored on old source".
  */
-function isExpectationFailure(details) {
-  return (details ?? []).some(
+function isCaughtFailure(details, message) {
+  const fromDetails = (details ?? []).some(
     (d) =>
       d &&
       typeof d === "object" &&
       ("matcherResult" in d ||
+        d.name === "TestingLibraryElementError" ||
         /^expect[.(]/.test(stripAnsi(String(d.message ?? "")).trim()))
+  );
+  const line = firstLine(stripAnsi(message ?? ""));
+  return (
+    fromDetails ||
+    /^TestingLibraryElementError:/.test(line) ||
+    SUPERTEST_ASSERTIONS.some((re) => re.test(line.replace(/^Error: /, "")))
   );
 }
 
@@ -315,7 +340,7 @@ export function classify({ tests, old, fix, migration }) {
       } else if (before.loadError) {
         label = "could not load on old source";
         message = before.loadError;
-      } else if (b?.status === "failed" && !b.expectation) {
+      } else if (b?.status === "failed" && !b.caught) {
         label = "errored on old source";
         message = b.message;
       } else if (b?.status === "failed") {
@@ -386,7 +411,7 @@ export function classify({ tests, old, fix, migration }) {
   const errored = named("errored on old source");
   if (errored.length)
     reasons.push(
-      `Errored on the old source rather than failing an expectation (not proof): ${errored.join(", ")}. Assert the behaviour with expect(…) so the old source fails on it.`
+      `Errored on the old source, a crash rather than a failed assertion (not proof): ${errored.join(", ")}. Make the test assert the behaviour the bug breaks, so the old source fails an assertion.`
     );
   const passing = named("not caught");
   if (passing.length)
@@ -547,6 +572,13 @@ function assertNoState(root) {
   }
 }
 
+/** `git status --porcelain` lines, every untracked file listed. */
+function porcelainAll(root) {
+  return git(root, ["status", "--porcelain", "--untracked-files=all"])
+    .split("\n")
+    .filter(Boolean);
+}
+
 function assertClean(root) {
   const dirty = git(root, ["status", "--porcelain"]);
   if (dirty) {
@@ -599,12 +631,15 @@ function assertNothingInTheWay(root, revert) {
   }
 }
 
-/** The blob a commit holds at `file`, or null (absent, or a folder there). */
+/**
+ * What a commit holds at `file` as `<mode> <blob>` (100644, 100755 or 120000
+ * for a symlink), or null (absent, or a folder there).
+ */
 function blobAt(root, rev, file) {
-  const m = /^\d+ blob ([0-9a-f]+)\t/.exec(
+  const m = /^(\d+) blob ([0-9a-f]+)\t/.exec(
     git(root, ["ls-tree", rev, "--", file])
   );
-  return m ? m[1] : null;
+  return m ? `${m[1]} ${m[2]}` : null;
 }
 
 /** `lstat`, or null when nothing is there (including under a file). */
@@ -616,11 +651,23 @@ function statOf(root, file) {
   }
 }
 
-/** The blob the working tree holds at `file`, or null (absent, or a folder). */
+/**
+ * What the working tree holds at `file`, in `blobAt`'s form, or null (absent,
+ * or a folder). A symlink, dangling or not, is its target, as git stores it.
+ */
 function blobOnDisk(root, file) {
   const stat = statOf(root, file);
   if (!stat || stat.isDirectory()) return null;
-  return git(root, ["hash-object", "--", file]);
+  if (stat.isSymbolicLink()) {
+    const target = fs.readlinkSync(path.join(root, file));
+    const blob = execFileSync("git", ["-C", root, "hash-object", "--stdin"], {
+      encoding: "utf8",
+      input: target,
+    }).trim();
+    return `120000 ${blob}`;
+  }
+  const mode = stat.mode & 0o111 ? "100755" : "100644";
+  return `${mode} ${git(root, ["hash-object", "--", file])}`;
 }
 
 /** Removes a file, then each parent folder the removal left empty. */
@@ -663,15 +710,43 @@ export function revertSource(root, { mergeBase, head, revert }) {
   restorePaths(root, mergeBase, [...revert.modified, ...revert.deleted]);
 }
 
+function readState(root) {
+  const file = statePath(root);
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+}
+
+function writeState(root, state) {
+  fs.writeFileSync(statePath(root), JSON.stringify(state, null, 2));
+}
+
+/** Library packages whose dist may hold the old source until rebuilt, or null. */
+export function pendingRebuild(root) {
+  return readState(root)?.rebuildPending ?? null;
+}
+
+function markRebuildPending(root, dirs) {
+  writeState(root, { ...readState(root), rebuildPending: dirs });
+}
+
+/** Clears the marker after a successful rebuild; the state file goes once nothing is left. */
+function clearRebuildPending(root) {
+  const state = readState(root);
+  if (!state) return;
+  delete state.rebuildPending;
+  if (state.entries.length) writeState(root, state);
+  else fs.rmSync(statePath(root));
+}
+
 /**
  * Puts the branch's source back from the state file, touching only the
  * reverted paths. A path edited since the revert is left as it is and named.
- * Returns the reverted paths, or null when there was nothing to restore.
+ * Returns the state (`revert`, `rebuildPending`), or null when there was
+ * nothing to restore. The state file stays while a rebuild is pending.
  */
 export function restoreSource(root) {
   const stateFile = statePath(root);
-  if (!fs.existsSync(stateFile)) return null;
-  const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  const state = readState(root);
+  if (!state) return null;
   const now = git(root, ["rev-parse", "HEAD"]);
   if (now !== state.head) {
     throw new ProofError(
@@ -729,8 +804,58 @@ export function restoreSource(root) {
       EXIT.RESTORE_FAILED
     );
   }
-  fs.rmSync(stateFile);
-  return state.revert;
+  if (state.rebuildPending) writeState(root, { ...state, entries: [] });
+  else fs.rmSync(stateFile);
+  return state;
+}
+
+/**
+ * `--restore`: puts the source back, then rebuilds while a rebuild is
+ * pending, even when the source was already back. Resolves to `{ ok }`, or
+ * `{ ok: false, command }` with the build command to run by hand.
+ */
+export async function restoreAll(root, builder) {
+  const state = restoreSource(root);
+  if (!state) return { ok: true, nothing: true };
+  const dirs = state.rebuildPending ?? [];
+  if (dirs.length) {
+    const built = await builder(dirs);
+    if (!built.ok)
+      return { ok: false, command: built.command, error: built.error };
+    clearRebuildPending(root);
+  }
+  return { ok: true, rebuilt: dirs };
+}
+
+/** The turbo build for these library dirs (`names`: dir → package name). */
+export function buildArgs(dirs, names) {
+  return [
+    "turbo",
+    "run",
+    "build",
+    ...dirs.map((d) => `--filter=${names.get(d)}`),
+    "--output-logs=errors-only",
+  ];
+}
+
+export const buildCommand = (dirs, names) =>
+  ["npx", ...buildArgs(dirs, names)].join(" ");
+
+/** The npm arguments for one jest run. `--ci` keeps jest from writing snapshots. */
+export function jestArgs(run, outputFile) {
+  return [
+    "run",
+    run.suite,
+    "--workspace",
+    run.pkg,
+    "--",
+    "--ci",
+    "--testPathPattern",
+    run.pattern,
+    "--json",
+    "--outputFile",
+    outputFile,
+  ];
 }
 
 /**
@@ -758,6 +883,19 @@ export async function withRevertedSource(root, args, fn) {
 
 // ── Processes ───────────────────────────────────────────────────────────────
 
+const ACTIVE_GROUPS = new Set();
+
+/** Kills every process group `spawnGroup` still has running. */
+export function killActiveGroups(sig = "SIGKILL") {
+  for (const pid of ACTIVE_GROUPS) {
+    try {
+      process.kill(-pid, sig);
+    } catch {
+      // already gone
+    }
+  }
+}
+
 /**
  * Runs a command in its own process group and resolves when it exits, not
  * when its pipes close (a leftover grandchild can hold those open). A
@@ -781,6 +919,7 @@ export function spawnGroup(
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    if (child.pid) ACTIVE_GROUPS.add(child.pid);
     const keep = (chunk) => {
       if (echo) process.stderr.write(chunk);
       output = (output + chunk).slice(-8000);
@@ -814,6 +953,7 @@ export function spawnGroup(
     const finish = () => {
       if (settled) return;
       settled = true;
+      ACTIVE_GROUPS.delete(child.pid);
       clearTimeout(timer);
       clearTimeout(graceTimer);
       clearTimeout(drainTimer);
@@ -835,13 +975,20 @@ export function spawnGroup(
   });
 }
 
-/** The API port of this checkout: `PORT` in apps/api/.env, else 3001. */
-export function apiPort(root) {
-  const env = path.join(root, "apps/api/.env");
-  const m = fs.existsSync(env)
-    ? /^PORT=(\d+)\s*$/m.exec(fs.readFileSync(env, "utf8"))
-    : null;
-  return m ? Number(m[1]) : 3001;
+/**
+ * The API port of this checkout: an exported `PORT`, else `PORT` in
+ * apps/api/.env read the way dotenv reads it (quotes, comments, `export`,
+ * last assignment wins), else 3001.
+ */
+export function apiPort(root, env = process.env) {
+  const file = path.join(root, "apps/api/.env");
+  const fromFile = fs.existsSync(file)
+    ? parseEnv(fs.readFileSync(file, "utf8")).PORT
+    : undefined;
+  for (const value of [env.PORT, fromFile]) {
+    if (value && /^\d+$/.test(value.trim())) return Number(value.trim());
+  }
+  return 3001;
 }
 
 const listening = (port) =>
@@ -894,16 +1041,21 @@ export async function runProof({
 }) {
   assertNoState(root);
   assertClean(root);
+  const before = new Set(porcelainAll(root));
   const head = git(root, ["rev-parse", "HEAD"]);
   const plan = planChanges(changesSince(root, mergeBase), { libraries });
   const runs = plan.tests.length ? testRuns(plan.tests) : [];
   const interrupted = () => new ProofError("interrupted", EXIT.INTERRUPTED);
 
-  const rebuild = async () =>
-    plan.rebuild.length ? builder(plan.rebuild) : { ok: true };
+  const rebuild = async () => {
+    if (!plan.rebuild.length) return { ok: true };
+    const built = await builder(plan.rebuild);
+    if (built.ok) clearRebuildPending(root);
+    return built;
+  };
   const rebuildFailed = (built, prefix) =>
     new ProofError(
-      `${prefix}: the branch's source is back, but rebuilding ${plan.rebuild.join(", ")} failed (${firstLine(built.error ?? "")}). Run: ${built.command ?? "npx turbo run build"}`,
+      `${prefix}: the branch's source is back, but rebuilding ${plan.rebuild.join(", ")} failed (${firstLine(built.error ?? "")}). Run: ${built.command ?? "npx turbo run build"}, or npm run regression-proof -- --restore, which retries it`,
       EXIT.RESTORE_FAILED
     );
 
@@ -930,6 +1082,7 @@ export async function runProof({
           if (signal?.aborted) throw interrupted();
           if (plan.rebuild.length) {
             builtOld = true;
+            markRebuildPending(root, plan.rebuild);
             const built = await builder(plan.rebuild);
             if (signal?.aborted) throw interrupted();
             if (!built.ok) {
@@ -986,7 +1139,7 @@ export async function runProof({
         })
       : [
           {
-            infra: `the fix build failed: ${firstLine(built.error ?? "")}`,
+            infra: `the fix build failed: ${firstLine(built.error ?? "")}; run ${built.command ?? "npx turbo run build"}, or npm run regression-proof -- --restore, which retries it`,
             files: new Map(),
           },
         ];
@@ -997,6 +1150,17 @@ export async function runProof({
     fix,
     migration: plan.migration,
   });
+  // Anything the runs left outside the reverted paths (a written snapshot,
+  // a cache file): reported, so "clean" is only ever said when it's true.
+  const reverted = new Set(revertedPaths(plan.revert));
+  const strayChanges = porcelainAll(root).filter(
+    (line) => !before.has(line) && !reverted.has(line.slice(3))
+  );
+  if (strayChanges.length) {
+    result.caveats.push(
+      `The run left changes outside the reverted paths; check them before committing: ${strayChanges.join(", ")}.`
+    );
+  }
   const markdown = relativize(
     renderMarkdown({
       headingLevel,
@@ -1008,5 +1172,5 @@ export async function runProof({
     }),
     root
   );
-  return { plan, result, markdown };
+  return { plan, result, markdown, strayChanges };
 }

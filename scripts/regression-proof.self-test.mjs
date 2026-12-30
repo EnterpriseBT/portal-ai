@@ -20,15 +20,19 @@ import {
   ProofError,
   apiPort,
   assertNoRunningStack,
+  buildCommand,
   STATE_FILE,
   classify,
   classifyPath,
   parseNameStatus,
   planChanges,
+  jestArgs,
+  pendingRebuild,
   readRun,
   relativize,
   renderMarkdown,
   resolveBase,
+  restoreAll,
   restoreSource,
   revertSource,
   runProof,
@@ -867,6 +871,7 @@ test("runProof: old source fails, fix passes, tree clean, builds bracket each ru
     },
   });
   assert.equal(out.result.verdict, "proven");
+  assert.deepEqual(out.strayChanges, [], "a clean run reports nothing stray");
   assert.equal(calls.length, 2);
   assert.deepEqual(builds, [["apps/web"], ["apps/web"]]);
   assert.equal(status(root), "");
@@ -1303,7 +1308,10 @@ test("a server on the checkout's API port blocks the run unless --allow-running-
   assert.equal(apiPort(fixRepo().root), 3001, "3001 with no .env");
 });
 
-test("CLI: Ctrl-C during a hung test run stops it, puts the source back and exits 130", async () => {
+/** A fake test:unit that takes a second to stop, so a repeated signal lands mid-stop. */
+const SLOW_TO_STOP = "trap 'sleep 1; exit 1' TERM; sleep 600 & wait #";
+
+test("CLI: Ctrl-C (delivered twice) during a hung test run stops it, puts the source back and exits 130", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "regression-proof-"));
   tmpRoots.push(root);
   git(root, "init", "-q", "-b", "main");
@@ -1317,7 +1325,7 @@ test("CLI: Ctrl-C during a hung test run stops it, puts the source back and exit
     "apps/web/package.json",
     JSON.stringify({
       name: "web",
-      scripts: { "test:unit": "sleep 600 #" },
+      scripts: { "test:unit": SLOW_TO_STOP },
     })
   );
   write(root, "apps/web/src/sum.ts", "bug\n");
@@ -1341,12 +1349,430 @@ test("CLI: Ctrl-C during a hung test run stops it, puts the source back and exit
     stderr += c;
     if (/test:unit in apps\/web/.test(stderr) && !child.signalSent) {
       child.signalSent = true;
-      setTimeout(() => child.kill("SIGINT"), 300);
+      // npm forwards a terminal Ctrl-C, so the script sees it twice.
+      setTimeout(() => {
+        child.kill("SIGINT");
+        setTimeout(() => child.kill("SIGINT"), 50);
+      }, 300);
     }
   });
   const code = await new Promise((resolve) => child.on("exit", resolve));
   assert.equal(code, EXIT.INTERRUPTED, `exit ${code}\n${stderr}`);
   assert.match(stderr, /source is back/);
+  assert.equal(status(root), "");
+  assert.ok(!stateExists(root));
+  assert.equal(read(root, "apps/web/src/sum.ts"), "fixed\n");
+});
+
+// Round 2 (#1483): what counts as caught, from real jest 29 output
+
+/** One failed case's verdict, given its first failure line and details. */
+function labelFor(message, details) {
+  const root = "/r";
+  return verdictOf({
+    old: [
+      readRun(
+        root,
+        okRun(root, [
+          {
+            file: T,
+            cases: [{ name: "c", status: "failed", message, details }],
+          },
+        ])
+      ),
+    ],
+    fix: [
+      readRun(
+        root,
+        okRun(root, [{ file: T, cases: [{ name: "c", status: "passed" }] }])
+      ),
+    ],
+  }).rows[0].label;
+}
+
+test("caught: Testing Library's element-not-found, from getBy, findBy and waitFor", () => {
+  for (const [message, details] of [
+    [
+      "TestingLibraryElementError: Unable to find an element with the text: missing.",
+      [{ name: "TestingLibraryElementError" }],
+    ],
+    [
+      "Error: Unable to find an element with the text: missing.",
+      [{ name: "TestingLibraryElementError" }],
+    ],
+    [
+      'Error: Unable to find role="button"',
+      [{ name: "TestingLibraryElementError" }],
+    ],
+    [
+      "TestingLibraryElementError: Found multiple elements with the text: x",
+      [{ name: "TestingLibraryElementError" }],
+    ],
+  ]) {
+    assert.equal(labelFor(message, details), "caught", message);
+  }
+});
+
+test("caught: supertest's status, body and header assertions", () => {
+  for (const [message, details] of [
+    ['Error: expected 200 "OK", got 500 "Internal Server Error"', [{}]],
+    [
+      'Error: expected one of "200, 201", got 500 "Internal Server Error"',
+      [{}],
+    ],
+    [
+      "Error: expected { a: 2 } response body, got { a: 1 }",
+      [{ expected: { a: 2 }, actual: { a: 1 }, showDiff: true }],
+    ],
+    [
+      "Error: expected 'nope' response body, got '{\"a\":1}'",
+      [{ expected: "nope", actual: { a: 1 }, showDiff: true }],
+    ],
+    ["Error: expected body '{\"a\":1}' to match /nope/", [{}]],
+    [
+      'Error: expected "content-type" matching /text/, got "application/json"',
+      [{}],
+    ],
+    ['Error: expected "x-id" of "1", got "2"', [{}]],
+    ['Error: expected "x-id" header field', [{}]],
+  ]) {
+    assert.equal(labelFor(message, details), "caught", message);
+  }
+});
+
+test("errored: genuine crashes stay errored on old source", () => {
+  for (const [message, details] of [
+    ["TypeError: Cannot read properties of undefined (reading 'x')", [{}]],
+    ["ReferenceError: nope is not defined", [{}]],
+    ["SyntaxError: Expected property name or '}' in JSON at position 1", [{}]],
+    [
+      "Error: ENOENT: no such file or directory, open '/nope'",
+      [{ errno: -2, code: "ENOENT", syscall: "open", path: "/nope" }],
+    ],
+    [
+      "Error: Cannot find module './nope' from 'st.test.js'",
+      [{ code: "MODULE_NOT_FOUND", moduleName: "./nope" }],
+    ],
+    ["Error: boom", [{}]],
+  ]) {
+    assert.equal(labelFor(message, details), "errored on old source", message);
+  }
+});
+
+// Round 2: file modes and symlinks
+
+function modeRepo(change) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "regression-proof-"));
+  tmpRoots.push(root);
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "core.filemode", "true");
+  write(root, "apps/web/src/run.sh", "echo hi\n");
+  write(root, "apps/web/src/target-a.ts", "a\n");
+  fs.symlinkSync("target-a.ts", path.join(root, "apps/web/src/link.ts"));
+  fs.symlinkSync("missing-a.ts", path.join(root, "apps/web/src/dangling.ts"));
+  const mergeBase = commitAll(root, "base");
+  git(root, "checkout", "-q", "-b", "fix/4-modes");
+  change(root);
+  const head = commitAll(root, "fix");
+  return { root, mergeBase, head };
+}
+
+const modeOf = (root, file) => fs.lstatSync(path.join(root, file)).mode & 0o777;
+
+test("a mode-only change reverts and restores cleanly", async () => {
+  const { root, mergeBase, head } = modeRepo((r) =>
+    fs.chmodSync(path.join(r, "apps/web/src/run.sh"), 0o755)
+  );
+  const plan = plannedRevert(root, mergeBase);
+  assert.deepEqual(plan.revert.modified, ["apps/web/src/run.sh"]);
+  await withRevertedSource(
+    root,
+    { mergeBase, head, revert: plan.revert },
+    async () => {
+      assert.equal(
+        modeOf(root, "apps/web/src/run.sh") & 0o111,
+        0,
+        "not executable on the old source"
+      );
+    }
+  );
+  assert.equal(status(root), "");
+  assert.notEqual(
+    modeOf(root, "apps/web/src/run.sh") & 0o111,
+    0,
+    "executable again"
+  );
+  assert.ok(!stateExists(root));
+});
+
+test("symlinks, dangling ones included, are compared as links and restored", async () => {
+  const { root, mergeBase, head } = modeRepo((r) => {
+    fs.rmSync(path.join(r, "apps/web/src/link.ts"));
+    fs.symlinkSync("missing-b.ts", path.join(r, "apps/web/src/link.ts"));
+    fs.rmSync(path.join(r, "apps/web/src/dangling.ts"));
+    fs.symlinkSync("missing-c.ts", path.join(r, "apps/web/src/dangling.ts"));
+  });
+  const plan = plannedRevert(root, mergeBase);
+  await withRevertedSource(
+    root,
+    { mergeBase, head, revert: plan.revert },
+    async () => {
+      assert.equal(
+        fs.readlinkSync(path.join(root, "apps/web/src/link.ts")),
+        "target-a.ts"
+      );
+      assert.equal(
+        fs.readlinkSync(path.join(root, "apps/web/src/dangling.ts")),
+        "missing-a.ts"
+      );
+    }
+  );
+  assert.equal(status(root), "");
+  assert.equal(
+    fs.readlinkSync(path.join(root, "apps/web/src/link.ts")),
+    "missing-b.ts"
+  );
+  assert.equal(
+    fs.readlinkSync(path.join(root, "apps/web/src/dangling.ts")),
+    "missing-c.ts"
+  );
+});
+
+test("a symlink retargeted during the run is reported as edited, not overwritten", async () => {
+  const { root, mergeBase, head } = modeRepo((r) => {
+    fs.rmSync(path.join(r, "apps/web/src/link.ts"));
+    fs.symlinkSync("missing-b.ts", path.join(r, "apps/web/src/link.ts"));
+  });
+  const plan = plannedRevert(root, mergeBase);
+  await assert.rejects(
+    withRevertedSource(
+      root,
+      { mergeBase, head, revert: plan.revert },
+      async () => {
+        fs.rmSync(path.join(root, "apps/web/src/link.ts"));
+        fs.symlinkSync("mine.ts", path.join(root, "apps/web/src/link.ts"));
+      }
+    ),
+    (e) =>
+      e instanceof ProofError &&
+      e.exitCode === EXIT.RESTORE_FAILED &&
+      /link\.ts/.test(e.message)
+  );
+  assert.equal(
+    fs.readlinkSync(path.join(root, "apps/web/src/link.ts")),
+    "mine.ts"
+  );
+});
+
+// Round 2: a pending rebuild survives until it succeeds
+
+test("buildCommand names each library by its package name", () => {
+  assert.equal(
+    buildCommand(
+      ["packages/core", "packages/spreadsheet-parsing"],
+      new Map([
+        ["packages/core", "@portalai/core"],
+        ["packages/spreadsheet-parsing", "@portalai/spreadsheet-parsing"],
+      ])
+    ),
+    "npx turbo run build --filter=@portalai/core --filter=@portalai/spreadsheet-parsing --output-logs=errors-only"
+  );
+});
+
+test("an interrupt whose rebuild fails leaves the rebuild pending; --restore rebuilds and clears it", async () => {
+  const { root, mergeBase } = fixRepo();
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(
+    runProof({
+      root,
+      baseRef: "origin/main",
+      mergeBase,
+      libraries: new Set(["apps/web"]),
+      signal: controller.signal,
+      runner: () => {
+        controller.abort();
+        return { exitCode: null, timedOut: false, aborted: true, report: null };
+      },
+      builder: () =>
+        ++calls === 1
+          ? { ok: true }
+          : {
+              ok: false,
+              error: "tsc",
+              command: "npx turbo run build --filter=web",
+            },
+    }),
+    (e) => e.exitCode === EXIT.RESTORE_FAILED
+  );
+  assert.equal(status(root), "", "the source is back");
+  assert.deepEqual(pendingRebuild(root), ["apps/web"]);
+  await assert.rejects(
+    runProof({
+      root,
+      baseRef: "origin/main",
+      mergeBase,
+      libraries: new Set(["apps/web"]),
+      runner: () => ({}),
+      builder: () => ({ ok: true }),
+    }),
+    (e) => /--restore/.test(e.message),
+    "a new run refuses while a rebuild is pending"
+  );
+  const failed = await restoreAll(root, async () => ({
+    ok: false,
+    error: "tsc",
+    command: "npx turbo run build --filter=web",
+  }));
+  assert.equal(failed.ok, false);
+  assert.equal(failed.command, "npx turbo run build --filter=web");
+  assert.deepEqual(
+    pendingRebuild(root),
+    ["apps/web"],
+    "still pending after a failed rebuild"
+  );
+  const built = [];
+  const done = await restoreAll(root, async (dirs) => {
+    built.push(dirs);
+    return { ok: true };
+  });
+  assert.equal(done.ok, true);
+  assert.deepEqual(built, [["apps/web"]]);
+  assert.equal(pendingRebuild(root), null);
+  assert.ok(!stateExists(root));
+});
+
+// Round 2: the API port, read the way dotenv reads it
+
+test("apiPort reads apps/api/.env like dotenv, and an exported PORT wins", () => {
+  const { root } = fixRepo();
+  for (const [text, port] of [
+    ["PORT=3011\n", 3011],
+    ["PORT = 3011\n", 3011],
+    ["export PORT=3011\n", 3011],
+    ['PORT="3011"\n', 3011],
+    ["PORT='3011'\n", 3011],
+    ["PORT=3011 # slot 1\n", 3011],
+    ["PORT=3001\nPORT=3021\n", 3021],
+    ["# PORT=9999\nPORT=3011\n", 3011],
+    ["OTHER=1\n", 3001],
+  ]) {
+    write(root, "apps/api/.env", text);
+    assert.equal(apiPort(root, {}), port, JSON.stringify(text));
+  }
+  assert.equal(apiPort(root, { PORT: "4000" }), 4000, "an exported PORT wins");
+});
+
+// Round 2: jest runs with --ci, and stray changes are reported
+
+test("jestArgs pass --ci with the pattern and the report file", () => {
+  const args = jestArgs(
+    { suite: "test:unit", pkg: "apps/web", pattern: "a\\.test\\.ts" },
+    "/tmp/r.json"
+  );
+  assert.deepEqual(args, [
+    "run",
+    "test:unit",
+    "--workspace",
+    "apps/web",
+    "--",
+    "--ci",
+    "--testPathPattern",
+    "a\\.test\\.ts",
+    "--json",
+    "--outputFile",
+    "/tmp/r.json",
+  ]);
+});
+
+test("a run that writes outside the reverted paths is reported, never called clean", async () => {
+  const { root, mergeBase } = fixRepo();
+  const calls = [];
+  const base = fakeRunner(root, calls);
+  const out = await runProof({
+    root,
+    baseRef: "origin/main",
+    mergeBase,
+    libraries: new Set(),
+    runner: (run) => {
+      if (calls.length === 0)
+        write(
+          root,
+          "apps/web/src/__tests__/__snapshots__/sum.test.ts.snap",
+          "snap\n"
+        );
+      return base(run);
+    },
+    builder: () => ({ ok: true }),
+  });
+  assert.deepEqual(out.strayChanges, [
+    "?? apps/web/src/__tests__/__snapshots__/sum.test.ts.snap",
+  ]);
+  assert.match(out.markdown, /left changes outside the reverted paths/);
+  assert.match(out.markdown, /sum\.test\.ts\.snap/);
+});
+
+// Round 2: npm forwards Ctrl-C (SLOW_TO_STOP is defined with the first CLI case)
+
+test("CLI under npm run: one Ctrl-C (delivered twice) stops once and puts everything back", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "regression-proof-"));
+  tmpRoots.push(root);
+  git(root, "init", "-q", "-b", "main");
+  write(
+    root,
+    "package.json",
+    JSON.stringify({
+      name: "t",
+      private: true,
+      workspaces: ["apps/*"],
+      scripts: {
+        "regression-proof": `node ${JSON.stringify(CLI).slice(1, -1)}`,
+      },
+    })
+  );
+  write(
+    root,
+    "apps/web/package.json",
+    JSON.stringify({ name: "web", scripts: { "test:unit": SLOW_TO_STOP } })
+  );
+  write(root, "apps/web/src/sum.ts", "bug\n");
+  const mergeBase = commitAll(root, "base");
+  git(root, "update-ref", "refs/remotes/origin/main", mergeBase);
+  git(root, "checkout", "-q", "-b", "fix/5-npm");
+  write(root, "apps/web/src/sum.ts", "fixed\n");
+  write(root, "apps/web/src/__tests__/sum.test.ts", "test\n");
+  commitAll(root, "fix");
+
+  const child = spawn(
+    "npm",
+    [
+      "run",
+      "regression-proof",
+      "--",
+      "--no-fetch",
+      "--base",
+      "origin/main",
+      "--allow-running-stack",
+    ],
+    {
+      cwd: root,
+      env: GIT_ENV,
+      detached: true, // its own group, so a "terminal" Ctrl-C reaches npm and the script both
+    }
+  );
+  let stderr = "";
+  const onData = (c) => {
+    stderr += c;
+    if (/test:unit in apps\/web/.test(stderr) && !child.signalSent) {
+      child.signalSent = true;
+      setTimeout(() => process.kill(-child.pid, "SIGINT"), 300);
+    }
+  };
+  child.stderr.on("data", onData);
+  child.stdout.on("data", onData);
+  await new Promise((resolve) => child.on("exit", resolve));
+  assert.doesNotMatch(stderr, /interrupted again/, stderr);
+  assert.match(stderr, /interrupted: the branch's source is back/, stderr);
   assert.equal(status(root), "");
   assert.ok(!stateExists(root));
   assert.equal(read(root, "apps/web/src/sum.ts"), "fixed\n");
