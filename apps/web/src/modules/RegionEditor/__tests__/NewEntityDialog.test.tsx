@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "../../../__tests__/test-utils";
 
 import { NewEntityDialogUI } from "../NewEntityDialog.component";
+import { itKeepsTheKeyFollowingTheLabel } from "../../../__tests__/key-follows-label.util";
 
 function setup(
   overrides: Partial<React.ComponentProps<typeof NewEntityDialogUI>> = {}
@@ -282,5 +283,29 @@ describe("NewEntityDialogUI — length limits (#801)", () => {
       screen.getByText("Key must be 58 characters or fewer")
     ).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("NewEntityDialogUI — key follows label (#1481)", () => {
+  const props = {
+    onClose: jest.fn(),
+    onSubmit: jest.fn<(key: string, label: string) => void>(),
+    existingKeys: [],
+  };
+
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(<NewEntityDialogUI open {...props} />);
+      return (open) => rerender(<NewEntityDialogUI open={open} {...props} />);
+    },
+    label: () => screen.getByRole("textbox", { name: /^Label/ }),
+    key: () => screen.getByRole("textbox", { name: /^Key/ }),
+  });
+
+  test("derives the first key from the initial label as everywhere else", () => {
+    render(<NewEntityDialogUI open {...props} initialLabel="2024 Sheet" />);
+    expect(screen.getByRole("textbox", { name: /^Key/ })).toHaveValue(
+      "f_2024_sheet"
+    );
   });
 });

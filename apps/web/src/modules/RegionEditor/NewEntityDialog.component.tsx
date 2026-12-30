@@ -1,4 +1,7 @@
 import React, { useMemo, useState } from "react";
+
+import { z } from "zod";
+import { keyField, nameField } from "@portalai/core/contracts";
 import {
   GatedButton,
   Modal,
@@ -6,8 +9,7 @@ import {
   Stack,
   TextInput,
 } from "@portalai/core/ui";
-import { z } from "zod";
-import { KEY_MAX_LENGTH, keyField, nameField } from "@portalai/core/contracts";
+import { KEY_PATTERN, labelToKey } from "@portalai/core/utils";
 
 import {
   focusFirstInvalidField,
@@ -16,6 +18,10 @@ import {
 } from "../../utils/form-validation.util";
 import { useDialogAutoFocus } from "../../utils/use-dialog-autofocus.util";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../../utils/use-label-key.util";
 
 export interface NewEntityDialogUIProps {
   open: boolean;
@@ -36,22 +42,6 @@ export interface NewEntityDialogUIProps {
   validateKey?: (
     key: string
   ) => Promise<{ ok: true } | { ok: false; ownedBy?: string }>;
-}
-
-const KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
-
-function slugify(label: string): string {
-  return (
-    label
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .replace(/_+/g, "_")
-      // #801: a key the user didn't type still fits the key limit.
-      .slice(0, KEY_MAX_LENGTH)
-      .replace(/_+$/, "")
-  );
 }
 
 function buildSchema(existingKeys: string[]) {
@@ -85,8 +75,7 @@ export const NewEntityDialogUI: React.FC<NewEntityDialogUIProps> = ({
   validateKey,
 }) => {
   const [label, setLabel] = useState(initialLabel);
-  const [key, setKey] = useState(slugify(initialLabel));
-  const [keyDirty, setKeyDirty] = useState(false);
+  const [key, setKey] = useState(labelToKey(initialLabel));
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   // #789: the key check is a request. While it runs the dialog is pending,
@@ -96,14 +85,14 @@ export const NewEntityDialogUI: React.FC<NewEntityDialogUIProps> = ({
   const checkingRef = React.useRef(false);
 
   const labelRef = useDialogAutoFocus<HTMLInputElement>(open);
+  const labelKey = useLabelKey({ resetToken: `${open}:${initialLabel}` });
 
   const schema = useMemo(() => buildSchema(existingKeys), [existingKeys]);
 
   React.useEffect(() => {
     if (open) {
       setLabel(initialLabel);
-      setKey(slugify(initialLabel));
-      setKeyDirty(false);
+      setKey(labelToKey(initialLabel));
       setErrors({});
       setTouched({});
     }
@@ -111,11 +100,12 @@ export const NewEntityDialogUI: React.FC<NewEntityDialogUIProps> = ({
 
   const handleLabelChange = (value: string) => {
     setLabel(value);
-    if (!keyDirty) setKey(slugify(value));
+    const next = labelKey.keyForLabel(value);
+    if (next !== undefined) setKey(next);
   };
 
   const handleKeyChange = (value: string) => {
-    setKeyDirty(true);
+    labelKey.keyEdited(value);
     setKey(value);
   };
 
@@ -227,7 +217,9 @@ export const NewEntityDialogUI: React.FC<NewEntityDialogUIProps> = ({
           helperText={
             keyInvalid
               ? errors.key
-              : "Stable identifier used by code and integrations. Auto-derived from the label; edit to override."
+              : labelKey.following
+                ? `Stable identifier used by code and integrations. ${KEY_FOLLOWS_LABEL_HELPER}`
+                : "Stable identifier used by code and integrations."
           }
           slotProps={{
             htmlInput: {

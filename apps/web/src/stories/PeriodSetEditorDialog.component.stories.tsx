@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 
 import { PeriodSetEditorDialogUI } from "../components/PeriodSetEditorDialog.component";
+import { editKeyThenLabel, typeLabel } from "./key-follows-label.play";
 import {
   ENDED_SPRINTS,
   FEB_CONTEXT,
@@ -35,6 +36,28 @@ type Story = StoryObj<typeof meta>;
 
 /** A new set: quarters that follow a Feb-1 fiscal year by default. */
 export const Add: Story = {};
+
+/** #1481: typing "2024 Café Sales" fills in `f_2024_cafe_sales`. */
+export const KeyFollowsName: Story = { play: typeLabel(/^Name/) };
+
+/** #1481: after the key is edited, more typing in the name leaves it alone. */
+export const KeyEdited: Story = {
+  play: editKeyThenLabel(/^Name/, /^Key/),
+};
+
+/** #1481: a built-in's name gets `_set` ("Fiscal year" → `fiscal_year_set`). */
+export const ReservedKey: Story = { play: typeLabel(/^Name/, "Fiscal year") };
+
+/** #1481: the key is taken; the user can change it in place. */
+export const KeyTaken: Story = {
+  args: {
+    serverError: {
+      message: "A set with this key already exists.",
+      code: "PERIOD_SET_KEY_TAKEN",
+    },
+  },
+  play: typeLabel(/^Name/, "Team sprints"),
+};
 
 export const EditQuarters: Story = { args: { editing: FISCAL_QUARTERS } };
 

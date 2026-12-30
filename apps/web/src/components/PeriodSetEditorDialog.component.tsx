@@ -51,13 +51,17 @@ import {
   defaultNameTemplate,
   definitionFromForm,
   formFromSet,
-  keyFromName,
+  periodSetKeyFromName,
   previewPeriods,
   validatePeriodSetForm,
   type PeriodSetFormValues,
   type PeriodSetPreset,
 } from "../utils/period-set-form.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../utils/use-label-key.util";
 
 type ScalarField = Exclude<
   keyof PeriodSetFormValues,
@@ -122,7 +126,6 @@ export const PeriodSetEditorDialogUI: React.FC<
   const [form, setForm] = useState(seed);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<FormErrors>({});
-  const [keyEdited, setKeyEdited] = useState(false);
   const [templateEdited, setTemplateEdited] = useState(false);
   const [preset, setPreset] = useState<PeriodSetPreset>("fiscal_quarters");
   const seedKey = open ? `open:${editing?.id ?? "new"}` : "closed";
@@ -132,11 +135,15 @@ export const PeriodSetEditorDialogUI: React.FC<
     setForm(seed());
     setTouched({});
     setErrors({});
-    setKeyEdited(!!editing);
     setTemplateEdited(!!editing);
     setPreset("fiscal_quarters");
   }
   const firstRef = useDialogAutoFocus(open);
+  const labelKey = useLabelKey({
+    resetToken: seedKey,
+    locked: !!editing,
+    derive: periodSetKeyFromName,
+  });
   const validateOptions = {
     editing: !!editing,
     wasFiscalYear: editing?.isFiscalYear ?? false,
@@ -154,10 +161,11 @@ export const PeriodSetEditorDialogUI: React.FC<
 
   const update = (field: ScalarField, value: string) => {
     let next = { ...form, [field]: value } as PeriodSetFormValues;
-    if (field === "name" && !keyEdited && !editing) {
-      next.key = keyFromName(value);
+    if (field === "name") {
+      const key = labelKey.keyForLabel(value);
+      if (key !== undefined) next.key = key;
     }
-    if (field === "key") setKeyEdited(true);
+    if (field === "key") labelKey.keyEdited(value);
     if (field === "nameTemplate") setTemplateEdited(true);
     if (
       !templateEdited &&
@@ -174,7 +182,8 @@ export const PeriodSetEditorDialogUI: React.FC<
   const choosePreset = (value: PeriodSetPreset) => {
     setPreset(value);
     const next = applyPreset(form, value, previewDate);
-    if (!keyEdited) next.key = keyFromName(next.name);
+    const key = labelKey.keyForLabel(next.name);
+    if (key !== undefined) next.key = key;
     setTemplateEdited(false);
     setForm(next);
     revalidate(next);
@@ -309,7 +318,9 @@ export const PeriodSetEditorDialogUI: React.FC<
             onChange={(e) => update("key", e.target.value)}
             {...fieldProps(
               "key",
-              "How queries and the assistant name this set. It can't change later."
+              labelKey.following
+                ? `${KEY_FOLLOWS_LABEL_HELPER} Queries and the assistant name this set by it, and it can't change later.`
+                : "How queries and the assistant name this set. It can't change later."
             )}
           />
         )}
