@@ -12,7 +12,6 @@ import {
 import { BindingEditorPopoverUI } from "../BindingEditorPopover.component";
 import type { BindingEditorPopoverUIProps } from "../BindingEditorPopover.component";
 import type { ColumnBindingDraft } from "../utils/region-editor.types";
-import { itKeepsTheKeyFollowingTheLabel } from "../../../__tests__/key-follows-label.util";
 
 const baseBinding: ColumnBindingDraft = {
   sourceLocator: "header:Email",
@@ -376,79 +375,120 @@ describe("BindingEditorPopoverUI — roles (#795)", () => {
   });
 });
 
-describe("BindingEditorPopoverUI — key follows the axis name (#1481)", () => {
-  const pivot: ColumnBindingDraft = {
-    ...baseBinding,
-    sourceLocator: "pivot:pivot-1",
-    sourceField: "",
-    normalizedKey: "",
-  };
-
-  /** Holds the draft as ReviewStep does, re-seeded each time it opens. */
+// #1481: a pivot axis or cell-value binding has nowhere to store a key
+// override, so its key is read-only and always the one the import derives
+// from the name. A column binding still takes an override.
+describe("BindingEditorPopoverUI — a synthetic binding's key comes from its name (#1481)", () => {
+  /** Holds the draft as ReviewStep does. */
   const Harness = ({
-    open,
-    initial = pivot,
+    initial,
+    nameLabel,
+    onChange = () => undefined,
   }: {
-    open: boolean;
-    initial?: ColumnBindingDraft;
+    initial: ColumnBindingDraft;
+    nameLabel: string;
+    onChange?: (patch: Partial<ColumnBindingDraft>) => void;
   }) => {
     const [draft, setDraft] = React.useState(initial);
-    const [seededFor, setSeededFor] = React.useState(open);
-    if (open !== seededFor) {
-      setSeededFor(open);
-      if (open) setDraft(initial);
-    }
     return (
       <BindingEditorPopoverUI
-        open={open}
+        open
         anchorEl={document.body}
         binding={initial}
         draft={draft}
         errors={{}}
         serverError={null}
         columnDefinitionSearch={makeSearchStub()}
-        nameField={{ label: "Axis name" }}
-        onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+        nameField={{ label: nameLabel }}
+        onChange={(patch) => {
+          onChange(patch);
+          setDraft((d) => ({ ...d, ...patch }));
+        }}
         onApply={jest.fn()}
         onCancel={jest.fn()}
       />
     );
   };
 
-  itKeepsTheKeyFollowingTheLabel({
-    renderOpen: () => {
-      const { rerender } = render(<Harness open />);
-      return (open) => rerender(<Harness open={open} />);
+  const cases = [
+    {
+      kind: "a pivot axis",
+      nameLabel: "Axis name",
+      initial: {
+        ...baseBinding,
+        sourceLocator: "pivot:pivot-1",
+        sourceField: "timestamp",
+        normalizedKey: "timestamp",
+      },
     },
-    label: () => screen.getByRole("textbox", { name: /^Axis name/ }),
-    key: () => screen.getByRole("textbox", { name: /^Normalized key/ }),
-    // The import's own derivation, which replayed plans depend on.
-    derivedKey: "f_2024_caf_sales",
-  });
+    {
+      kind: "a cell-value binding",
+      nameLabel: "Field name",
+      initial: {
+        ...baseBinding,
+        sourceLocator: "cellValueField",
+        sourceField: "value",
+        normalizedKey: "value",
+      },
+    },
+  ];
 
-  test("shows the default from the name being typed", () => {
-    render(<Harness open />);
-    fireEvent.change(screen.getByRole("textbox", { name: /^Axis name/ }), {
-      target: { value: "Captured At" },
-    });
-    fireEvent.change(screen.getByRole("textbox", { name: /^Normalized key/ }), {
-      target: { value: "when" },
-    });
-    expect(screen.getByText(/"captured_at"/)).toBeInTheDocument();
-  });
+  const keyField = () =>
+    screen.getByRole("textbox", { name: /^Normalized key/ });
 
-  test("leaves a saved override alone when the name changes", () => {
-    render(
-      <Harness
-        open
-        initial={{ ...pivot, sourceField: "Month", normalizedKey: "period" }}
-      />
-    );
-    fireEvent.change(screen.getByRole("textbox", { name: /^Axis name/ }), {
-      target: { value: "Quarter" },
+  test.each(cases)(
+    "$kind: the key is read-only and shows the key derived from the name as it changes",
+    async ({ nameLabel, initial }) => {
+      const user = userEvent.setup();
+      render(<Harness initial={initial} nameLabel={nameLabel} />);
+      const name = screen.getByRole("textbox", {
+        name: new RegExp(`^${nameLabel}`),
+      });
+      expect(keyField()).toHaveAttribute("readonly");
+      expect(keyField()).toHaveValue(initial.normalizedKey);
+      expect(
+        screen.getByText("Comes from the name, and changes when the name does.")
+      ).toBeInTheDocument();
+
+      await user.clear(name);
+      await user.type(name, "2024 Café Sales");
+      expect(keyField()).toHaveValue("f_2024_caf_sales");
+      await user.clear(name);
+      await user.type(name, "Captured At");
+      expect(keyField()).toHaveValue("captured_at");
+
+      await user.type(keyField(), "x");
+      expect(keyField()).toHaveValue("captured_at");
+    }
+  );
+
+  test.each(cases)(
+    "$kind: a stale key on the draft doesn't show; the key comes from the name",
+    ({ nameLabel, initial }) => {
+      render(
+        <Harness
+          initial={{
+            ...initial,
+            sourceField: "Month",
+            normalizedKey: "period",
+          }}
+          nameLabel={nameLabel}
+        />
+      );
+      expect(keyField()).toHaveValue("month");
+    }
+  );
+
+  test("a column binding's key stays editable", () => {
+    const { onChange } = setup({
+      draft: { ...baseBinding, normalizedKey: "email" },
     });
+    const key = keyField();
+    expect(key).not.toHaveAttribute("readonly");
+    fireEvent.change(key, { target: { value: "email_work" } });
+    expect(onChange).toHaveBeenLastCalledWith({ normalizedKey: "email_work" });
     expect(
-      screen.getByRole("textbox", { name: /^Normalized key/ })
-    ).toHaveValue("period");
+      screen.getByText(/Defaults to the normalised source name \("email"\)/)
+    ).toBeInTheDocument();
   });
 });

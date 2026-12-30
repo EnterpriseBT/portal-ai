@@ -447,14 +447,43 @@ describe("ReviewStepUI — synthetic binding key follows the name (#1481)", () =
     );
     const name = screen.getByLabelText(/axis name/i);
     fireEvent.change(name, { target: { value: "2024 Captured At" } });
-    expect(screen.getByLabelText(/normalized key/i)).toHaveValue(
-      "f_2024_captured_at"
-    );
+    const key = screen.getByLabelText(/normalized key/i);
+    expect(key).toHaveValue("f_2024_captured_at");
+    expect(key).toHaveAttribute("readonly");
     fireEvent.click(screen.getByRole("button", { name: /apply/i }));
     expect(onUpdateBinding).toHaveBeenCalledWith(
       "region-pivot",
       "pivot:pivot-1",
       { sourceField: "2024 Captured At" }
+    );
+  });
+  test("renaming a cell-value field fills the read-only key and Apply patches only the name", () => {
+    const { onUpdateBinding } = setup({
+      regions: [
+        {
+          ...pivotRegion,
+          cellValueField: {
+            name: "value",
+            nameSource: "user",
+            columnDefinitionId: "coldef_amount",
+          },
+        },
+      ],
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /edit cell value: value/i })
+    );
+    fireEvent.change(screen.getByLabelText(/field name/i), {
+      target: { value: "Revenue" },
+    });
+    const key = screen.getByLabelText(/normalized key/i);
+    expect(key).toHaveValue("revenue");
+    expect(key).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: /apply/i }));
+    expect(onUpdateBinding).toHaveBeenCalledWith(
+      "region-pivot",
+      "cellValueField",
+      { sourceField: "Revenue" }
     );
   });
 });

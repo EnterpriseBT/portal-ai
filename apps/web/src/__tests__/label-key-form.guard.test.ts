@@ -48,6 +48,11 @@ const EXEMPT: Record<string, { rules: Rule[]; reason: string }> = {
     rules: ["K1"],
     reason: "edit form: an existing key never follows",
   },
+  "modules/RegionEditor/BindingEditorPopover.component.tsx": {
+    rules: ["K1"],
+    reason:
+      "binding key: a column binding's key is an override of its source column's default, and a pivot or cell-value key is read-only, derived from its name, since it has nowhere to store an override",
+  },
   "components/RegisterToolpackDialog.component.tsx": {
     rules: ["K3"],
     reason: "slugs a tab label into a data-testid, not a platform key",

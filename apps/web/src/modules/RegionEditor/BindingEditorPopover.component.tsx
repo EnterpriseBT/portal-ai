@@ -30,10 +30,6 @@ import type { SearchResult } from "../../api/types";
 import type { ServerError } from "../../utils/api.util";
 import type { FormErrors } from "../../utils/form-validation.util";
 import { FormAlert } from "../../components/FormAlert.component";
-import {
-  KEY_FOLLOWS_LABEL_HELPER,
-  useLabelKey,
-} from "../../utils/use-label-key.util";
 
 export interface BindingEditorPopoverUIProps {
   open: boolean;
@@ -218,43 +214,26 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
   );
   // Default normalized key derives from the source field name. Commit uses
   // the same derivation when no override is set, so what the user sees here
-  // is what gets written unless they edit it. #1481: with a name input, the
-  // default comes from the name being typed.
-  const derivedNormalizedKey = nameField
-    ? sourceFieldToNormalizedKey(draft.sourceField ?? "")
-    : (derivedNormalizedKeyProp ??
-      sourceLocatorToNormalizedKey(draft.sourceLocator));
+  // is what gets written unless they edit it.
+  const derivedNormalizedKey =
+    derivedNormalizedKeyProp ??
+    sourceLocatorToNormalizedKey(draft.sourceLocator);
 
-  // #1481: a synthetic binding's key follows its name until edited, through
-  // the import's own derivation (replayed plans derive keys with it). A
-  // saved override isn't following.
-  const labelKey = useLabelKey({
-    resetToken: `${open}:${draft.sourceLocator}`,
-    locked: !nameField,
-    derive: sourceFieldToNormalizedKey,
-  });
-  const { keyEdited } = labelKey;
-  const hasName = nameField !== undefined;
-  const draftKey = draft.normalizedKey ?? "";
-  const draftName = draft.sourceField ?? "";
-  React.useEffect(() => {
-    if (!open || !hasName) return;
-    if (draftKey && draftKey !== sourceFieldToNormalizedKey(draftName)) {
-      keyEdited(draftKey);
-    }
-  }, [open, hasName, draftKey, draftName, keyEdited]);
+  // #1481: a synthetic binding (pivot axis, cell value) has nowhere to store
+  // a key override. Commit derives its key from the name with the import's
+  // own derivation, so the key is read-only and always that derivation.
+  const nameKey = (name: string) =>
+    name.trim() ? sourceFieldToNormalizedKey(name) : "";
+  const keyFromName = nameField !== undefined;
+  const shownKey = keyFromName
+    ? nameKey(draft.sourceField ?? "")
+    : (draft.normalizedKey ?? "");
 
   const handleNameChange = (value: string) => {
-    const key = labelKey.keyForLabel(value);
-    onChange(
-      key === undefined
-        ? { sourceField: value }
-        : { sourceField: value, normalizedKey: key }
-    );
+    onChange({ sourceField: value, normalizedKey: nameKey(value) });
   };
 
   const handleKeyChange = (value: string) => {
-    keyEdited(value);
     onChange({ normalizedKey: value });
   };
 
@@ -382,22 +361,24 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
             source-name default. The field is always a real string so clearing
             actually clears; the parent's Apply diff treats "matches derived
             default" as "no override" so commit falls back to the derived
-            default without persisting a spurious user override. */}
+            default without persisting a spurious user override. A synthetic
+            binding's key is read-only: it comes from the name (#1481). */}
           <TextInput
             label="Normalized key"
-            value={draft.normalizedKey ?? ""}
+            value={shownKey}
             onChange={(e) => handleKeyChange(e.target.value)}
             disabled={isExcluded}
             error={!!errors.normalizedKey}
             helperText={
               errors.normalizedKey ??
-              (labelKey.following
-                ? KEY_FOLLOWS_LABEL_HELPER
+              (keyFromName
+                ? "Comes from the name, and changes when the name does."
                 : `Defaults to the normalised source name ("${derivedNormalizedKey}"). Edit to override.`)
             }
             slotProps={{
               htmlInput: {
                 "aria-invalid": !!errors.normalizedKey,
+                readOnly: keyFromName,
               },
             }}
             fullWidth

@@ -13,15 +13,11 @@ export interface KeyFollowsLabelForm {
   key: () => HTMLElement;
   /** Whether the label takes the dialog's first focus (default true). */
   focusesLabel?: boolean;
-  /** The key a form derives for "2024 Café Sales" (default `labelToKey`'s). */
-  derivedKey?: string;
 }
 
 const value = (el: HTMLElement) => (el as HTMLInputElement).value;
 
 export function itKeepsTheKeyFollowingTheLabel(form: KeyFollowsLabelForm) {
-  const derivedKey = form.derivedKey ?? "f_2024_cafe_sales";
-
   it("puts the label field before the key field", () => {
     form.renderOpen();
     expect(
@@ -40,7 +36,7 @@ export function itKeepsTheKeyFollowingTheLabel(form: KeyFollowsLabelForm) {
   it("fills in the key on each change to the label", () => {
     form.renderOpen();
     fireEvent.change(form.label(), { target: { value: "2024 Café Sales" } });
-    expect(value(form.key())).toBe(derivedKey);
+    expect(value(form.key())).toBe("f_2024_cafe_sales");
     fireEvent.change(form.label(), { target: { value: "Orders" } });
     expect(value(form.key())).toBe("orders");
   });

@@ -1,15 +1,12 @@
 import React, { useRef, useState, useEffect } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn } from "@storybook/test";
+import { fn, userEvent, within } from "@storybook/test";
 import type { SelectOption } from "@portalai/core/ui";
 
 import { BindingEditorPopoverUI } from "../BindingEditorPopover.component";
 import type { BindingEditorPopoverUIProps } from "../BindingEditorPopover.component";
 import type { ColumnBindingDraft } from "../utils/region-editor.types";
-import {
-  editKeyThenLabel,
-  typeLabel,
-} from "../../../stories/key-follows-label.play";
+import { typeLabel } from "../../../stories/key-follows-label.play";
 
 const baseBinding: ColumnBindingDraft = {
   sourceLocator: "header:Email",
@@ -220,39 +217,66 @@ const PIVOT = {
   columnDefinitionType: "string" as const,
 };
 
-/** #1481: typing "2024 Café Sales" fills in the key the import derives. */
+/**
+ * #1481: typing "2024 Café Sales" fills in the read-only key the import
+ * derives from the name.
+ */
 export const PivotKeyFollowsName: Story = {
   args: PIVOT,
   play: typeLabel(/^Axis name/),
 };
 
-/** #1481: after the key is edited, more typing in the name leaves it alone. */
-export const PivotKeyEdited: Story = {
-  args: PIVOT,
-  play: editKeyThenLabel(/^Axis name/, /^Normalized key/),
+/** #1481: a cell-value field's read-only key comes from its name too. */
+export const CellValueKeyFollowsName: Story = {
+  args: {
+    ...PIVOT,
+    initialDraft: {
+      ...PIVOT.initialDraft,
+      sourceLocator: "cellValueField",
+      sourceField: "value",
+      normalizedKey: "value",
+    },
+    titleOverride: { primary: "value", kind: "Cell value" },
+    nameField: { label: "Field name" },
+  },
+  play: async () => {
+    const name = await within(document.body).findByRole("textbox", {
+      name: /^Field name/,
+    });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Revenue");
+  },
 };
 
-/** #1481: a saved override isn't following: renaming leaves it alone. */
-export const PivotSavedOverride: Story = {
+/**
+ * #1481: a pivot axis's key can't be typed into; renaming the axis is the
+ * way to change it.
+ */
+export const PivotKeyReadOnly: Story = {
   args: {
     ...PIVOT,
     initialDraft: {
       ...PIVOT.initialDraft,
       sourceField: "Month",
-      normalizedKey: "period",
+      normalizedKey: "month",
     },
   },
-  play: typeLabel(/^Axis name/, " of year"),
+  play: async () => {
+    const body = within(document.body);
+    await userEvent.type(
+      await body.findByRole("textbox", { name: /^Normalized key/ }),
+      "_typed"
+    );
+  },
 };
 
-/** #1481: another binding in the region uses the key. */
-export const PivotKeyTaken: Story = {
+/**
+ * #1481: a column binding stores a key override, so its key stays editable
+ * and shows the default it overrides.
+ */
+export const ColumnSavedOverride: Story = {
   args: {
-    ...PIVOT,
-    errors: {
-      normalizedKey:
-        "Duplicate normalizedKey override — conflicts with another binding.",
-    },
+    initialDraft: { ...baseBinding, normalizedKey: "contact_email" },
+    columnDefinitionType: "string",
   },
-  play: typeLabel(/^Axis name/, "Email"),
 };
