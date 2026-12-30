@@ -29,6 +29,14 @@ export interface ConnectorEntityListOptions extends ListOptions {
   include?: string[];
 }
 
+/**
+ * #1480: the refusal for an entity key another connector in the organization
+ * already uses. User-facing: the web shows it as is.
+ */
+function keyInUseMessage(key: string, connectorName: string): string {
+  return `The key "${key}" is already used by the connector "${connectorName}". Pick another entity for this region, or create a new one.`;
+}
+
 export class ConnectorEntitiesRepository extends Repository<
   typeof connectorEntities,
   ConnectorEntitySelect,
@@ -304,11 +312,21 @@ export class ConnectorEntitiesRepository extends Repository<
     }
 
     if (existing.connectorInstanceId !== data.connectorInstanceId) {
+      // #1480: name the owning connector, which the user knows, not its id.
+      const [owner] = await (client as typeof db)
+        .select({ name: connectorInstances.name })
+        .from(connectorInstances)
+        .where(eq(connectorInstances.id, existing.connectorInstanceId))
+        .limit(1);
+      const connectorName = owner?.name ?? "another connector";
       throw new ApiError(
-        400,
+        409,
         ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
-        `Entity key "${data.key}" is already used by connector "${existing.connectorInstanceId}" in this org.`,
-        { conflictingConnectorInstanceId: existing.connectorInstanceId }
+        keyInUseMessage(data.key, connectorName),
+        {
+          conflictingConnectorInstanceId: existing.connectorInstanceId,
+          conflictingConnectorName: connectorName,
+        }
       );
     }
 

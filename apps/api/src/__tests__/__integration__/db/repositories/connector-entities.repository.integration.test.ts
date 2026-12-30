@@ -339,18 +339,26 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
     it("throws CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR when another connector in the same org owns the key", async () => {
       const otherInstanceId = await seedOtherConnectorInstance();
       await repo.upsertByKey(makeEntity({ key: "shared" }), db);
-      await expect(
-        repo.upsertByKey(
+      const err = await repo
+        .upsertByKey(
           makeEntity({
             key: "shared",
             connectorInstanceId: otherInstanceId,
           }),
           db
         )
-      ).rejects.toMatchObject({
-        status: 400,
+        .then(
+          () => undefined,
+          (e: unknown) => e as Record<string, unknown>
+        );
+      // #1480: a conflict, named by the owning connector's name, not its id.
+      expect(err).toMatchObject({
+        status: 409,
         code: ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
+        details: { conflictingConnectorInstanceId: connectorInstanceId },
       });
+      expect(err!.message).toContain('"Test Instance"');
+      expect(err!.message).not.toContain(connectorInstanceId);
     });
 
     it("succeeds when another organization owns the same key", async () => {
