@@ -243,12 +243,14 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
 }
 
 /** supertest's own assertion messages (status, body, header), from its source. */
+// Matched against the whole message: util.inspect spreads a long body or
+// header value over many lines.
 const SUPERTEST_ASSERTIONS = [
   /^expected \d{3} "[^"]*", got \d{3} "/,
   /^expected one of "[^"]*", got \d{3} "/,
-  /^expected .* response body, got /,
-  /^expected body .* to match \//,
-  /^expected "[^"]+" (?:matching .*, got "|of ".*", got "|header field$)/,
+  /^expected .* response body, got /s,
+  /^expected body .* to match \//s,
+  /^expected "[^"]+" (?:matching .*, got "|of ".*", got "|header field$)/ms,
 ];
 
 /**
@@ -270,12 +272,14 @@ function isCaughtFailure(details, message) {
         d.name === "TestingLibraryElementError" ||
         /^expect[.(]/.test(stripAnsi(String(d.message ?? "")).trim()))
   );
-  const line = firstLine(stripAnsi(message ?? ""));
-  return (
-    fromDetails ||
-    /^TestingLibraryElementError:/.test(line) ||
-    SUPERTEST_ASSERTIONS.some((re) => re.test(line.replace(/^Error: /, "")))
-  );
+  const text = stripAnsi(message ?? "").trim();
+  const line = firstLine(text);
+  // The first line names the error: a crash (TypeError: …) never counts,
+  // whatever its later lines say.
+  const supertest =
+    /^(?:Error: )?expected /.test(line) &&
+    SUPERTEST_ASSERTIONS.some((re) => re.test(text.replace(/^Error: /, "")));
+  return fromDetails || /^TestingLibraryElementError:/.test(line) || supertest;
 }
 
 const firstLine = (s) =>
@@ -658,6 +662,7 @@ function statOf(root, file) {
 function blobOnDisk(root, file) {
   const stat = statOf(root, file);
   if (!stat || stat.isDirectory()) return null;
+  const { fileMode } = gitModes(root);
   if (stat.isSymbolicLink()) {
     const target = fs.readlinkSync(path.join(root, file));
     const blob = execFileSync("git", ["-C", root, "hash-object", "--stdin"], {
@@ -666,8 +671,41 @@ function blobOnDisk(root, file) {
     }).trim();
     return `120000 ${blob}`;
   }
-  const mode = stat.mode & 0o111 ? "100755" : "100644";
+  const mode = fileMode && stat.mode & 0o100 ? "100755" : "100644";
   return `${mode} ${git(root, ["hash-object", "--", file])}`;
+}
+
+/**
+ * Whether git tracks the exec bit and writes links as links here. With
+ * core.fileMode false git compares content only; with core.symlinks false
+ * it writes a link entry as a plain file holding the target.
+ */
+function gitModes(root) {
+  const flag = (name) => {
+    try {
+      return git(root, ["config", "--type=bool", name]) !== "false";
+    } catch {
+      return true; // unset: git's default
+    }
+  };
+  return { fileMode: flag("core.fileMode"), symlinks: flag("core.symlinks") };
+}
+
+/**
+ * Whether the file on disk is this tree entry ("<mode> <blob>" or null), the
+ * way git sees it under core.fileMode and core.symlinks.
+ */
+function onDiskIs(root, current, entry) {
+  if (current === entry) return true;
+  if (current === null || entry === null) return false;
+  const { fileMode, symlinks } = gitModes(root);
+  const normal = (value) => {
+    let [mode, blob] = value.split(" ");
+    if (!symlinks && mode === "120000") mode = "100644";
+    if (!fileMode && mode === "100755") mode = "100644";
+    return `${mode} ${blob}`;
+  };
+  return normal(current) === normal(entry);
 }
 
 /** Removes a file, then each parent folder the removal left empty. */
@@ -728,14 +766,17 @@ function markRebuildPending(root, dirs) {
   writeState(root, { ...readState(root), rebuildPending: dirs });
 }
 
-/** Clears the marker after a successful rebuild; the state file goes once nothing is left. */
+/**
+ * Clears the marker after a successful rebuild, and with it the state file.
+ * While reverted paths remain the marker stays: the build saw old source.
+ */
 function clearRebuildPending(root) {
   const state = readState(root);
-  if (!state) return;
-  delete state.rebuildPending;
-  if (state.entries.length) writeState(root, state);
-  else fs.rmSync(statePath(root));
+  if (state && !state.entries.length) fs.rmSync(statePath(root));
 }
+
+/** Whether reverted paths are still waiting to be put back. */
+const entriesRemain = (root) => Boolean(readState(root)?.entries.length);
 
 /**
  * Puts the branch's source back from the state file, touching only the
@@ -747,6 +788,9 @@ export function restoreSource(root) {
   const stateFile = statePath(root);
   const state = readState(root);
   if (!state) return null;
+  // Only a rebuild left: the source is back, so nothing here can be dirty
+  // or moved, and the caller rebuilds.
+  if (!state.entries.length) return state;
   const now = git(root, ["rev-parse", "HEAD"]);
   if (now !== state.head) {
     throw new ProofError(
@@ -760,8 +804,8 @@ export function restoreSource(root) {
   const edited = [];
   for (const e of state.entries) {
     const current = blobOnDisk(root, e.file);
-    if (current === e.branch) continue; // already the branch's version
-    if (current !== e.reverted) edited.push(e);
+    if (onDiskIs(root, current, e.branch)) continue; // already the branch's version
+    if (!onDiskIs(root, current, e.reverted)) edited.push(e);
     else if (e.branch === null) toRemove.push(e.file);
     else toRestore.push(e.file);
   }
@@ -818,7 +862,7 @@ export async function restoreAll(root, builder) {
   const state = restoreSource(root);
   if (!state) return { ok: true, nothing: true };
   const dirs = state.rebuildPending ?? [];
-  if (dirs.length) {
+  if (dirs.length && !entriesRemain(root)) {
     const built = await builder(dirs);
     if (!built.ok)
       return { ok: false, command: built.command, error: built.error };
@@ -869,7 +913,7 @@ export async function withRevertedSource(root, args, fn) {
   try {
     revertSource(root, args);
   } catch (error) {
-    restoreSource(root);
+    restoreOrFail(root);
     throw new ProofError(
       `the revert failed partway (${firstLine(error.message)}); the branch's source is back`
     );
@@ -877,7 +921,20 @@ export async function withRevertedSource(root, args, fn) {
   try {
     return await fn();
   } finally {
+    restoreOrFail(root);
+  }
+}
+
+/** restoreSource, with anything it throws reported as RESTORE_FAILED. */
+function restoreOrFail(root) {
+  try {
     restoreSource(root);
+  } catch (error) {
+    if (error instanceof ProofError) throw error;
+    throw new ProofError(
+      `couldn't restore the branch's source: ${firstLine(error.message ?? String(error))}`,
+      EXIT.RESTORE_FAILED
+    );
   }
 }
 
@@ -976,19 +1033,23 @@ export function spawnGroup(
 }
 
 /**
- * The API port of this checkout: an exported `PORT`, else `PORT` in
- * apps/api/.env read the way dotenv reads it (quotes, comments, `export`,
- * last assignment wins), else 3001.
+ * The ports this checkout's API may be on. First the one `npm run dev` uses:
+ * `PORT` in apps/api/.env read the way dotenv reads it (quotes, comments,
+ * `export`, last assignment wins), else 3001. Turbo's strict env mode keeps
+ * an exported `PORT` from the dev task, but a workspace started on its own
+ * sees it, so an exported `PORT` that differs is probed too.
  */
-export function apiPort(root, env = process.env) {
+export function apiPorts(root, env = process.env) {
   const file = path.join(root, "apps/api/.env");
   const fromFile = fs.existsSync(file)
     ? parseEnv(fs.readFileSync(file, "utf8")).PORT
     : undefined;
-  for (const value of [env.PORT, fromFile]) {
-    if (value && /^\d+$/.test(value.trim())) return Number(value.trim());
-  }
-  return 3001;
+  const port = (value) =>
+    value && /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
+  const ports = [port(fromFile) ?? 3001];
+  const exported = port(env.PORT);
+  if (exported !== null && exported !== ports[0]) ports.push(exported);
+  return ports;
 }
 
 const listening = (port) =>
@@ -1007,10 +1068,13 @@ const listening = (port) =>
  * Refuses while this checkout's API port answers: a running dev stack would
  * reload onto the reverted source mid-run.
  */
-export async function assertNoRunningStack(root, { allow = false } = {}) {
+export async function assertNoRunningStack(
+  root,
+  { allow = false, env = process.env } = {}
+) {
   if (allow) return;
-  const port = apiPort(root);
-  if (await listening(port)) {
+  for (const port of apiPorts(root, env)) {
+    if (!(await listening(port))) continue;
     throw new ProofError(
       `something is listening on port ${port}, this checkout's API port. A running dev stack reloads onto the reverted source mid-run. ` +
         "Stop it and re-run (the smoke walk comes after the proof), or pass --allow-running-stack."
@@ -1049,6 +1113,12 @@ export async function runProof({
 
   const rebuild = async () => {
     if (!plan.rebuild.length) return { ok: true };
+    if (entriesRemain(root)) {
+      throw new ProofError(
+        "reverted paths are still waiting to be restored, so nothing was rebuilt. Run `npm run regression-proof -- --restore`",
+        EXIT.RESTORE_FAILED
+      );
+    }
     const built = await builder(plan.rebuild);
     if (built.ok) clearRebuildPending(root);
     return built;

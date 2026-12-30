@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   EXIT,
   ProofError,
-  apiPort,
+  apiPorts,
   assertNoRunningStack,
   buildCommand,
   STATE_FILE,
@@ -1293,7 +1293,7 @@ test("a server on the checkout's API port blocks the run unless --allow-running-
   write(root, "apps/api/.env", `NODE_ENV=development\nPORT=${port}\n`);
   try {
     await assert.rejects(
-      assertNoRunningStack(root, {}),
+      assertNoRunningStack(root, { env: {} }),
       (e) =>
         e instanceof ProofError &&
         e.exitCode === EXIT.PRECONDITION &&
@@ -1304,8 +1304,8 @@ test("a server on the checkout's API port blocks the run unless --allow-running-
   } finally {
     await new Promise((r) => server.close(r));
   }
-  await assertNoRunningStack(root, {});
-  assert.equal(apiPort(fixRepo().root), 3001, "3001 with no .env");
+  await assertNoRunningStack(root, { env: {} });
+  assert.deepEqual(apiPorts(fixRepo().root, {}), [3001], "3001 with no .env");
 });
 
 /** A fake test:unit that takes a second to stop, so a repeated signal lands mid-stop. */
@@ -1644,7 +1644,7 @@ test("an interrupt whose rebuild fails leaves the rebuild pending; --restore reb
 
 // Round 2: the API port, read the way dotenv reads it
 
-test("apiPort reads apps/api/.env like dotenv, and an exported PORT wins", () => {
+test("apiPorts reads apps/api/.env like dotenv", () => {
   const { root } = fixRepo();
   for (const [text, port] of [
     ["PORT=3011\n", 3011],
@@ -1658,9 +1658,8 @@ test("apiPort reads apps/api/.env like dotenv, and an exported PORT wins", () =>
     ["OTHER=1\n", 3001],
   ]) {
     write(root, "apps/api/.env", text);
-    assert.equal(apiPort(root, {}), port, JSON.stringify(text));
+    assert.deepEqual(apiPorts(root, {}), [port], JSON.stringify(text));
   }
-  assert.equal(apiPort(root, { PORT: "4000" }), 4000, "an exported PORT wins");
 });
 
 // Round 2: jest runs with --ci, and stray changes are reported
@@ -1776,6 +1775,214 @@ test("CLI under npm run: one Ctrl-C (delivered twice) stops once and puts everyt
   assert.equal(status(root), "");
   assert.ok(!stateExists(root));
   assert.equal(read(root, "apps/web/src/sum.ts"), "fixed\n");
+});
+
+// Round 3 (#1483): a state holding only a pending rebuild
+
+/** Leaves `root` with the source back and a rebuild pending (a failed rebuild after an interrupt). */
+async function pendingOnly() {
+  const { root, mergeBase } = fixRepo();
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(
+    runProof({
+      root,
+      baseRef: "origin/main",
+      mergeBase,
+      libraries: new Set(["apps/web"]),
+      signal: controller.signal,
+      runner: () => {
+        controller.abort();
+        return { exitCode: null, timedOut: false, aborted: true, report: null };
+      },
+      builder: () =>
+        ++calls === 1 ? { ok: true } : { ok: false, error: "tsc" },
+    })
+  );
+  assert.deepEqual(pendingRebuild(root), ["apps/web"]);
+  return root;
+}
+
+test("--restore with only a rebuild pending ignores unrelated changes and rebuilds", async () => {
+  const root = await pendingOnly();
+  write(root, "README.md", "my unrelated edit\n");
+  write(root, "notes.txt", "new\n");
+  const built = [];
+  const out = await restoreAll(root, async (dirs) => {
+    built.push(dirs);
+    return { ok: true };
+  });
+  assert.equal(out.ok, true);
+  assert.deepEqual(built, [["apps/web"]]);
+  assert.equal(pendingRebuild(root), null);
+  assert.ok(!stateExists(root));
+  assert.equal(read(root, "README.md"), "my unrelated edit\n");
+});
+
+test("--restore with only a rebuild pending works after a new commit", async () => {
+  const root = await pendingOnly();
+  write(root, "README.md", "committed later\n");
+  commitAll(root, "later work");
+  const out = await restoreAll(root, async () => ({ ok: true }));
+  assert.equal(out.ok, true);
+  assert.ok(!stateExists(root));
+});
+
+test("a plain Error from the restore is RESTORE_FAILED, and no rebuild runs while entries remain", async () => {
+  const { root, mergeBase } = fixRepo();
+  const builds = [];
+  await assert.rejects(
+    runProof({
+      root,
+      baseRef: "origin/main",
+      mergeBase,
+      libraries: new Set(["apps/web"]),
+      runner: () => {
+        // A corrupt state file makes the restore throw a SyntaxError.
+        fs.writeFileSync(
+          path.join(git(root, "rev-parse", "--absolute-git-dir"), STATE_FILE),
+          "{"
+        );
+        return okRun(root, []);
+      },
+      builder: () => {
+        builds.push(
+          /fixed/.test(read(root, "apps/web/src/sum.ts")) ? "fix" : "old"
+        );
+        return { ok: true };
+      },
+    }),
+    (e) => e instanceof ProofError && e.exitCode === EXIT.RESTORE_FAILED
+  );
+  assert.deepEqual(
+    builds,
+    ["old"],
+    "no rebuild over the still-reverted source"
+  );
+});
+
+// Round 3: the port the stack actually uses
+
+test("apiPorts: the .env PORT (turbo's strict env drops an exported one), plus an exported PORT that differs", () => {
+  const { root } = fixRepo();
+  assert.deepEqual(apiPorts(root, {}), [3001]);
+  assert.deepEqual(apiPorts(root, { PORT: "4000" }), [3001, 4000]);
+  write(root, "apps/api/.env", "PORT=3011\n");
+  assert.deepEqual(apiPorts(root, {}), [3011]);
+  assert.deepEqual(apiPorts(root, { PORT: "3011" }), [3011]);
+  assert.deepEqual(apiPorts(root, { PORT: "4000" }), [3011, 4000]);
+});
+
+test("a server on a differing exported PORT also blocks the run", async () => {
+  const { root } = fixRepo();
+  const server = net.createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const { port } = server.address();
+  write(root, "apps/api/.env", "PORT=1\n");
+  try {
+    await assert.rejects(
+      assertNoRunningStack(root, { env: { PORT: String(port) } }),
+      (e) => e instanceof ProofError && new RegExp(String(port)).test(e.message)
+    );
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+// Round 3: git's core.fileMode and core.symlinks
+
+test("with core.fileMode false, a chmod during the run isn't an edit; with it true, it is", async () => {
+  for (const fileMode of [false, true]) {
+    const { root, mergeBase, head } = modeRepo((r) =>
+      write(r, "apps/web/src/run.sh", "echo fixed\n")
+    );
+    git(root, "config", "core.fileMode", String(fileMode));
+    const plan = plannedRevert(root, mergeBase);
+    const run = withRevertedSource(
+      root,
+      { mergeBase, head, revert: plan.revert },
+      async () => {
+        fs.chmodSync(path.join(root, "apps/web/src/run.sh"), 0o755);
+      }
+    );
+    if (fileMode) {
+      await assert.rejects(
+        run,
+        (e) => e.exitCode === EXIT.RESTORE_FAILED && /run\.sh/.test(e.message)
+      );
+    } else {
+      await run;
+      assert.equal(read(root, "apps/web/src/run.sh"), "echo fixed\n");
+      assert.equal(status(root), "");
+    }
+  }
+});
+
+test("with core.symlinks false, a link entry is the plain file git writes", async () => {
+  const { root, mergeBase, head } = modeRepo((r) => {
+    fs.rmSync(path.join(r, "apps/web/src/link.ts"));
+    fs.symlinkSync("missing-b.ts", path.join(r, "apps/web/src/link.ts"));
+  });
+  git(root, "config", "core.symlinks", "false");
+  // What git writes for a link entry without symlink support.
+  for (const [file, target] of [
+    ["apps/web/src/link.ts", "missing-b.ts"],
+    ["apps/web/src/dangling.ts", "missing-a.ts"],
+  ]) {
+    fs.rmSync(path.join(root, file));
+    fs.writeFileSync(path.join(root, file), target);
+  }
+  assert.equal(status(root), "", "git sees the plain files as clean");
+  const plan = plannedRevert(root, mergeBase);
+  await withRevertedSource(
+    root,
+    { mergeBase, head, revert: plan.revert },
+    async () => {
+      const stat = fs.lstatSync(path.join(root, "apps/web/src/link.ts"));
+      assert.ok(!stat.isSymbolicLink());
+      assert.equal(read(root, "apps/web/src/link.ts"), "target-a.ts");
+    }
+  );
+  assert.equal(status(root), "");
+  assert.equal(read(root, "apps/web/src/link.ts"), "missing-b.ts");
+  assert.ok(!stateExists(root));
+});
+
+// Round 3: supertest's multi-line messages
+
+const LONG_BODY = [
+  "Error: expected {",
+  "  items: [",
+  "    { id: 'id-0', name: 'a fairly long name number 0', tags: [Array] },",
+  "    { id: 'id-1', name: 'a fairly long name number 1', tags: [Array] }",
+  "  ],",
+  "  total: 9",
+  "} response body, got {",
+  "  items: [",
+  "    { id: 'id-0', name: 'a fairly long name number 0', tags: [Array] },",
+  "    { id: 'id-1', name: 'a fairly long name number 1', tags: [Array] }",
+  "  ],",
+  "  total: 8",
+  "}",
+  "    at Object.expect (/tmp/st.test.js:6:63)",
+  "    at Promise.then.completed (/node_modules/jest-circus/build/utils.js:298:28)",
+].join("\n");
+
+test("caught: supertest's multi-line body message (real util.inspect output)", () => {
+  assert.equal(
+    labelFor(LONG_BODY, [{ expected: {}, actual: {}, showDiff: true }]),
+    "caught"
+  );
+});
+
+test("a crash whose later lines look like supertest stays errored", () => {
+  const message = [
+    "TypeError: Cannot read properties of undefined (reading 'x')",
+    "expected {",
+    "} response body, got {",
+    "}",
+  ].join("\n");
+  assert.equal(labelFor(message, [{}]), "errored on old source");
 });
 
 // ── Harness ─────────────────────────────────────────────────────────────────

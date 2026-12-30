@@ -38,7 +38,7 @@ git log --oneline <base>..HEAD       # implementation commits must exist
 
 **When:** the issue's type is `Bug` (`gh issue view <N> --repo EnterpriseBT/portal-ai --json issueType`). With no type set, a `fix/` branch counts as a bug fix. When the type and the branch prefix disagree, the **issue type wins**. `--force` runs the step anyway on request. On any other branch skip this step: the smoke doc has no Regression proof, exactly as before.
 
-**Run it before writing the doc and before the walk**, on a clean tree, with this checkout's dev stack stopped (a running stack reloads onto the reverted source; the script refuses while the checkout's API port answers, an exported `PORT` or the one in `apps/api/.env`, unless `--allow-running-stack`). Run it in the background, since a run can take minutes, and **don't touch the checkout until it exits**: it reverts files in place.
+**Run it before writing the doc and before the walk**, on a clean tree, with this checkout's dev stack stopped (a running stack reloads onto the reverted source; the script refuses while the checkout's API port answers, `PORT` in `apps/api/.env` or 3001, and an exported `PORT` too when it differs, unless `--allow-running-stack`). Run it in the background, since a run can take minutes, and **don't touch the checkout until it exits**: it reverts files in place.
 
 ```bash
 git status --porcelain                 # must be empty: the script refuses otherwise
