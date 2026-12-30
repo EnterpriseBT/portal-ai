@@ -65,6 +65,7 @@ import {
 import {
   projectToWideRow,
   buildMappingsForProjection,
+  recordsAsWritten,
 } from "../services/wide-table-projection.util.js";
 import type { Column } from "drizzle-orm";
 
@@ -1058,10 +1059,11 @@ entityRecordRouter.post(
         { organizationId: req.application!.metadata.organizationId },
         async (tx) => {
           if (toUpsert.length === 0) return;
-          await DbService.repository.entityRecords.upsertManyBySourceId(
-            toUpsert,
-            tx
-          );
+          const written =
+            await DbService.repository.entityRecords.upsertManyBySourceId(
+              toUpsert,
+              tx
+            );
           const stmt = await wideTableStatementCache.get(connectorEntityId, tx);
           const mappings = buildMappingsForProjection(stmt.columns);
           // #757: all or nothing. One refused geometry fails the import and
@@ -1069,9 +1071,11 @@ entityRecordRouter.post(
           // no wide-table row.
           const mirrored = await DbService.repository.wideTable.upsertMany(
             connectorEntityId,
-            toUpsert.map((r) => projectToWideRow(r, mappings)),
+            recordsAsWritten(toUpsert, written).map(([r, id]) =>
+              projectToWideRow({ ...r, id }, mappings)
+            ),
             tx,
-            // #1470: this transaction just wrote the records.
+            // #1470: this transaction just wrote these records.
             { recordsWrittenInTransaction: true }
           );
           assertNoRejectedGeometry(mirrored, { batch: true });

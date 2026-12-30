@@ -370,7 +370,8 @@ export class EntityRecordsRepository extends Repository<
    *
    * Runs each row's UPDATE individually inside the supplied transaction
    * — the row count for sync is bounded by reapings + new appearances,
-   * which is small in practice. Returns the count of rows affected.
+   * which is small in practice. Returns the ids it brought back; a record
+   * removed meanwhile is not among them.
    */
   async bulkResurrect(
     payloads: Array<{
@@ -378,18 +379,17 @@ export class EntityRecordsRepository extends Repository<
       data: Partial<EntityRecordInsert>;
     }>,
     client: DbClient = db
-  ): Promise<number> {
-    if (payloads.length === 0) return 0;
-    let affected = 0;
+  ): Promise<string[]> {
+    const resurrected: string[] = [];
     for (const { id, data } of payloads) {
       const [row] = await (client as typeof db)
         .update(this.table)
         .set(data as any)
         .where(eq(entityRecords.id, id))
         .returning({ id: entityRecords.id });
-      if (row) affected++;
+      if (row) resurrected.push(row.id);
     }
-    return affected;
+    return resurrected;
   }
 
   /**

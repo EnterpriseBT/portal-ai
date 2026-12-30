@@ -60,6 +60,9 @@ jest.unstable_mockModule(
   () => ({
     projectToWideRow: jest.fn(() => ({})),
     buildMappingsForProjection: jest.fn(() => new Map()),
+    recordsAsWritten: jest.fn((inputs: Array<{ id: string }>) =>
+      inputs.map((r) => [r, r.id])
+    ),
   })
 );
 

@@ -64,6 +64,7 @@ import { wideTableReconcilerService } from "./wide-table-reconciler.service.js";
 import {
   projectToWideRow,
   buildMappingsForProjection,
+  recordsAsWritten,
 } from "./wide-table-projection.util.js";
 
 /**
@@ -1228,17 +1229,18 @@ export class LayoutPlanCommitService {
       const mappings = buildMappingsForProjection(stmt.columns);
 
       if (toUpsert.length > 0) {
-        await DbService.repository.entityRecords.upsertManyBySourceId(
-          toUpsert,
-          locked,
-          reportRowsWritten
-        );
+        const written =
+          await DbService.repository.entityRecords.upsertManyBySourceId(
+            toUpsert,
+            locked,
+            reportRowsWritten
+          );
         await DbService.repository.wideTable.upsertMany(
           connectorEntityId,
-          toUpsert.map((r) =>
+          recordsAsWritten(toUpsert, written).map(([r, id]) =>
             projectToWideRow(
               {
-                id: r.id,
+                id,
                 organizationId: r.organizationId,
                 sourceId: r.sourceId,
                 syncedAt: r.syncedAt,
@@ -1249,7 +1251,7 @@ export class LayoutPlanCommitService {
             )
           ),
           locked,
-          // #1470: this transaction just wrote the records.
+          // #1470: this transaction just wrote these records.
           { recordsWrittenInTransaction: true }
         );
       }
@@ -1259,29 +1261,35 @@ export class LayoutPlanCommitService {
         // (only fires when a prior sync soft-deleted rows that have
         // reappeared). Bill the whole batch to the progress reporter so
         // the percent doesn't stall mid-write.
-        await DbService.repository.entityRecords.bulkResurrect(
-          toResurrect,
-          locked
+        const resurrected = new Set(
+          await DbService.repository.entityRecords.bulkResurrect(
+            toResurrect,
+            locked
+          )
         );
         reportRowsWritten?.(toResurrect.length);
 
+        // A record removed since it was read isn't brought back, and gets
+        // no wide row.
         await DbService.repository.wideTable.upsertMany(
           connectorEntityId,
-          toResurrect.map((r) =>
-            projectToWideRow(
-              {
-                id: r.id,
-                organizationId: r.organizationId,
-                sourceId: r.sourceId,
-                syncedAt: (r.data.syncedAt ?? syncedAt) as number,
-                isValid: (r.data.isValid ?? true) as boolean,
-                normalizedData: r.normalizedData,
-              },
-              mappings
-            )
-          ),
+          toResurrect
+            .filter((r) => resurrected.has(r.id))
+            .map((r) =>
+              projectToWideRow(
+                {
+                  id: r.id,
+                  organizationId: r.organizationId,
+                  sourceId: r.sourceId,
+                  syncedAt: (r.data.syncedAt ?? syncedAt) as number,
+                  isValid: (r.data.isValid ?? true) as boolean,
+                  normalizedData: r.normalizedData,
+                },
+                mappings
+              )
+            ),
           locked,
-          // #1470: this transaction just wrote the records.
+          // #1470: this transaction just wrote these records.
           { recordsWrittenInTransaction: true }
         );
       }

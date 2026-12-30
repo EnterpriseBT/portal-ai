@@ -3148,6 +3148,71 @@ describe("Entity Record Router — geometry writes (#757)", () => {
     expect(list.body.payload.records).toHaveLength(2);
   });
 
+  // #1470: another writer can add a record under the same source id between
+  // the import reading the entity and writing to it. The import then updates
+  // that record, and its table row carries that record's id.
+  it("import of a source id another writer added meanwhile → 201, the table row is that record's", async () => {
+    const { userId, organizationId, connectorEntityId } =
+      await seedGeometryEntity();
+    const { DbService } = await import("../../../services/db.service.js");
+    const repo = DbService.repository.entityRecords;
+    const original = repo.findBySourceIds.bind(repo);
+    const otherId = generateId();
+    const spy = jest
+      .spyOn(repo, "findBySourceIds")
+      .mockImplementation(async (...args: Parameters<typeof original>) => {
+        const found = await original(...args);
+        await db.insert(entityRecords).values({
+          id: otherId,
+          organizationId,
+          connectorEntityId,
+          data: { name: "Other" },
+          sourceId: "dup-1",
+          checksum: "other",
+          syncedAt: Date.now(),
+          origin: "manual",
+          validationErrors: null,
+          isValid: true,
+          created: Date.now(),
+          createdBy: userId,
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+        return found;
+      });
+    let res;
+    try {
+      res = await request(app)
+        .post(`${recordsUrl(connectorEntityId)}/import`)
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [
+            {
+              sourceId: "dup-1",
+              checksum: "c1",
+              data: { name: "Imported" },
+              normalizedData: { name: "Imported", geom: POINT },
+            },
+          ],
+        });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(res.status).toBe(201);
+    const live = await db
+      .select({ id: entityRecords.id })
+      .from(entityRecords)
+      .where(eq(entityRecords.connectorEntityId, connectorEntityId));
+    expect(live.map((r) => r.id)).toEqual([otherId]);
+    const wide = (await db.execute(
+      sql.raw(`SELECT "entity_record_id" AS id FROM "er__${connectorEntityId}"`)
+    )) as unknown as Array<{ id: string }>;
+    expect(wide.map((r) => r.id)).toEqual([otherId]);
+  });
+
   it("import with one bad geometry → 400 naming its sourceId, neither row written", async () => {
     const { connectorEntityId } = await seedGeometryEntity();
 
