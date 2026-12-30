@@ -203,10 +203,12 @@ export interface EditLayoutPlanViewUIProps {
    * entirely and return to the connector detail page instead.
    */
   onLeaveView: () => void;
-  /** Re-runs the queries behind a `loadError` (#1480). */
+  /**
+   * Re-runs the queries behind a `loadError` (#1480). While they run, the
+   * view shows its loading screen; a Retry that fails again puts focus back
+   * on Retry.
+   */
   onRetry?: () => void;
-  /** A Retry's refetch is in flight: Retry shows busy and won't re-run. */
-  retrying?: boolean;
   onNavigate: (href: string) => void;
   /**
    * Runs the AI interpret pipeline against the current rectangles +
@@ -265,7 +267,6 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   onBack,
   onLeaveView,
   onRetry,
-  retrying = false,
   onNavigate,
   onInterpret,
   isInterpreting,
@@ -284,6 +285,25 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   React.useEffect(() => {
     if (!hasOrphans) setOrphanInterpretAttempted(false);
   }, [hasOrphans]);
+  // #1480: a Retry swaps the error screen for the loading screen, which
+  // unmounts the button. If the retry fails too, focus returns to Retry; a
+  // first load error leaves focus where it is.
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const retryPressedRef = useRef(false);
+  useEffect(() => {
+    if (!loadError) {
+      if (!loading) retryPressedRef.current = false;
+      return;
+    }
+    if (retryPressedRef.current) {
+      retryPressedRef.current = false;
+      retryButtonRef.current?.focus();
+    }
+  }, [loadError, loading]);
+  const handleRetryClick = () => {
+    retryPressedRef.current = true;
+    onRetry?.();
+  };
   const handleInterpretClick = () => {
     if (hasOrphans) {
       setOrphanInterpretAttempted(true);
@@ -332,12 +352,11 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
           <Stack direction="row" spacing={1}>
             {onRetry ? (
               <Button
-                onClick={retrying ? undefined : onRetry}
+                ref={retryButtonRef}
+                onClick={handleRetryClick}
                 variant="contained"
-                aria-disabled={retrying || undefined}
-                aria-busy={retrying || undefined}
               >
-                {retrying ? "Retrying…" : "Retry"}
+                Retry
               </Button>
             ) : null}
             <Button onClick={onLeaveView} variant="outlined">
@@ -963,9 +982,6 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     () => toServerError(editContextLoadError ?? instanceLoadError),
     [editContextLoadError, instanceLoadError]
   );
-  const retrying =
-    (!!editContextLoadError && !!editContextQuery.isFetching) ||
-    (!!instanceLoadError && !!instanceQuery.isFetching);
   const { refetch: refetchEditContext } = editContextQuery;
   const { refetch: refetchInstance } = instanceQuery;
   const handleRetry = useCallback(() => {
@@ -1090,7 +1106,6 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       }
       loadError={loadError}
       onRetry={handleRetry}
-      retrying={retrying}
       commitError={commitError}
       isCommitting={isCommitting}
       canWrite={canWrite}

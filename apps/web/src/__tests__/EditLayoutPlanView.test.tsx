@@ -222,22 +222,32 @@ describe("EditLayoutPlanViewUI", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("a Retry in flight shows a busy, disabled Retry that doesn't re-run (#1480)", () => {
+  it("a Retry that fails again puts focus back on Retry (#1480)", () => {
     const onRetry = jest.fn();
-    render(
+    const props = {
+      ...baseProps,
+      editContext: null,
+      onRetry,
+    };
+    const { rerender } = render(
       <EditLayoutPlanViewUI
-        {...baseProps}
-        editContext={null}
+        {...props}
         loadError={{ message: "Connector lookup failed", code: "X" }}
-        onRetry={onRetry}
-        retrying
       />
     );
-    const retry = screen.getByRole("button", { name: /Retrying/ });
-    expect(retry).toHaveAttribute("aria-disabled", "true");
-    expect(retry).toHaveAttribute("aria-busy", "true");
-    fireEvent.click(retry);
-    expect(onRetry).not.toHaveBeenCalled();
+    // The first failure leaves focus where it was.
+    expect(screen.getByRole("button", { name: "Retry" })).not.toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    rerender(<EditLayoutPlanViewUI {...props} loading loadError={null} />);
+    expect(screen.getByText("Loading layout plan…")).toBeInTheDocument();
+    rerender(
+      <EditLayoutPlanViewUI
+        {...props}
+        loadError={{ message: "Connector lookup failed again", code: "X" }}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus();
   });
 
   it("renders a no-write-access notice instead of the editor without write", () => {

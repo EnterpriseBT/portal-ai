@@ -1,6 +1,10 @@
 import React from "react";
 import { jest, beforeEach, afterEach } from "@jest/globals";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 
 import type { LayoutPlan } from "@portalai/core/contracts";
 
@@ -373,20 +377,91 @@ describe("EditLayoutPlanView (container) — a failed refresh keeps the editor (
     expect(editContextRefetch).toHaveBeenCalledTimes(1);
   });
 
-  it("a Retry in flight shows a busy Retry that doesn't refetch again", async () => {
+  it("Retry refetches only the query that failed to load", async () => {
+    editContextQueryState = {
+      error: { message: "Edit context refresh failed", code: "X" },
+      refetch: editContextRefetch,
+    };
     instanceQuery = () => ({
       data: undefined,
       isLoading: false,
-      isFetching: true,
       error: failure,
       refetch: instanceRefetch,
     });
     renderPage();
-    const retry = await screen.findByRole("button", { name: /Retrying/ });
-    expect(retry).toHaveAttribute("aria-busy", "true");
-    expect(retry).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(retry);
-    expect(instanceRefetch).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Refresh failed"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(instanceRefetch).toHaveBeenCalledTimes(1);
+    expect(editContextRefetch).not.toHaveBeenCalled();
+  });
+});
+
+// #1480: Retry against a real QueryClient, so the states are React Query's
+// own: a query with no data that refetches drops its error and goes pending.
+describe("EditLayoutPlanView (container) — Retry through React Query (#1480)", () => {
+  const instanceFetch = jest.fn<() => Promise<unknown>>();
+  const lookupFailure = () =>
+    Object.assign(new Error("Connector lookup failed"), {
+      code: "INTERNAL_ERROR",
+    });
+  const useRealInstanceQuery = () =>
+    useQuery({
+      queryKey: ["connectorInstances", "get", "ci_1"],
+      queryFn: instanceFetch,
+      retry: false,
+    });
+  beforeEach(() => {
+    instanceFetch.mockReset();
+    instanceQuery = useRealInstanceQuery;
+  });
+  afterEach(() => {
+    instanceQuery = instanceQueryOk;
+  });
+
+  it("shows the loading screen during a Retry, then the editor", async () => {
+    let resolveRetry!: (v: unknown) => void;
+    instanceFetch
+      .mockRejectedValueOnce(lookupFailure())
+      .mockImplementationOnce(() => new Promise((r) => (resolveRetry = r)));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Connector lookup failed"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    resolveRetry(instanceQueryOk().data);
+    expect(
+      await screen.findByRole("combobox", { name: /Target entity/ })
+    ).toBeTruthy();
+    expect(instanceFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves focus to Retry when the Retry fails again", async () => {
+    let rejectRetry!: (e: unknown) => void;
+    instanceFetch
+      .mockRejectedValueOnce(lookupFailure())
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (rejectRetry = reject))
+      );
+    renderPage();
+    const firstRetry = await screen.findByRole("button", { name: "Retry" });
+    expect(firstRetry).not.toHaveFocus();
+
+    fireEvent.click(firstRetry);
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    rejectRetry(lookupFailure());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Connector lookup failed"
+    );
+    expect(instanceFetch).toHaveBeenCalledTimes(2);
   });
 });
 
