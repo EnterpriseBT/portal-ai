@@ -48,6 +48,20 @@ describe("SyncResultSummaryUI (#1308)", () => {
     expect(screen.getByTestId("sync-repeated-ids-note")).toBeInTheDocument();
   });
 
+  it("says when some removed records are still to go (#1470), with no axe violations", async () => {
+    const { container } = render(
+      <SyncResultSummaryUI
+        truncations={[]}
+        repeatedSourceIds={[]}
+        removalsPending
+      />
+    );
+    expect(
+      screen.getByTestId("sync-removals-pending-note")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
   it("renders nothing when there's nothing to say", () => {
     const { container } = render(
       <SyncResultSummaryUI truncations={[]} repeatedSourceIds={[]} />

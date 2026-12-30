@@ -746,6 +746,7 @@ export const ConnectorInstanceView = ({
                       replayWarningsOmitted={syncState.replayWarningsOmitted}
                       truncations={syncState.truncations}
                       repeatedSourceIds={syncState.repeatedSourceIds}
+                      removalsPending={syncState.removalsPending}
                       editLayoutPlanLink={
                         // #1009: the same condition as the Modify Layout
                         // Plan menu item, so the link only goes where the

@@ -18,6 +18,7 @@ import {
   BulkActionResultSchema,
   ConnectorSyncResultSchema,
   JobModel,
+  LayoutPlanCommitJobResultSchema,
 } from "@portalai/core/models";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -73,17 +74,31 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                   job.type === "connector_sync"
                     ? ConnectorSyncResultSchema.safeParse(result)
                     : null;
+                // #1470: a layout plan commit's removals still to go.
+                const commitResult =
+                  job.type === "layout_plan_commit"
+                    ? LayoutPlanCommitJobResultSchema.safeParse(result)
+                    : null;
                 const syncNotes = syncResult?.success
                   ? {
                       truncations: syncResult.data.truncated ?? [],
                       repeatedSourceIds:
                         syncResult.data.repeatedSourceIds ?? [],
+                      removalsPending: syncResult.data.mirrorDegraded === true,
                     }
-                  : null;
+                  : commitResult?.success
+                    ? {
+                        truncations: [],
+                        repeatedSourceIds: [],
+                        removalsPending:
+                          commitResult.data.mirrorDegraded === true,
+                      }
+                    : null;
                 const hasSyncNotes =
                   !!syncNotes &&
                   (syncNotes.truncations.length > 0 ||
-                    syncNotes.repeatedSourceIds.length > 0);
+                    syncNotes.repeatedSourceIds.length > 0 ||
+                    syncNotes.removalsPending);
                 // #1304: a bulk action's counts and skip reasons. A caller
                 // who isn't the job's creator gets no metadata or result.
                 const bulkAction =

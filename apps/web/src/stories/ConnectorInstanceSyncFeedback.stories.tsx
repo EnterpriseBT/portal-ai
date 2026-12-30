@@ -118,3 +118,9 @@ export const RepeatedIds: Story = {
     ],
   },
 };
+
+/** #1470: the records landed, but some the source dropped are still to go. */
+export const RemovalsPending: Story = {
+  name: "Sync complete, some removals still to go (#1470)",
+  args: { removalsPending: true },
+};

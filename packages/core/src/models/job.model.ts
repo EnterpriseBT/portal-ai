@@ -236,10 +236,11 @@ export const ConnectorSyncResultSchema = z.object({
     })
     .optional(),
   /**
-   * #441/#456: the records landed but the run's reap failed, so it deleted
-   * nothing (#1470): records the source no longer has stay until the next
-   * run's reap. Status reflects the data written; this reflects the reap. Same drift as
-   * `geometry` — returned and persisted since #441, declared as of #460.
+   * #441/#456: the records landed but the run's reap stopped partway
+   * (#1470): some records the source no longer has stay until the next
+   * run's reap. Status reflects the data written; this reflects the reap.
+   * Same drift as `geometry` — returned and persisted since #441, declared
+   * as of #460.
    */
   mirrorDegraded: z.literal(true).optional(),
   /**
@@ -412,6 +413,12 @@ export const LayoutPlanCommitJobResultSchema = z.object({
    * since no Postgres text or jsonb value can store one. Absent when none.
    */
   nulStrippedValues: z.number().int().positive().optional(),
+  /**
+   * #1470: the records landed, but removing those the plan no longer claims
+   * stopped partway; the rest are removed by the next commit or sync.
+   * Absent when the removal finished.
+   */
+  mirrorDegraded: z.literal(true).optional(),
 });
 export type LayoutPlanCommitJobResult = z.infer<
   typeof LayoutPlanCommitJobResultSchema

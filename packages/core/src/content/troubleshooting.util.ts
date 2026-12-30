@@ -514,6 +514,22 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    // #1470: the records landed, but removing those the source dropped
+    // stopped partway.
+    symptom: "Records the source removed still show after a sync",
+    cause:
+      "A sync or a layout plan commit removes the records the source no longer has after it writes the new ones. If that removal can't finish, the sync still succeeds with the new data, and its summary says some records couldn't be removed yet. Those records stay in views, questions and maps until a later sync removes them.",
+    fix: "Sync the connector again; the next sync removes them. If the summary says the same after several syncs, open Jobs and select the sync to check for an error.",
+    related: [{ surface: "faq", title: "What happens when I sync an entity?" }],
+    aliases: [
+      "deleted rows still showing",
+      "removed records still there",
+      "old records after sync",
+      "records not removed",
+      "couldn't be removed yet",
+    ],
+  },
+  {
     // #1164: a sync stopped at the endpoint's own page or record limit.
     symptom: "An API sync stopped before importing everything",
     cause:

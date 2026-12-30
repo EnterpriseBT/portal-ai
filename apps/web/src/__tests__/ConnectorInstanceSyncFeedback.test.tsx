@@ -479,3 +479,34 @@ describe("ConnectorInstanceSyncFeedbackUI — repeated source ids (#1308)", () =
     ).toBeInTheDocument();
   });
 });
+
+describe("ConnectorInstanceSyncFeedbackUI — removals still to go (#1470)", () => {
+  const baseProps = {
+    jobStatus: "completed",
+    progress: 100,
+    errorMessage: null,
+    onDismissResult: jest.fn(),
+    recordCounts: { created: 2, updated: 0, unchanged: 0, deleted: 1 },
+  } as const;
+
+  it("renders the success as a warning that says the rest go on the next sync, with no axe violations", async () => {
+    render(<ConnectorInstanceSyncFeedbackUI {...baseProps} removalsPending />);
+    expect(
+      screen.getByTestId("sync-removals-pending-note")
+    ).toBeInTheDocument();
+    expect(
+      document.querySelector(".MuiAlert-filledWarning")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("stays a plain success when every removal finished", () => {
+    render(<ConnectorInstanceSyncFeedbackUI {...baseProps} />);
+    expect(
+      screen.queryByTestId("sync-removals-pending-note")
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector(".MuiAlert-filledSuccess")
+    ).toBeInTheDocument();
+  });
+});
