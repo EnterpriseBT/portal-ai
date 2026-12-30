@@ -1,9 +1,11 @@
 import { jest } from "@jest/globals";
 
-const { render, screen, pressEnter, expectNoAxeViolations } =
+const { render, screen, fireEvent, pressEnter, expectNoAxeViolations } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { UnitDialogUI } = await import("../components/UnitDialog.component");
+const { itKeepsTheKeyFollowingTheLabel } =
+  await import("./key-follows-label.util");
 
 const props = {
   open: true,
@@ -38,6 +40,8 @@ describe("UnitDialogUI (#1349)", () => {
     await screen.findByRole("dialog");
     await user.type(screen.getByLabelText(/Name/), "Desks");
     await user.type(screen.getByLabelText(/Shown after values/), "desks");
+    // #1481: the key followed the name ("desks"); the user sets their own.
+    await user.clear(screen.getByLabelText(/Key/));
     await user.type(screen.getByLabelText(/Key/), "desk");
     await user.click(screen.getByRole("button", { name: "Add unit" }));
     expect(onSubmit).toHaveBeenCalledWith({
@@ -135,5 +139,39 @@ describe("UnitDialogUI (#1349)", () => {
     render(<UnitDialogUI {...props} />);
     await screen.findByRole("dialog");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("UnitDialogUI — key follows name (#1481)", () => {
+  // The container keys the dialog by `open`, so reopening remounts it.
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(<UnitDialogUI key="true" {...props} />);
+      return (open) =>
+        rerender(<UnitDialogUI key={String(open)} {...props} open={open} />);
+    },
+    label: () => screen.getByRole("textbox", { name: /^Name/ }),
+    key: () => screen.getByRole("textbox", { name: /^Key/ }),
+  });
+
+  it("puts the key directly after the name", () => {
+    render(<UnitDialogUI {...props} />);
+    const fields = screen.getAllByRole("textbox");
+    expect(fields.indexOf(screen.getByRole("textbox", { name: /^Key/ }))).toBe(
+      fields.indexOf(screen.getByRole("textbox", { name: /^Name/ })) + 1
+    );
+  });
+
+  it("never changes the key from the name when editing", () => {
+    render(
+      <UnitDialogUI
+        {...props}
+        editing={{ key: "desk", label: "Desks", suffix: "desks" }}
+      />
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: /^Name/ }), {
+      target: { value: "Tables" },
+    });
+    expect(screen.getByRole("textbox", { name: /^Key/ })).toHaveValue("desk");
   });
 });

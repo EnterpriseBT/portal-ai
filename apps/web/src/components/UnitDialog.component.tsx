@@ -27,6 +27,10 @@ import {
   type FormErrors,
 } from "../utils/form-validation.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../utils/use-label-key.util";
 
 export interface UnitDialogUIProps {
   open: boolean;
@@ -58,12 +62,18 @@ export const UnitDialogUI: React.FC<UnitDialogUIProps> = ({
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [errors, setErrors] = useState<FormErrors>({});
   const firstRef = useDialogAutoFocus(open);
+  const labelKey = useLabelKey({ resetToken: open, locked: !!editing });
 
   const validate = (value: UnitCreateRequestBody) =>
     validateWithSchema(UnitCreateRequestBodySchema, value);
 
   const handleChange = (field: Field, value: string) => {
+    if (field === "key") labelKey.keyEdited(value);
     const next = { ...form, [field]: value };
+    if (field === "label") {
+      const key = labelKey.keyForLabel(value);
+      if (key !== undefined) next.key = key;
+    }
     setForm(next);
     const result = validate(next);
     setErrors(result.success ? {} : result.errors);
@@ -142,11 +152,6 @@ export const UnitDialogUI: React.FC<UnitDialogUIProps> = ({
           placeholder="Desks"
         />
         <TextField
-          {...fieldProps("suffix")}
-          label="Shown after values"
-          placeholder="desks"
-        />
-        <TextField
           {...fieldProps("key")}
           label="Key"
           placeholder="desk"
@@ -155,8 +160,15 @@ export const UnitDialogUI: React.FC<UnitDialogUIProps> = ({
             (touched.key && errors.key) ||
             (editing
               ? "A unit's key can't change."
-              : "The name queries and formulas use. It can't change later.")
+              : labelKey.following
+                ? `${KEY_FOLLOWS_LABEL_HELPER} Queries and formulas use it, and it can't change later.`
+                : "The name queries and formulas use. It can't change later.")
           }
+        />
+        <TextField
+          {...fieldProps("suffix")}
+          label="Shown after values"
+          placeholder="desks"
         />
         {suffix && (
           <Typography variant="body2" color="text.secondary">

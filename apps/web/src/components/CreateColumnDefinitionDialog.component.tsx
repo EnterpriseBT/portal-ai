@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 
 import { z } from "zod";
+import MenuItem from "@mui/material/MenuItem";
+import TextField from "@mui/material/TextField";
 import { keyField, nameField } from "@portalai/core/contracts";
 import type { ColumnDefinitionCreateRequestBody } from "@portalai/core/contracts";
 import { ColumnDataTypeEnum } from "@portalai/core/models";
@@ -11,8 +13,7 @@ import {
   Select,
   Stack,
 } from "@portalai/core/ui";
-import MenuItem from "@mui/material/MenuItem";
-import TextField from "@mui/material/TextField";
+import { KEY_PATTERN } from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import type { ServerError } from "../utils/api.util";
@@ -22,6 +23,10 @@ import {
   type FormErrors,
 } from "../utils/form-validation.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../utils/use-label-key.util";
 import {
   VALIDATION_PRESETS,
   VALIDATION_PRESET_VALUES,
@@ -53,7 +58,7 @@ interface ColumnDefinitionFormState {
 
 const CreateColumnDefinitionFormSchema = z.object({
   key: keyField().regex(
-    /^[a-z][a-z0-9_]*$/,
+    KEY_PATTERN,
     "Key must be lowercase alphanumeric with underscores, starting with a letter"
   ),
   label: nameField("Label"),
@@ -114,7 +119,8 @@ export const CreateColumnDefinitionDialog: React.FC<
   const [form, setForm] = useState<ColumnDefinitionFormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const keyRef = useDialogAutoFocus(open);
+  const labelRef = useDialogAutoFocus(open);
+  const labelKey = useLabelKey({ resetToken: open });
 
   React.useEffect(() => {
     if (open) {
@@ -131,6 +137,14 @@ export const CreateColumnDefinitionDialog: React.FC<
     value: string | boolean
   ) => {
     let next = { ...form, [field]: value };
+
+    if (field === "key" && typeof value === "string") {
+      labelKey.keyEdited(value);
+    }
+    if (field === "label" && typeof value === "string") {
+      const key = labelKey.keyForLabel(value);
+      if (key !== undefined) next = { ...next, key };
+    }
 
     if (field === "type" && typeof value === "string") {
       const newConfig = getTypeConfig(value);
@@ -163,7 +177,7 @@ export const CreateColumnDefinitionDialog: React.FC<
     }
 
     setForm(next);
-    if (touched[field]) {
+    if (touched[field] || (field === "label" && touched.key)) {
       setErrors(validateForm(next));
     }
   };
@@ -259,20 +273,7 @@ export const CreateColumnDefinitionDialog: React.FC<
     >
       <Stack spacing={2.5} sx={{ pt: 1 }}>
         <TextField
-          inputRef={keyRef}
-          label="Key"
-          value={form.key}
-          onChange={(e) => handleChange("key", e.target.value)}
-          onBlur={blurUnlessDialogControl(() => handleBlur("key"))}
-          error={touched.key && !!errors.key}
-          helperText={(touched.key && errors.key) || "e.g. customer_name"}
-          slotProps={{
-            htmlInput: { "aria-invalid": touched.key && !!errors.key },
-          }}
-          required
-          fullWidth
-        />
-        <TextField
+          inputRef={labelRef}
           label="Label"
           value={form.label}
           onChange={(e) => handleChange("label", e.target.value)}
@@ -281,6 +282,24 @@ export const CreateColumnDefinitionDialog: React.FC<
           helperText={touched.label && errors.label}
           slotProps={{
             htmlInput: { "aria-invalid": touched.label && !!errors.label },
+          }}
+          required
+          fullWidth
+        />
+        <TextField
+          label="Key"
+          value={form.key}
+          onChange={(e) => handleChange("key", e.target.value)}
+          onBlur={blurUnlessDialogControl(() => handleBlur("key"))}
+          error={touched.key && !!errors.key}
+          helperText={
+            (touched.key && errors.key) ||
+            (labelKey.following
+              ? KEY_FOLLOWS_LABEL_HELPER
+              : "e.g. customer_name")
+          }
+          slotProps={{
+            htmlInput: { "aria-invalid": touched.key && !!errors.key },
           }}
           required
           fullWidth

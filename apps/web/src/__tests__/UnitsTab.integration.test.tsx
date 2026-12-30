@@ -118,10 +118,11 @@ describe("UnitsTab (#1349)", () => {
       within(dialog).getByRole("textbox", { name: /^Shown after values/ }),
       "beds"
     );
-    await user.type(
-      within(dialog).getByRole("textbox", { name: /^Key/ }),
-      "bed"
-    );
+    // #1481: the key followed the name ("beds"); the user sets their own.
+    const key = within(dialog).getByRole("textbox", { name: /^Key/ });
+    expect(key).toHaveValue("beds");
+    await user.clear(key);
+    await user.type(key, "bed");
     await user.click(within(dialog).getByRole("button", { name: "Add unit" }));
     expect(create.mutateAsync).toHaveBeenCalledWith(
       { key: "bed", label: "Beds", suffix: "beds" },
