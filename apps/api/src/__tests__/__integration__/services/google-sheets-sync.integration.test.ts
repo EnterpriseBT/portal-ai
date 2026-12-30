@@ -927,9 +927,9 @@ describe("googleSheetsAdapter.syncInstance", () => {
   });
 
   // #1470: a deleted record the sync is bringing back can be purged between
-  // the sync reading it and writing it. The sync completes, and the purged
-  // record gets no wide-table row.
-  it("completes a sync whose returning record was purged meanwhile, without a table row for it", async () => {
+  // the sync reading it and writing it. The sync adds it again, as a new
+  // record with its table row, and counts it as created.
+  it("adds a returning record that was purged meanwhile again, with its table row, counted as created", async () => {
     const { instance, entityId } = await seedCommittedInstance({
       rows: [
         { email: "alice@example.com", name: "Alice" },
@@ -965,6 +965,9 @@ describe("googleSheetsAdapter.syncInstance", () => {
         purged = true;
         return original(payloads, client);
       });
+    let out!: Awaited<
+      ReturnType<NonNullable<typeof googleSheetsAdapter.syncInstance>>
+    >;
     try {
       fetchMock.mockResolvedValueOnce(
         mockFetchResponse(
@@ -974,11 +977,12 @@ describe("googleSheetsAdapter.syncInstance", () => {
           ])
         )
       );
-      await googleSheetsAdapter.syncInstance!(instance, userId);
+      out = await googleSheetsAdapter.syncInstance!(instance, userId);
     } finally {
       spy.mockRestore();
     }
     expect(purged).toBe(true);
+    expect(out.recordCounts.created).toBe(1);
 
     const live = await db
       .select({ id: entityRecords.id, sourceId: entityRecords.sourceId })
@@ -989,11 +993,22 @@ describe("googleSheetsAdapter.syncInstance", () => {
           isNull(entityRecords.deleted)
         )
       );
-    expect(live.map((r) => r.sourceId)).toEqual(["bob@example.com"]);
+    expect(live.map((r) => r.sourceId).sort()).toEqual([
+      "alice@example.com",
+      "bob@example.com",
+    ]);
+    const alice = live.find((r) => r.sourceId === "alice@example.com")!;
+    expect(alice.id).not.toBe(aliceId);
     const wide = (await db.execute(
-      sql.raw(`SELECT "entity_record_id" AS id FROM "er__${entityId}"`)
-    )) as unknown as Array<{ id: string }>;
-    expect(wide.map((r) => r.id)).toEqual([live[0]!.id]);
+      sql.raw(
+        `SELECT "entity_record_id" AS id, "source_id" FROM "er__${entityId}" ORDER BY "source_id"`
+      )
+    )) as unknown as Array<{ id: string; source_id: string }>;
+    expect(wide).toEqual(
+      [...live]
+        .sort((a, b) => a.sourceId.localeCompare(b.sourceId))
+        .map((r) => ({ id: r.id, source_id: r.sourceId }))
+    );
   });
 
   // #1442: a write after a delete adds a new record under the key, so a key

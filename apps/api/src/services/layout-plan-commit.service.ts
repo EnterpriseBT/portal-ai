@@ -1269,25 +1269,56 @@ export class LayoutPlanCommitService {
         );
         reportRowsWritten?.(toResurrect.length);
 
-        // A record removed since it was read isn't brought back, and gets
-        // no wide row.
+        // A record removed since it was read can't be brought back, so it is
+        // added again under a new id. Either way it counted as created.
+        const gone = toResurrect.filter((r) => !resurrected.has(r.id));
+        const readded =
+          gone.length > 0
+            ? recordsAsWritten(
+                gone,
+                await DbService.repository.entityRecords.upsertManyBySourceId(
+                  gone.map(
+                    (r) =>
+                      ({
+                        ...r.data,
+                        id: SystemUtilities.id.v4.generate(),
+                        organizationId: r.organizationId,
+                        connectorEntityId,
+                        sourceId: r.sourceId,
+                        origin: "sync",
+                        created: now,
+                        createdBy: userId,
+                        updated: null,
+                        updatedBy: null,
+                        deleted: null,
+                        deletedBy: null,
+                      }) as EntityRecordInsert
+                  ),
+                  locked
+                )
+              )
+            : [];
+
         await DbService.repository.wideTable.upsertMany(
           connectorEntityId,
-          toResurrect
-            .filter((r) => resurrected.has(r.id))
-            .map((r) =>
-              projectToWideRow(
-                {
-                  id: r.id,
-                  organizationId: r.organizationId,
-                  sourceId: r.sourceId,
-                  syncedAt: (r.data.syncedAt ?? syncedAt) as number,
-                  isValid: (r.data.isValid ?? true) as boolean,
-                  normalizedData: r.normalizedData,
-                },
-                mappings
-              )
-            ),
+          [
+            ...toResurrect
+              .filter((r) => resurrected.has(r.id))
+              .map((r): [(typeof toResurrect)[number], string] => [r, r.id]),
+            ...readded,
+          ].map(([r, id]) =>
+            projectToWideRow(
+              {
+                id,
+                organizationId: r.organizationId,
+                sourceId: r.sourceId,
+                syncedAt: (r.data.syncedAt ?? syncedAt) as number,
+                isValid: (r.data.isValid ?? true) as boolean,
+                normalizedData: r.normalizedData,
+              },
+              mappings
+            )
+          ),
           locked,
           // #1470: this transaction just wrote these records.
           { recordsWrittenInTransaction: true }
