@@ -1602,6 +1602,41 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect(left).toEqual([]);
     });
 
+    // #1470: a form filter's conditions can't fail on a row, so a records
+    // page over one needs no barrier, even over a row whose record is
+    // deleted (a state no delete leaves; written here by hand).
+    it("pages a form-filtered view by creation time over a deleted record's leftover row", async () => {
+      await (db as Db)
+        .update(schema.curatedViews)
+        .set({
+          filter: {
+            combinator: "or",
+            conditions: ["near", "far", "loss"].map((value) => ({
+              field: "name",
+              operator: "eq" as const,
+              value,
+            })),
+          },
+          filterSql: null,
+          filterSqlKeys: [],
+          updated: Date.now(),
+        } as never)
+        .where(eq(schema.curatedViews.id, parcelsViewId));
+      await db.execute(
+        sql`UPDATE "entity_records" SET "deleted" = ${Date.now()}, "deleted_by" = 'test' WHERE "id" IN (SELECT "entity_record_id" FROM ${sql.raw(`"er__${parcelsEntityId}"`)} WHERE "c_name" = 'loss')`
+      );
+
+      const first = await records({ limit: 1, sortBy: "created" });
+      const second = await records({
+        limit: 1,
+        sortBy: "created",
+        cursor: first!.nextCursor!,
+      });
+      const seen = [...first!.records, ...second!.records].map((r) => r.name);
+      expect(new Set(seen)).toEqual(new Set(["near", "far"]));
+      expect(second!.nextCursor).toBeNull();
+    });
+
     it("a page past a cursor by creation time seeks on the creation-time index and reads it in order", async () => {
       await setFilterSql("amount > 0", ["amount"]);
       const resolved = await portalSql.resolveViewColumnsById(
