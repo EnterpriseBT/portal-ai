@@ -185,9 +185,13 @@ export class ViewerSourceService {
           continue;
         }
         const projected = new Set(
-          (await PortalSqlService.projectedColumns(view, client)).map(
-            (c) => c.columnName
-          )
+          (
+            await PortalSqlService.projectedColumns(
+              view,
+              row.organizationId,
+              client
+            )
+          ).map((c) => c.columnName)
         );
         if (required.every((name) => projected.has(name))) {
           candidates.push({ id: view.id, label: view.label });
@@ -249,9 +253,13 @@ export class ViewerSourceService {
       : new Set<string>();
     const pinnedKeys = pinnedView
       ? new Set(
-          (await PortalSqlService.projectedColumns(pinnedView, client)).map(
-            (c) => c.normalizedKey
-          )
+          (
+            await PortalSqlService.projectedColumns(
+              pinnedView,
+              row.organizationId,
+              client
+            )
+          ).map((c) => c.normalizedKey)
         )
       : null;
     const views =
@@ -277,9 +285,13 @@ export class ViewerSourceService {
         continue;
       }
       const projected = new Set(
-        (await PortalSqlService.projectedColumns(view, client)).map(
-          (c) => c.normalizedKey
-        )
+        (
+          await PortalSqlService.projectedColumns(
+            view,
+            row.organizationId,
+            client
+          )
+        ).map((c) => c.normalizedKey)
       );
       const coversFilter = [...filterKeys].every((k) => projected.has(k));
       const shares = pinnedKeys

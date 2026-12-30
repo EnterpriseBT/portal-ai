@@ -1212,7 +1212,11 @@ export class PortalSqlServiceImpl {
         continue;
       }
 
-      const columns = await this.resolveOneViewColumns(view, client);
+      const columns = await this.resolveOneViewColumns(
+        view,
+        organizationId,
+        client
+      );
       if (!columns) continue;
       usedKeys.add(view.key);
       result.push({ view, columns });
@@ -1281,7 +1285,11 @@ export class PortalSqlServiceImpl {
         `invalid connectorEntityId for source: ${view.connectorEntityId}`
       );
     }
-    const sourceColumns = await this.resolveOneViewColumns(view, client);
+    const sourceColumns = await this.resolveOneViewColumns(
+      view,
+      organizationId,
+      client
+    );
     if (!sourceColumns) return [];
     const served = { ...view, key: SOURCE_VIEW_KEY };
 
@@ -1329,7 +1337,11 @@ export class PortalSqlServiceImpl {
         ? [{ view: served, columns: sourceColumns }]
         : [];
     }
-    const baseColumns = await this.resolveOneViewColumns(b, client);
+    const baseColumns = await this.resolveOneViewColumns(
+      b,
+      organizationId,
+      client
+    );
     if (!baseColumns) return [];
     const baseKeys = new Set(baseColumns.map((c) => c.normalizedKey));
     for (const key of collectViewFilterFields(view)) {
@@ -1342,13 +1354,17 @@ export class PortalSqlServiceImpl {
 
   /**
    * #1248: the columns ONE view projects, with no read check: the caller
-   * has decided the view is readable (a viewer-mode candidate).
+   * has decided the view is readable (a viewer-mode candidate). None when
+   * the view or its entity isn't in `organizationId`.
    */
   async projectedColumns(
     view: CuratedViewSelect,
+    organizationId: string,
     client: DbClient = db
   ): Promise<WideTableCachedColumn[]> {
-    return (await this.resolveOneViewColumns(view, client)) ?? [];
+    return (
+      (await this.resolveOneViewColumns(view, organizationId, client)) ?? []
+    );
   }
 
   /** #1248: an entity's live column names on its wide table, hidden
@@ -1374,24 +1390,29 @@ export class PortalSqlServiceImpl {
    */
   private async resolveOneViewColumns(
     view: CuratedViewSelect,
+    organizationId: string,
     client: DbClient
   ): Promise<WideTableCachedColumn[] | null> {
     // #1470: a wide table holds its entity's organization's rows with no
-    // org condition on the read, so a view whose entity is in another
-    // organization is absent.
-    const owner = (await (client as typeof db).execute(
-      sql`SELECT 1 FROM "connector_entities"
-          WHERE "id" = ${view.connectorEntityId}
-            AND "organization_id" = ${view.organizationId}`
-    )) as unknown as unknown[];
+    // org condition on the read, so a view that isn't in the caller's
+    // organization, or whose entity isn't, is absent.
+    const owner =
+      view.organizationId === organizationId
+        ? ((await (client as typeof db).execute(
+            sql`SELECT 1 FROM "connector_entities"
+                WHERE "id" = ${view.connectorEntityId}
+                  AND "organization_id" = ${organizationId}`
+          )) as unknown as unknown[])
+        : [];
     if (owner.length === 0) {
       logger.error(
         {
           event: "portal-sql.view-entity-org-mismatch",
           viewId: view.id,
-          organizationId: view.organizationId,
+          organizationId,
+          viewOrganizationId: view.organizationId,
         },
-        "Curated view's entity is not in its organization; serving it as absent"
+        "Curated view or its entity is not in the caller's organization; serving it as absent"
       );
       return null;
     }
@@ -1459,7 +1480,11 @@ export class PortalSqlServiceImpl {
         `invalid connectorEntityId for curated view: ${view.connectorEntityId}`
       );
     }
-    const columns = await this.resolveOneViewColumns(view, client);
+    const columns = await this.resolveOneViewColumns(
+      view,
+      organizationId,
+      client
+    );
     if (!columns) return null;
     return { set, view, columns };
   }

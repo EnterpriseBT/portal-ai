@@ -50,6 +50,7 @@ import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-
 import { SpatialPredicateCheckService } from "../../../services/spatial-predicate-check.service.js";
 import * as schema from "../../../db/schema/index.js";
 import { wideTableRepo } from "../../../db/repositories/wide-table.repository.js";
+import { logger } from "../../../utils/logger.util.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import {
   generateId,
@@ -473,6 +474,50 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         offset: 0,
       })
     ).toBeNull();
+  });
+
+  it("a station that has another organization's view attached serves nothing from it, and says so in the log", async () => {
+    const foreignViewId = await attachCuratedView(db as Db, {
+      stationId,
+      organizationId: orgId,
+      connectorEntityId: secretsEntityId,
+      key: "foreign_view",
+      label: "Foreign",
+      createdBy: userId,
+      grantToUserId: userId,
+    });
+    await db.execute(
+      sql`UPDATE "connector_entities" SET "organization_id" = ${otherOrgId} WHERE "id" = ${secretsEntityId}`
+    );
+    await db.execute(
+      sql`UPDATE "curated_views" SET "organization_id" = ${otherOrgId} WHERE "id" = ${foreignViewId}`
+    );
+    const logged: unknown[] = [];
+    const child = logger.child.bind(logger);
+    const spy = jest.spyOn(logger, "child").mockImplementation(((
+      ...args: Parameters<typeof logger.child>
+    ) => {
+      const c = child(...args);
+      const error = c.error.bind(c);
+      c.error = ((obj: unknown, ...rest: unknown[]) => {
+        logged.push(obj);
+        return (error as (...a: unknown[]) => void)(obj, ...rest);
+      }) as typeof c.error;
+      return c;
+    }) as typeof logger.child);
+    try {
+      await expect(query(`SELECT * FROM foreign_view`)).rejects.toMatchObject({
+        code: ApiCode.PORTAL_SQL_FORBIDDEN,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        event: "portal-sql.view-entity-org-mismatch",
+        viewId: foreignViewId,
+      })
+    );
   });
 
   it("agent SQL can't read the source view by name", async () => {
