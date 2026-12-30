@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
 
-import { eq, and, inArray, isNull, like, or } from "drizzle-orm";
+import { eq, and, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -17,6 +17,7 @@ import {
 } from "./base.repository.js";
 import { entityTagAssignmentsRepo } from "./entity-tag-assignments.repository.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
+import { escapeLike } from "../../utils/filter-sql.util.js";
 import { ApiError } from "../../services/http.service.js";
 import type {
   ConnectorEntitySelect,
@@ -186,10 +187,12 @@ export class ConnectorEntitiesRepository extends Repository<
     { key: string; connectorInstanceId: string; connectorName: string }[]
   > {
     if (keys.length === 0) return [];
-    // Keys are `[a-z0-9_]`; `_` is LIKE's single-character wildcard.
+    // The stem matches literally (#1039): `_` in a key is LIKE's
+    // single-character wildcard. The filter below keeps only `<key>_<digits>`.
     const numbered = options.includeNumbered
-      ? keys.map((k) =>
-          like(connectorEntities.key, `${k.replace(/_/g, "\\_")}\\_%`)
+      ? keys.map(
+          (k) =>
+            sql`${connectorEntities.key} LIKE ${escapeLike(k) + "\\_%"} ESCAPE '\\'`
         )
       : [];
     const rows = await (client as typeof db)

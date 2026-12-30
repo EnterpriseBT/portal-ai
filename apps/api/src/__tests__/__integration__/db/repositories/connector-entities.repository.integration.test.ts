@@ -404,6 +404,26 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
         ]);
       });
 
+      it("matches a stem holding `_` or `%` literally", async () => {
+        for (const key of ["q1_sales_2", "q1xsales_3", "q1_sales_x", "q1_2"]) {
+          await repo.upsertByKey(makeEntity({ key }), db);
+        }
+        const underscored = await repo.findKeysInUse(
+          orgId,
+          ["q1_sales"],
+          { includeNumbered: true },
+          db
+        );
+        expect(underscored.map((r) => r.key)).toEqual(["q1_sales_2"]);
+        const percent = await repo.findKeysInUse(
+          orgId,
+          ["q%"],
+          { includeNumbered: true },
+          db
+        );
+        expect(percent).toEqual([]);
+      });
+
       it("ignores soft-deleted entities and other organizations", async () => {
         const gone = await repo.upsertByKey(makeEntity({ key: "gone" }), db);
         await repo.softDelete(gone.id, "test-system", db);
