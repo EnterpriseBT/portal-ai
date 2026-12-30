@@ -348,6 +348,7 @@ export class WideTableReconcilerService {
         `er__${connectorEntityId}__source_id_unique`
       );
       await this.healLegacyTombstones(tableName, tx);
+      await this.removeRowsOfDeletedRecords(connectorEntityId, tableName, tx);
       await (tx as typeof db).execute(
         sql.raw(
           `CREATE UNIQUE INDEX IF NOT EXISTS ${sourceIdIndex} ` +
@@ -485,11 +486,9 @@ export class WideTableReconcilerService {
 
   /**
    * Bring a table an older API task created (mid-rollout, #1470) to the
-   * current shape: it still has the `deleted` column, rows marked deleted and
-   * possibly rows of deleted records left unmarked. Those rows go, then the
-   * column, which takes its live-rows key index with it, so the
-   * `CREATE … IF NOT EXISTS` after this builds the index over every row. A
-   * table without the column is untouched.
+   * current shape: it still has the `deleted` column and rows marked
+   * deleted. Those rows go, then the column, which takes its live-rows key
+   * index with it. A table without the column is untouched.
    */
   private async healLegacyTombstones(
     quotedTable: string,
@@ -505,14 +504,30 @@ export class WideTableReconcilerService {
       sql.raw(`DELETE FROM ${quotedTable} WHERE "deleted" IS NOT NULL`)
     );
     await (tx as typeof db).execute(
-      sql.raw(
-        `DELETE FROM ${quotedTable} w USING "entity_records" er ` +
-          `WHERE er."id" = w."entity_record_id" AND er."deleted" IS NOT NULL`
-      )
-    );
-    await (tx as typeof db).execute(
       sql.raw(`ALTER TABLE ${quotedTable} DROP COLUMN "deleted"`)
     );
+  }
+
+  /**
+   * #1470: a wide table holds live records' rows only. A row whose record is
+   * deleted (left by an older task, or by a table from before the reap
+   * deleted rows with their records) goes, whatever the table's columns, so
+   * the `CREATE … IF NOT EXISTS` of the key index after this covers live rows
+   * only. Reads the entity's deleted records, then each row by its key;
+   * normally removes nothing.
+   */
+  private async removeRowsOfDeletedRecords(
+    connectorEntityId: string,
+    quotedTable: string,
+    tx: DbClient
+  ): Promise<void> {
+    await (tx as typeof db).execute(sql`
+      DELETE FROM ${sql.raw(quotedTable)} w
+      USING "entity_records" er
+      WHERE er."id" = w."entity_record_id"
+        AND er."connector_entity_id" = ${connectorEntityId}
+        AND er."deleted" IS NOT NULL
+    `);
   }
 
   /**

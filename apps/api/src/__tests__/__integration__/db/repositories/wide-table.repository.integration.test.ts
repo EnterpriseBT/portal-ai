@@ -650,6 +650,23 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(r1)).toBe(true);
   });
 
+  it("ensureTable removes a row whose record is deleted, on a table with no deleted column", async () => {
+    const r1 = generateId();
+    const r2 = generateId();
+    await seedTwoWideRows(r1, r2, { deleted: Date.now() });
+    const cols = (await db.execute(
+      sql`SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass(${`"er__${entityId}"`}) AND attname = 'deleted' AND NOT attisdropped`
+    )) as unknown as unknown[];
+    expect(cols).toEqual([]);
+    expect(await hasWideRow(r1)).toBe(true);
+
+    await reconciler.ensureTable(entityId, db);
+
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r2)).toBe(true);
+    expect(await hasRecord(r1)).toBe(true);
+  });
+
   // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
 
   it("deleteByConnectorEntity removes every wide row whose record is deleted", async () => {
