@@ -361,6 +361,59 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
       expect(err!.message).not.toContain(connectorInstanceId);
     });
 
+    describe("findKeysInUse (#1480)", () => {
+      it("returns exact matches with the owning connector's name", async () => {
+        await repo.upsertByKey(makeEntity({ key: "sheet1" }), db);
+        const rows = await repo.findKeysInUse(
+          orgId,
+          ["sheet1", "free_key"],
+          {},
+          db
+        );
+        expect(rows).toEqual([
+          {
+            key: "sheet1",
+            connectorInstanceId,
+            connectorName: "Test Instance",
+          },
+        ]);
+      });
+
+      it("returns numbered variants only when asked, and only <key>_<digits>", async () => {
+        for (const key of [
+          "sheet1",
+          "sheet1_2",
+          "sheet1_12",
+          "sheet1_x",
+          "sheet10",
+        ]) {
+          await repo.upsertByKey(makeEntity({ key }), db);
+        }
+        const exact = await repo.findKeysInUse(orgId, ["sheet1"], {}, db);
+        expect(exact.map((r) => r.key)).toEqual(["sheet1"]);
+        const numbered = await repo.findKeysInUse(
+          orgId,
+          ["sheet1"],
+          { includeNumbered: true },
+          db
+        );
+        expect(numbered.map((r) => r.key).sort()).toEqual([
+          "sheet1",
+          "sheet1_12",
+          "sheet1_2",
+        ]);
+      });
+
+      it("ignores soft-deleted entities and other organizations", async () => {
+        const gone = await repo.upsertByKey(makeEntity({ key: "gone" }), db);
+        await repo.softDelete(gone.id, "test-system", db);
+        const otherOrgId = await seedOtherOrg();
+        const rows = await repo.findKeysInUse(otherOrgId, ["gone"], {}, db);
+        expect(rows).toEqual([]);
+        expect(await repo.findKeysInUse(orgId, ["gone"], {}, db)).toEqual([]);
+      });
+    });
+
     it("succeeds when another organization owns the same key", async () => {
       const otherOrgId = await seedOtherOrg();
       // Need a connector instance in the other org.

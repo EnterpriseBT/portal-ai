@@ -767,6 +767,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "instance in org + readable, else 404, + writable (#829: directory rule), owned create resource.write entity (#685)",
     locks: { target: "connectorInstance" },
   },
+  "POST /api/connector-entities/keys-in-use": {
+    kind: "authorized",
+    by: "org scope (the caller's organization only) + the owned connector_instance create (assertCanCreate, #710); returns key, connector id and connector name only, never entity ids or records (#1480)",
+    locks: { none: "read-only lookup; writes nothing" },
+  },
   "POST /api/connector-entities/{connectorEntityId}/records": {
     kind: "authorized",
     by: "entity in org + readable, else 404, + write on the entity (#829: records are parts of it)",

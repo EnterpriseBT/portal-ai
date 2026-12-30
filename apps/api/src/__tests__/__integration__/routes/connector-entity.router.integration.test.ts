@@ -25,6 +25,7 @@ import {
   teardownOrg,
   createUser,
   createOrganizationUser,
+  denyForUser,
 } from "../utils/application.util.js";
 import { seedCuratedViewWithDependents } from "../utils/seed-populated-org.util.js";
 
@@ -903,6 +904,119 @@ describe("Connector Entity Router", () => {
           "deleted",
         ])
       );
+    });
+  });
+
+  describe("POST /api/connector-entities/keys-in-use (#1480)", () => {
+    it("returns the keys in use in the caller's organization, with their connector's name", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const { connectorInstanceId } = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId
+      );
+      await (db as ReturnType<typeof drizzle>).insert(connectorEntities).values(
+        createConnEntity(organizationId, connectorInstanceId, {
+          key: "sheet1",
+        }) as never
+      );
+      // Another organization's entity with the same key is not reported.
+      const other = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        "auth0|ci-keys-other"
+      );
+      const otherInst = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        other.organizationId
+      );
+      await (db as ReturnType<typeof drizzle>)
+        .insert(connectorEntities)
+        .values(
+          createConnEntity(
+            other.organizationId,
+            otherInst.connectorInstanceId,
+            { key: "orders" }
+          ) as never
+        );
+
+      const res = await request(app)
+        .post("/api/connector-entities/keys-in-use")
+        .set("Authorization", "Bearer test-token")
+        .send({ keys: ["sheet1", "orders", "free_key"] });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload).toEqual({
+        inUse: [
+          {
+            key: "sheet1",
+            connectorInstanceId,
+            connectorName: "Test Instance",
+          },
+        ],
+      });
+    });
+
+    it("refuses a caller who may not create connectors", async () => {
+      const { organizationId, userId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      await denyForUser(db as ReturnType<typeof drizzle>, {
+        organizationId,
+        userId,
+        verb: "write",
+        resourceType: "connector_instance",
+      });
+
+      const res = await request(app)
+        .post("/api/connector-entities/keys-in-use")
+        .set("Authorization", "Bearer test-token")
+        .send({ keys: ["sheet1"] });
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe(ApiCode.PERMISSION_DENIED);
+    });
+
+    it("answers a malformed body with 400", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+
+      const res = await request(app)
+        .post("/api/connector-entities/keys-in-use")
+        .set("Authorization", "Bearer test-token")
+        .send({ keys: ["Not A Key"] });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.CONNECTOR_ENTITY_INVALID_PAYLOAD);
+    });
+
+    it("returns no entity id, label or record", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const { connectorInstanceId } = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId
+      );
+      await (db as ReturnType<typeof drizzle>).insert(connectorEntities).values(
+        createConnEntity(organizationId, connectorInstanceId, {
+          key: "contacts",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/connector-entities/keys-in-use")
+        .set("Authorization", "Bearer test-token")
+        .send({ keys: ["contacts"] });
+
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body.payload.inUse[0]).sort()).toEqual([
+        "connectorInstanceId",
+        "connectorName",
+        "key",
+      ]);
     });
   });
 

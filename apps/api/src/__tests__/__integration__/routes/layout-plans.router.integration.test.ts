@@ -646,6 +646,46 @@ describe("Layout Plans Draft Router", () => {
     return layoutPlanCommitProcessor(bullJob as any);
   }
 
+  /** Run a job the route queued, as the worker would. */
+  async function runQueuedCommitJob(jobId: string) {
+    const [job] = await (db as Db)
+      .select()
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, jobId));
+    return layoutPlanCommitProcessor({
+      data: {
+        jobId: job!.id,
+        type: "layout_plan_commit",
+        ...(job!.metadata as object),
+      },
+      attemptsMade: 0,
+      opts: { attempts: 1 },
+      updateProgress: async () => undefined,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+  }
+
+  /** #1480: an entity another connector in the org owns. */
+  async function seedEntityOwnedBy(
+    connectorInstanceId: string,
+    key: string,
+    label = key
+  ) {
+    await (db as Db).insert(connectorEntities).values({
+      id: generateId(),
+      organizationId,
+      connectorInstanceId,
+      key,
+      label,
+      created: Date.now(),
+      createdBy: "SYSTEM_TEST",
+      updated: null,
+      updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+    } as never);
+  }
+
   describe("POST /api/layout-plans/commit", () => {
     it("#834: a commit whose plan binds a since-deleted column definition refuses before writing any mapping", async () => {
       const emailId = await seedColumnDefinition(
@@ -1926,23 +1966,7 @@ describe("Layout Plans Draft Router", () => {
             entityLabels: { contacts: "Header only contacts" },
           });
         expect(res.status).toBe(202);
-
-        // Run the queued job as the worker would.
-        const [job] = await (db as Db)
-          .select()
-          .from(schema.jobs)
-          .where(eq(schema.jobs.id, res.body.payload.jobId));
-        await layoutPlanCommitProcessor({
-          data: {
-            jobId: job!.id,
-            type: "layout_plan_commit",
-            ...(job!.metadata as object),
-          },
-          attemptsMade: 0,
-          opts: { attempts: 1 },
-          updateProgress: async () => undefined,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any);
+        await runQueuedCommitJob(res.body.payload.jobId);
 
         const [entity] = await (db as Db)
           .select()
@@ -1955,6 +1979,70 @@ describe("Layout Plans Draft Router", () => {
           );
         expect(entity!.key).toBe("contacts");
         expect(entity!.label).toBe("Header only contacts");
+      });
+
+      it("a key another connector uses is refused before anything is written, naming that connector", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const ownerId = generateId();
+        await (db as Db).insert(connectorInstances).values({
+          id: ownerId,
+          organizationId,
+          connectorDefinitionId,
+          name: "Sales 2024",
+          status: "active",
+          config: null,
+          credentials: null,
+          lastSyncAt: null,
+          lastErrorMessage: null,
+          enabledCapabilityFlags: null,
+          created: Date.now(),
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+        await seedEntityOwnedBy(ownerId, "contacts");
+        const uploadSessionId = await seedUploadSession(
+          db as Db,
+          organizationId,
+          makeWorkbook(),
+          userId
+        );
+
+        const res = await request(app)
+          .post("/api/layout-plans/commit")
+          .set("Authorization", "Bearer test-token")
+          .send({
+            connectorDefinitionId,
+            name: "Second spreadsheet",
+            plan: makePlan(emailId, nameId),
+            uploadSessionId,
+          });
+
+        expect(res.status).toBe(409);
+        expect(res.body.code).toBe(
+          ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR
+        );
+        expect(res.body.message).toContain('"Sales 2024"');
+        expect(res.body.message).not.toContain(ownerId);
+        const instances = await (db as Db)
+          .select()
+          .from(connectorInstances)
+          .where(eq(connectorInstances.organizationId, organizationId));
+        expect(instances.map((i) => i.id)).toEqual([ownerId]);
+        expect(
+          await (db as Db).select().from(connectorInstanceLayoutPlans)
+        ).toHaveLength(0);
       });
 
       it("a target with no label is created with its key as the label", async () => {
@@ -2366,6 +2454,45 @@ describe("Layout Plans Draft Router", () => {
       expect(res.status).toBe(409);
       expect(res.body.code).toBe(ApiCode.ENTITY_LOCKED_BY_JOB);
       expect((await plansFor()).length).toBe(before);
+    });
+
+    it("#1480: is not refused for keys its own entities hold, and keeps their labels", async () => {
+      const emailId = await seedColumnDefinition(
+        db as Db,
+        organizationId,
+        "email"
+      );
+      const nameId = await seedColumnDefinition(
+        db as Db,
+        organizationId,
+        "name"
+      );
+      const ciId = await seedPendingConnectorInstance(
+        db as Db,
+        organizationId,
+        makeWorkbook(),
+        { definitionId: connectorDefinitionId, slug: "google-sheets" }
+      );
+      await seedEntityOwnedBy(ciId, "contacts", "Kept contacts");
+
+      const res = await request(app)
+        .post("/api/layout-plans/commit")
+        .set("Authorization", "Bearer test-token")
+        .send({
+          connectorDefinitionId,
+          name: "GS commit",
+          plan: makePlan(emailId, nameId),
+          connectorInstanceId: ciId,
+          entityLabels: { contacts: "New label" },
+        });
+      expect(res.status).toBe(202);
+      await runQueuedCommitJob(res.body.payload.jobId);
+
+      const [entity] = await (db as Db)
+        .select()
+        .from(connectorEntities)
+        .where(eq(connectorEntities.connectorInstanceId, ciId));
+      expect(entity!.label).toBe("Kept contacts");
     });
 
     it("flips the pending instance to active without creating a new one", async () => {

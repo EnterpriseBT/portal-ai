@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
 
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, inArray, isNull, like, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -33,7 +33,7 @@ export interface ConnectorEntityListOptions extends ListOptions {
  * #1480: the refusal for an entity key another connector in the organization
  * already uses. User-facing: the web shows it as is.
  */
-function keyInUseMessage(key: string, connectorName: string): string {
+export function keyInUseMessage(key: string, connectorName: string): string {
   return `The key "${key}" is already used by the connector "${connectorName}". Pick another entity for this region, or create a new one.`;
 }
 
@@ -169,6 +169,53 @@ export class ConnectorEntitiesRepository extends Repository<
       )
       .limit(1);
     return row as ConnectorEntitySelect | undefined;
+  }
+
+  /**
+   * #1480: which of `keys` a live entity in the organization holds, with the
+   * owning connector's id and name, and nothing else of the entity. With
+   * `includeNumbered`, also any `<key>_<digits>` in use, so a caller can step
+   * to a free suffix.
+   */
+  async findKeysInUse(
+    organizationId: string,
+    keys: string[],
+    options: { includeNumbered?: boolean } = {},
+    client: DbClient = db
+  ): Promise<
+    { key: string; connectorInstanceId: string; connectorName: string }[]
+  > {
+    if (keys.length === 0) return [];
+    // Keys are `[a-z0-9_]`; `_` is LIKE's single-character wildcard.
+    const numbered = options.includeNumbered
+      ? keys.map((k) =>
+          like(connectorEntities.key, `${k.replace(/_/g, "\\_")}\\_%`)
+        )
+      : [];
+    const rows = await (client as typeof db)
+      .select({
+        key: connectorEntities.key,
+        connectorInstanceId: connectorEntities.connectorInstanceId,
+        connectorName: connectorInstances.name,
+      })
+      .from(this.table)
+      .innerJoin(
+        connectorInstances,
+        eq(connectorInstances.id, connectorEntities.connectorInstanceId)
+      )
+      .where(
+        and(
+          eq(connectorEntities.organizationId, organizationId),
+          isNull(connectorEntities.deleted),
+          or(inArray(connectorEntities.key, keys), ...numbered)
+        )
+      );
+    const requested = new Set(keys);
+    return rows.filter((r) => {
+      if (requested.has(r.key)) return true;
+      const m = /^(.*)_\d+$/.exec(r.key);
+      return m !== null && requested.has(m[1]!);
+    });
   }
 
   async findByKey(
