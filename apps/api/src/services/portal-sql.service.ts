@@ -731,14 +731,12 @@ export function buildGuardedViewStatements(args: {
       `DROP VIEW IF EXISTS ${view}`,
       ...(base ? [`DROP VIEW IF EXISTS ${base}`] : []),
       `DROP VIEW IF EXISTS ${source}`,
-      // The table holds its entity's organization's live rows only (#1470),
-      // so the source hides no row and the filters over it are the
-      // barriers. Joined to the record table for creation time, it leaves
-      // out a deleted record whose wide row is still there, so it keeps a
-      // barrier and the view's filter never runs on that row.
-      `CREATE TEMP VIEW ${source}` +
-        (exposeCreated ? " WITH (security_barrier = true)" : "") +
-        ` AS\n` +
+      // The source hides no row (#1470): the table holds its entity's
+      // organization's live rows only, and a record's delete deletes its
+      // row in the same transaction, so the join to the record table for
+      // creation time leaves out nothing either. The filters over it are
+      // the barriers.
+      `CREATE TEMP VIEW ${source} AS\n` +
         `  SELECT ${[
           ...dataColumns.map((c) => `w.${quoteIdent(c)}`),
           ...(exposeCreated

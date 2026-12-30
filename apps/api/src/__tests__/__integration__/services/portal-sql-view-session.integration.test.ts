@@ -1563,17 +1563,29 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect(second!.nextCursor).toBeNull();
     });
 
-    // #1470: sorting by creation time reads the record table too, which
-    // leaves out a deleted record. A wide row its delete left behind is
-    // never read, and never makes the view's filter fail.
-    it("keyset-pages by creation time without ever reading a deleted record's leftover row", async () => {
+    // #1470: deleting a record deletes its wide row in the same
+    // transaction, so a deleted record's row is never there to be read,
+    // and never makes the view's filter fail.
+    it("keyset-pages by creation time without ever reading a deleted record's row", async () => {
       await setFilterSql("1000 / amount > 1", ["amount"]);
+      const table = sql.raw(`"er__${parcelsEntityId}"`);
       await db.execute(
-        sql`UPDATE ${sql.raw(`"er__${parcelsEntityId}"`)} SET "c_amount" = 0 WHERE "c_name" = 'loss'`
+        sql`UPDATE ${table} SET "c_amount" = 0 WHERE "c_name" = 'loss'`
       );
-      await db.execute(
-        sql`UPDATE "entity_records" SET "deleted" = ${Date.now()}, "deleted_by" = 'test' WHERE "id" IN (SELECT "entity_record_id" FROM ${sql.raw(`"er__${parcelsEntityId}"`)} WHERE "c_name" = 'loss')`
-      );
+      const [{ id: lossId }] = (await db.execute(
+        sql`SELECT "entity_record_id" AS id FROM ${table} WHERE "c_name" = 'loss'`
+      )) as unknown as Array<{ id: string }>;
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`UPDATE "entity_records" SET "deleted" = ${Date.now()}, "deleted_by" = 'test' WHERE "id" = ${lossId}`
+        );
+        await wideTableRepo.deleteByEntityRecordIds(
+          parcelsEntityId,
+          [lossId],
+          tx as never
+        );
+      });
+
       const first = await records({ limit: 1, sortBy: "created" });
       const second = await records({
         limit: 1,
@@ -1584,32 +1596,63 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       expect(new Set(seen)).toEqual(new Set(["near", "far"]));
       expect(second!.nextCursor).toBeNull();
       expect(first!.total).toBe(2);
+      const left = (await db.execute(
+        sql`SELECT 1 FROM ${table} WHERE "entity_record_id" = ${lossId}`
+      )) as unknown as unknown[];
+      expect(left).toEqual([]);
     });
 
-    it.each([
-      [true, true],
-      [false, false],
-    ])(
-      "a source view that leaves out deleted records keeps its barrier (sorting by creation time: %s)",
-      (exposeCreated, barrier) => {
-        const { statements } = buildGuardedViewStatements({
-          viewId: "v1",
-          viewKey: "probe_view",
-          sourceName: "__src_probe",
-          connectorEntityId: parcelsEntityId,
-          organizationId: orgId,
-          projectedColumns: ["c_name"],
-          filterColumns: ["c_amount"],
-          renderedWhere: `w."c_amount" > 50`,
-          exposeCreated,
-          barrier: false,
-        });
-        const source = statements.find((d) =>
-          d.startsWith(`CREATE TEMP VIEW "__src_probe"`)
-        )!;
-        expect(source.includes("security_barrier")).toBe(barrier);
-      }
-    );
+    it("a page past a cursor by creation time seeks on the creation-time index and reads it in order", async () => {
+      await setFilterSql("amount > 0", ["amount"]);
+      const resolved = await portalSql.resolveViewColumnsById(
+        parcelsViewId,
+        orgId,
+        userId,
+        db
+      );
+      const internals = portalSql as unknown as {
+        buildSingleViewSession: (...a: unknown[]) => Promise<unknown>;
+        runInViewSession: (
+          orgId: string,
+          build: unknown,
+          client: unknown,
+          fn: (tx: {
+            execute: (q: unknown) => Promise<unknown>;
+          }) => Promise<string>
+        ) => Promise<string>;
+      };
+      const built = await internals.buildSingleViewSession(
+        resolved!.view,
+        resolved!.columns,
+        orgId,
+        { exposeCreated: true },
+        db
+      );
+      const plan = await internals.runInViewSession(
+        orgId,
+        built,
+        db,
+        async (tx) => {
+          await tx.execute(sql.raw("SET LOCAL enable_seqscan = off"));
+          await tx.execute(sql.raw("SET LOCAL enable_sort = off"));
+          const rows = (await tx.execute(
+            sql.raw(
+              `EXPLAIN SELECT w."c_name" FROM "__view" w ` +
+                `WHERE (w."_created", w."_er_id") > (0, '00000000-0000-0000-0000-000000000000') ` +
+                `ORDER BY w."_created", w."_er_id" LIMIT 3`
+            )
+          )) as Array<Record<string, string>>;
+          return rows.map((r) => Object.values(r).join("")).join("\n");
+        }
+      );
+      const lines = plan.split("\n");
+      const scan = lines.findIndex((l) =>
+        l.includes("entity_records_entity_created_id_idx")
+      );
+      expect(scan).toBeGreaterThan(-1);
+      expect(lines[scan + 1]).toMatch(/Index Cond: .*created/);
+      expect(lines.some((l) => /Sort Key/.test(l))).toBe(false);
+    });
 
     it("narrows with the reader's search inside the view's rows", async () => {
       await setFilterSql("amount > cost", ["amount", "cost"]);
