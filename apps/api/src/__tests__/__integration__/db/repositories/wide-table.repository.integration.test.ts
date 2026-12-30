@@ -763,7 +763,7 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(before)).toBe(true);
   });
 
-  it("more than a day after the release, ensureTable leaves a row a previous release left", async () => {
+  it("more than a day after the release, ensureTable still removes the row a previous release left for a record deleted since the release", async () => {
     const left = generateId();
     const live = generateId();
     await seedTwoWideRows(left, live);
@@ -774,11 +774,27 @@ describe("WideTableRepository integration tests", () => {
       await reconciler.ensureTable(entityId, db);
     });
 
-    expect(await hasWideRow(left)).toBe(true);
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasRecord(left)).toBe(true);
     expect(await hasWideRow(live)).toBe(true);
   });
 
-  it("more than a day after the release, a clear-up only reads the release time: no lock and no delete", async () => {
+  it("days after the release, ensureTable removes the row a previous release left for a record deleted days after the release", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 10 * DAY;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, Date.now() - 3 * DAY);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("more than a day after the release, a clear-up limited to the day after the release only reads the release time: no lock and no delete", async () => {
     const left = generateId();
     const live = generateId();
     await seedTwoWideRows(left, live);
@@ -787,7 +803,9 @@ describe("WideTableRepository integration tests", () => {
     await asIfReleasedAt(db, appliedAt, async () => {
       await deleteRecord(left, appliedAt + 2 * HOUR);
 
-      await repo.clearRowsOfDeletedRecords(entityId, counting.client);
+      await repo.clearRowsOfDeletedRecords(entityId, counting.client, {
+        onlyWithinReleaseWindow: true,
+      });
     });
 
     expect(counting.statements()).toBe(1);
@@ -893,7 +911,8 @@ describe("WideTableRepository integration tests", () => {
           for (;;) {
             const [w] = (await tx.execute(
               sql`SELECT count(*)::int AS c FROM pg_stat_activity
-                  WHERE wait_event = 'advisory' AND pid <> pg_backend_pid()`
+                  WHERE wait_event = 'advisory' AND pid <> pg_backend_pid()
+                    AND datname = current_database()`
             )) as unknown as Array<{ c: number }>;
             if (w.c > 0) break;
             if (Date.now() > deadline)

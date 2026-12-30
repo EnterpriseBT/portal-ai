@@ -244,7 +244,7 @@ const logger = createLogger({ module: "wide-table-repository" });
  */
 const CLEAR_UP_CLOCK_MARGIN_MS = 60 * 60 * 1000;
 
-/** #1470: how long after the release the clear-up runs. */
+/** #1470: how long after the release the clear-up before a reap runs. */
 const CLEAR_UP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 let releaseMarkMissingReported = false;
@@ -1004,16 +1004,19 @@ export class WideTableRepository {
    * ran (the migration removed every earlier one's row, and records the time
    * it ran on the function it creates).
    *
-   * For a day after the release, on the database clock, it removes rows of
-   * records deleted since the release, less a margin for a difference between
-   * a task's clock and the database's. After that day, or with no release
-   * time recorded, it reads only that time and does nothing more. It runs
-   * under the entity lock, so a record being brought back in another
-   * transaction is seen live once that transaction commits.
+   * It removes rows of records deleted since the release, on the database
+   * clock, less a margin for a difference between a task's clock and the
+   * database's. With `onlyWithinReleaseWindow` (the clear-up before each
+   * reap) it does so only for a day after the release, and after that day
+   * reads only the release time. Without a release time recorded it reads
+   * only that and does nothing more. It runs under the entity lock, so a
+   * record being brought back in another transaction is seen live once that
+   * transaction commits.
    */
   async clearRowsOfDeletedRecords(
     connectorEntityId: string,
-    client: DbClient = db
+    client: DbClient = db,
+    opts: { onlyWithinReleaseWindow?: boolean } = {}
   ): Promise<void> {
     const [mark] = (await (client as typeof db).execute(sql`
       SELECT
@@ -1034,7 +1037,12 @@ export class WideTableRepository {
       return;
     }
     const release = Number(match[1]);
-    if (Number(mark!.now) >= release + CLEAR_UP_WINDOW_MS) return;
+    if (
+      opts.onlyWithinReleaseWindow &&
+      Number(mark!.now) >= release + CLEAR_UP_WINDOW_MS
+    ) {
+      return;
+    }
     const quoted = `"${this.tableName(connectorEntityId)}"`;
     await withEntityLock(client, connectorEntityId, async (tx) => {
       const [table] = (await (tx as typeof db).execute(
