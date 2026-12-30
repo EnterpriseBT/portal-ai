@@ -467,10 +467,10 @@ export class EntityRecordsRepository extends Repository<
     const chunkSize = opts?.chunkSize ?? REAP_CHUNK_SIZE;
     const reaped: string[] = [];
     for (;;) {
-      let ids: string[];
+      let chunk: { picked: number; ids: string[] };
       try {
-        ids = await (client as typeof db).transaction(async (tx) => {
-          const chunk = await this.softDeleteChunkBeforeWatermark(
+        chunk = await (client as typeof db).transaction(async (tx) => {
+          const done = await this.softDeleteChunkBeforeWatermark(
             connectorEntityId,
             watermarkMs,
             deletedBy,
@@ -480,10 +480,10 @@ export class EntityRecordsRepository extends Repository<
           );
           await wideTableRepo.deleteByEntityRecordIds(
             connectorEntityId,
-            chunk,
+            done.ids,
             tx
           );
-          return chunk;
+          return done;
         });
       } catch (err) {
         logger.error(
@@ -497,11 +497,14 @@ export class EntityRecordsRepository extends Repository<
         );
         return { reaped, degraded: true };
       }
-      if (ids.length === 0) break;
-      reaped.push(...ids);
-      await invalidateCounts([connectorEntityId]);
-      // A short chunk means the candidate set is exhausted; no extra probe.
-      if (ids.length < chunkSize) break;
+      if (chunk.ids.length > 0) {
+        reaped.push(...chunk.ids);
+        await invalidateCounts([connectorEntityId]);
+      }
+      // A chunk that picked fewer than it asked for found the candidates
+      // used up. One that picked a full set goes on even if it soft-deleted
+      // fewer, since a record refreshed meanwhile leaves its chunk short.
+      if (chunk.picked < chunkSize) break;
     }
     return { reaped, degraded: false };
   }
@@ -509,8 +512,10 @@ export class EntityRecordsRepository extends Repository<
   /**
    * One chunk of {@link reapBeforeWatermark}'s soft-delete. The candidate
    * set is re-evaluated each call, and that is what makes the reap
-   * terminate: every chunk sets `deleted`, and the predicate requires
-   * `deleted IS NULL`, so each pass strictly shrinks what is left.
+   * terminate: every picked record either gets `deleted` set or was
+   * refreshed or removed meanwhile, and either way leaves the predicate, so
+   * each pass strictly shrinks what is left. Returns how many it picked
+   * alongside the ids it soft-deleted.
    * Termination follows from the predicate, not from a count — unlike
    * #440's chunk loop, whose unordered LIMIT kept re-selecting rows it had
    * already handled and exited early at 316,805 of 317,000.
@@ -522,7 +527,7 @@ export class EntityRecordsRepository extends Repository<
     client: DbClient,
     chunkSize: number,
     sourceIdPattern?: string
-  ): Promise<string[]> {
+  ): Promise<{ picked: number; ids: string[] }> {
     // Oldest first, along the index the scan already uses, so a reap that
     // stops partway has removed the stalest records. The chosen rows are
     // then locked in id order, the order a wide-table write locks them in,
@@ -545,13 +550,20 @@ export class EntityRecordsRepository extends Repository<
           AND "deleted" IS NULL
         ORDER BY "id"
         FOR UPDATE
+      ), reaped AS (
+        UPDATE "entity_records"
+        SET "deleted" = ${Date.now()}, "deleted_by" = ${deletedBy}
+        WHERE "id" IN (SELECT "id" FROM locked)
+        RETURNING "id"
       )
-      UPDATE "entity_records"
-      SET "deleted" = ${Date.now()}, "deleted_by" = ${deletedBy}
-      WHERE "id" IN (SELECT "id" FROM locked)
-      RETURNING "id"
-    `)) as unknown as Array<{ id: string }>;
-    return result.map((r) => r.id);
+      -- One row per soft-deleted id, or a single null-id row when none.
+      SELECT (SELECT count(*)::int FROM picked) AS "picked", r."id"
+      FROM (SELECT 1) AS one LEFT JOIN reaped r ON true
+    `)) as unknown as Array<{ picked: number; id: string | null }>;
+    return {
+      picked: result[0]?.picked ?? 0,
+      ids: result.flatMap((r) => (r.id === null ? [] : [r.id])),
+    };
   }
 
   /**

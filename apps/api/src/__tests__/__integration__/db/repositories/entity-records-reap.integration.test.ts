@@ -269,6 +269,42 @@ describe("reapBeforeWatermark — chunked (#460)", () => {
     expect(updates).toBeLessThanOrEqual(11);
   });
 
+  it("keeps reaping past a chunk where a record was refreshed while it ran (#1470)", async () => {
+    // The oldest stale record is picked first, then refreshed by a write
+    // that commits while the reap waits on it, so its chunk reaps one fewer
+    // than it picked. The reap still goes on to the rest.
+    const [refreshed] = await seed(1, OLD_WATERMARK - 10_000);
+    const rest = await seed(5, OLD_WATERMARK);
+
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    let reap!: Promise<{ reaped: string[]; degraded: boolean }>;
+    try {
+      await other.begin(async (tx) => {
+        await tx`UPDATE entity_records SET synced_at = ${WATERMARK + 1_000}
+                 WHERE id = ${refreshed}`;
+        reap = repo.reapBeforeWatermark(entityId, WATERMARK, userId, db, {
+          chunkSize: 3,
+        });
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const [w] = await tx`
+            SELECT count(*)::int AS c FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query LIKE '%WITH picked%'`;
+          if (w.c > 0) break;
+          if (Date.now() > deadline) throw new Error("reap never waited");
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        // Returning commits the refresh while the reap's chunk waits on it.
+      });
+    } finally {
+      await other.end();
+    }
+    const result = await reap;
+    expect(result.degraded).toBe(false);
+    expect(result.reaped.sort()).toEqual(rest.sort());
+    expect(await liveCount()).toBe(1);
+  });
+
   it("marks deletedBy on every reaped row, across chunks", async () => {
     await seed(12, OLD_WATERMARK);
 
