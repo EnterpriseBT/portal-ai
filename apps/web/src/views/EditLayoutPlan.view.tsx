@@ -205,8 +205,8 @@ export interface EditLayoutPlanViewUIProps {
   onLeaveView: () => void;
   /**
    * Re-runs the queries behind a `loadError` (#1480). While they run, the
-   * view shows its loading screen; a Retry that fails again puts focus back
-   * on Retry.
+   * view shows its loading screen; a reload that fails again puts focus back
+   * on Retry if Retry had it and nothing else has taken it since.
    */
   onRetry?: () => void;
   onNavigate: (href: string) => void;
@@ -285,26 +285,33 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   React.useEffect(() => {
     if (!hasOrphans) setOrphanInterpretAttempted(false);
   }, [hasOrphans]);
-  // #1480: a Retry swaps the error screen for the loading screen, which
-  // unmounts the button. If the retry fails too, focus returns to Retry; a
-  // first load error leaves focus where it is. The flag waits for the error
-  // screen itself: one of two retried queries can fail while the other is
-  // still loading, and Retry isn't mounted until both settle.
-  const retryButtonRef = useRef<HTMLButtonElement>(null);
-  const retryPressedRef = useRef(false);
+  // #1480: a reload swaps the error screen for the loading screen, which
+  // unmounts Retry. When the error screen comes back, focus returns to Retry
+  // only if Retry had it when it went (pressed, or simply focused through a
+  // refetch the user didn't start: a window refocus, an invalidation) and
+  // nothing else has taken it since. A first load error leaves focus alone.
+  // The flag waits for the error screen itself: one of two reloading queries
+  // can fail while the other is still loading.
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
+  const retryHadFocusRef = useRef(false);
+  const setRetryButton = useCallback((node: HTMLButtonElement | null) => {
+    if (node === null && document.activeElement === retryButtonRef.current) {
+      retryHadFocusRef.current = true;
+    }
+    retryButtonRef.current = node;
+  }, []);
   useEffect(() => {
     if (loading) return;
-    if (!loadError) {
-      retryPressedRef.current = false;
-      return;
-    }
-    if (retryPressedRef.current) {
-      retryPressedRef.current = false;
+    const retryHadFocus = retryHadFocusRef.current;
+    retryHadFocusRef.current = false;
+    if (!loadError || !retryHadFocus) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
       retryButtonRef.current?.focus();
     }
   }, [loadError, loading]);
   const handleRetryClick = () => {
-    retryPressedRef.current = true;
+    retryHadFocusRef.current = true;
     onRetry?.();
   };
   const handleInterpretClick = () => {
@@ -355,7 +362,7 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
           <Stack direction="row" spacing={1}>
             {onRetry ? (
               <Button
-                ref={retryButtonRef}
+                ref={setRetryButton}
                 onClick={handleRetryClick}
                 variant="contained"
               >

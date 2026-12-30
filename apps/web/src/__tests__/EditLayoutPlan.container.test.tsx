@@ -193,10 +193,10 @@ const { render, screen, fireEvent, within, waitFor } =
 const { ThemeProvider } = await import("@portalai/core/ui");
 const { EditLayoutPlanView } = await import("../views/EditLayoutPlan.view");
 
-const renderPage = () =>
+const renderPage = (queryClient: QueryClient = new QueryClient()) =>
   render(
     <ThemeProvider defaultTheme="brand">
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <EditLayoutPlanView connectorInstanceId="ci_1" />
       </QueryClientProvider>
     </ThemeProvider>
@@ -464,6 +464,107 @@ describe("EditLayoutPlanView (container) — Retry through React Query (#1480)",
       "Connector lookup failed"
     );
     expect(instanceFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("puts focus back on Retry when a refetch the user didn't start fails again", async () => {
+    let rejectRetry!: (e: unknown) => void;
+    let rejectRefetch!: (e: unknown) => void;
+    instanceFetch
+      .mockRejectedValueOnce(lookupFailure())
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (rejectRetry = reject))
+      )
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (rejectRefetch = reject))
+      );
+    const queryClient = new QueryClient();
+    renderPage(queryClient);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    rejectRetry(lookupFailure());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
+    );
+
+    // A window refocus or an invalidation refetches the failed query.
+    void queryClient.invalidateQueries({
+      queryKey: ["connectorInstances", "get", "ci_1"],
+    });
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    rejectRefetch(lookupFailure());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
+    );
+    expect(instanceFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("puts focus back on Retry when it had focus, unpressed, and a refetch fails", async () => {
+    let rejectRefetch!: (e: unknown) => void;
+    instanceFetch
+      .mockRejectedValueOnce(lookupFailure())
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (rejectRefetch = reject))
+      );
+    const queryClient = new QueryClient();
+    renderPage(queryClient);
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    retry.focus();
+
+    void queryClient.refetchQueries({
+      queryKey: ["connectorInstances", "get", "ci_1"],
+    });
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    rejectRefetch(lookupFailure());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
+    );
+  });
+
+  it("leaves focus alone when a refetch fails and Retry didn't have it", async () => {
+    let rejectRefetch!: (e: unknown) => void;
+    instanceFetch
+      .mockRejectedValueOnce(lookupFailure())
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (rejectRefetch = reject))
+      );
+    const queryClient = new QueryClient();
+    renderPage(queryClient);
+    await screen.findByRole("button", { name: "Retry" });
+
+    void queryClient.refetchQueries({
+      queryKey: ["connectorInstances", "get", "ci_1"],
+    });
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    rejectRefetch(lookupFailure());
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Connector lookup failed"
+    );
+    expect(retry).not.toHaveFocus();
+    expect(instanceFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't take focus from a link the user moved to while a Retry loaded", async () => {
+    let rejectRetry!: (e: unknown) => void;
+    instanceFetch
+      .mockRejectedValueOnce(lookupFailure())
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (rejectRetry = reject))
+      );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    const connectorsLink = screen.getByRole("link", { name: "Connectors" });
+    connectorsLink.focus();
+    expect(connectorsLink).toHaveFocus();
+
+    rejectRetry(lookupFailure());
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Connector lookup failed"
+    );
+    expect(screen.getByRole("link", { name: "Connectors" })).toHaveFocus();
   });
 
   describe("when both loads fail, and both Retries fail one after the other", () => {
