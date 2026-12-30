@@ -24,7 +24,7 @@
  * up. A regression here is silent everywhere else until a large tenant
  * deletes something.
  *
- * `softDeleteBeforeWatermark` is deliberately absent: it already projects
+ * `reapBeforeWatermark` is deliberately absent: it already projects
  * `.returning({ id })` and its caller genuinely needs those ids to clean
  * the wide table (`rest-api.adapter.ts`). Returning ids on purpose is
  * fine; returning whole rows to call `.length` on them is the bug.

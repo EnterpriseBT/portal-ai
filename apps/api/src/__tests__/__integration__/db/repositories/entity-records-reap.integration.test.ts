@@ -35,7 +35,7 @@ import {
   createOrganization,
 } from "../../utils/application.util.js";
 
-describe("softDeleteBeforeWatermark — chunked (#460)", () => {
+describe("reapBeforeWatermark — chunked (#460)", () => {
   let connection: ReturnType<typeof postgres>;
   let db!: DbClient;
   let dbq!: ReturnType<typeof drizzle>;
@@ -169,12 +169,9 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("reaps every row below the watermark and returns their ids", async () => {
     const stale = await seed(30, OLD_WATERMARK);
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db)
+    ).reaped;
 
     expect(reaped.sort()).toEqual(stale.sort());
     expect(await liveCount()).toBe(0);
@@ -184,12 +181,9 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     await seed(10, OLD_WATERMARK);
     await seed(7, WATERMARK); // exactly at the watermark — strict `<`
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db)
+    ).reaped;
 
     expect(reaped).toHaveLength(10);
     // The rows this run just wrote must survive its own reap.
@@ -199,12 +193,9 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("returns [] when there is nothing to reap", async () => {
     await seed(5, WATERMARK);
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db)
+    ).reaped;
 
     expect(reaped).toEqual([]);
     expect(await liveCount()).toBe(5);
@@ -216,13 +207,15 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     // size so the loop runs many times over a small fixture.
     const stale = await seed(47, OLD_WATERMARK);
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db,
-      { chunkSize: 5 } // 10 chunks
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(
+        entityId,
+        WATERMARK,
+        userId,
+        db,
+        { chunkSize: 5 } // 10 chunks
+      )
+    ).reaped;
 
     expect(reaped).toHaveLength(47);
     expect(new Set(reaped).size).toBe(47); // no duplicates
@@ -233,13 +226,11 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("a chunked run matches an unchunked one on the same fixture", async () => {
     const stale = await seed(23, OLD_WATERMARK);
 
-    const chunked = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db,
-      { chunkSize: 4 }
-    );
+    const chunked = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db, {
+        chunkSize: 4,
+      })
+    ).reaped;
 
     // Equivalence is the whole safety claim of this slice: callers see no
     // behavioural change, only a different number of statements.
@@ -256,25 +247,21 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     // determines whether the event loop gets to breathe.
     await seed(47, OLD_WATERMARK);
 
+    // #1470: each chunk commits in its own transaction, so counting them
+    // counts the chunks.
     let updates = 0;
     const counting = new Proxy(dbq, {
       get(target, prop, receiver) {
-        if (prop === "update") {
+        if (prop === "transaction") {
           updates += 1;
         }
         return Reflect.get(target, prop, receiver);
       },
     }) as unknown as DbClient;
 
-    await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      counting,
-      {
-        chunkSize: 5,
-      }
-    );
+    await repo.reapBeforeWatermark(entityId, WATERMARK, userId, counting, {
+      chunkSize: 5,
+    });
 
     // 47 rows / 5 per chunk = 10 chunks, and the loop needs no extra probe:
     // a short final chunk already proves the candidate set is exhausted.
@@ -285,7 +272,7 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("marks deletedBy on every reaped row, across chunks", async () => {
     await seed(12, OLD_WATERMARK);
 
-    await repo.softDeleteBeforeWatermark(entityId, WATERMARK, userId, db, {
+    await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db, {
       chunkSize: 5,
     });
 

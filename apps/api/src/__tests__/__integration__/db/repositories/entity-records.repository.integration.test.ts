@@ -1,7 +1,7 @@
 /**
  * Integration tests for the EntityRecordsRepository.
  *
- * Phase D's `softDeleteBeforeWatermark` is the load-bearing primitive for
+ * Phase D's watermark reap (`reapBeforeWatermark` since #1470) is the load-bearing primitive for
  * the disappeared-records reconciliation; the watermark semantics demand
  * real SQL behavior, not a mocked repository.
  *
@@ -173,7 +173,7 @@ describe("EntityRecordsRepository Integration Tests", () => {
     return rows[0];
   }
 
-  describe("softDeleteBeforeWatermark", () => {
+  describe("reapBeforeWatermark", () => {
     it("reaps every row whose syncedAt is below the watermark", async () => {
       const ids = await Promise.all(
         Array.from({ length: 4 }, async () => {
@@ -183,12 +183,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
         })
       );
 
-      const affected = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-1",
-        db
-      );
+      const affected = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-1", db)
+      ).reaped;
       expect(affected).toHaveLength(4);
 
       for (const id of ids) {
@@ -205,12 +202,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
       const fresh2 = makeRecord(entityAId, { syncedAt: 300 });
       for (const r of [oldA, oldB, fresh1, fresh2]) await insertRecord(r);
 
-      const affected = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-1",
-        db
-      );
+      const affected = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-1", db)
+      ).reaped;
       expect(affected).toHaveLength(2);
 
       expect((await readRow(oldA.id!))?.deleted).not.toBeNull();
@@ -225,12 +219,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
       await insertRecord(atWatermark);
       await insertRecord(belowWatermark);
 
-      const affected = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-1",
-        db
-      );
+      const affected = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-1", db)
+      ).reaped;
       expect(affected).toHaveLength(1);
 
       expect((await readRow(atWatermark.id!))?.deleted).toBeNull();
@@ -243,12 +234,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
       await insertRecord(aOld);
       await insertRecord(bOld);
 
-      const affected = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-1",
-        db
-      );
+      const affected = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-1", db)
+      ).reaped;
       expect(affected).toHaveLength(1);
 
       expect((await readRow(aOld.id!))?.deleted).not.toBeNull();
@@ -260,12 +248,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
       const old = makeRecord(entityAId, { syncedAt: 100 });
       await insertRecord(old);
 
-      const first = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-1",
-        db
-      );
+      const first = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-1", db)
+      ).reaped;
       expect(first).toHaveLength(1);
       const firstDeletedAt = (await readRow(old.id!))?.deleted;
       expect(firstDeletedAt).not.toBeNull();
@@ -274,12 +259,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
       // value if the WHERE clause were missing the deleted-IS-NULL guard.
       await new Promise((r) => setTimeout(r, 5));
 
-      const second = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-2",
-        db
-      );
+      const second = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-2", db)
+      ).reaped;
       expect(second).toHaveLength(0);
 
       const row = await readRow(old.id!);
@@ -291,12 +273,9 @@ describe("EntityRecordsRepository Integration Tests", () => {
     it("returns 0 when nothing matches", async () => {
       // Only fresh rows in the entity.
       await insertRecord(makeRecord(entityAId, { syncedAt: 500 }));
-      const affected = await repo.softDeleteBeforeWatermark(
-        entityAId,
-        200,
-        "user-1",
-        db
-      );
+      const affected = (
+        await repo.reapBeforeWatermark(entityAId, 200, "user-1", db)
+      ).reaped;
       expect(affected).toHaveLength(0);
     });
   });

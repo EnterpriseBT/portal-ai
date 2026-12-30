@@ -72,7 +72,7 @@ import {
  * machinery but with two differences:
  *
  *   - `syncedAt` overrides the per-record `synced_at` timestamp so
- *     `softDeleteBeforeWatermark` (Phase D Slice 1) can reap rows that
+ *     `reapBeforeWatermark` (Phase D Slice 1) can reap rows that
  *     pre-date the run. Commit's default is `Date.now()` per-record.
  *   - `skipDriftGate` lets sync proceed against a workbook whose
  *     data has shifted since the plan was committed (header renames,
@@ -1011,7 +1011,7 @@ export class LayoutPlanCommitService {
     /**
      * Run-scoped watermark for `synced_at`. When undefined, defaults to
      * `Date.now()` per record (commit's original behavior). Sync passes
-     * `runStartedAt` so a downstream `softDeleteBeforeWatermark` can
+     * `runStartedAt` so a downstream `reapBeforeWatermark` can
      * reap rows that pre-date the run.
      */
     syncedAtOverride?: number,
@@ -1101,7 +1101,7 @@ export class LayoutPlanCommitService {
      * IDs of unchanged rows. The data hasn't changed so we skip the
      * upsert to avoid churn — but we still need to bump `synced_at` to
      * the run's watermark, otherwise the post-write
-     * `softDeleteBeforeWatermark` reap would treat them as "didn't
+     * `reapBeforeWatermark` would treat them as "didn't
      * appear in this run" and soft-delete them all.
      */
     const unchangedIds: string[] = [];

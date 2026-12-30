@@ -418,37 +418,37 @@ export class EntityRecordsRepository extends Repository<
   }
 
   /**
-   * Soft-delete every live record for `connectorEntityId` whose
-   * `syncedAt` is strictly less than `watermarkMs`. The watermark reaper
-   * for sync's disappeared-records reconciliation: capture
-   * `runStartedAt` at sync entry, stamp every upserted row with
-   * `syncedAt = runStartedAt`, then call this with the same watermark
-   * to soft-delete anything the run didn't touch.
+   * The watermark reap a sync or a layout commit runs (#1470): soft-delete
+   * every live record for `connectorEntityId` whose `syncedAt` is strictly
+   * less than `watermarkMs`, and delete their wide rows, a chunk at a time.
+   * Capture `runStartedAt` at sync entry, stamp every upserted row with
+   * `syncedAt = runStartedAt`, then call this with the same watermark to
+   * remove anything the run didn't touch. Strict `<` (not `<=`) so a row just
+   * upserted at the watermark stays live.
    *
-   * Strict `<` (not `<=`) so a row that was just upserted at the
-   * watermark stays live. Returns the rowcount the route can surface
-   * as the "X removed" half of the sync result.
+   * Each chunk's soft-delete and its wide-row delete commit together, so a
+   * deleted record's wide row never outlives its delete, and the record
+   * count is forgotten after each commit. If a chunk fails, the chunks
+   * before it stay done, that chunk and the rest stay live with their rows,
+   * `degraded` is true, and the next run's reap goes on from there. A run
+   * whose records landed doesn't fail over it (#441/#456).
+   *
+   * **Chunked at `REAP_CHUNK_SIZE` (#460) — this is trigger reduction, NOT
+   * the fix.** One `UPDATE … RETURNING id` over 431,960 rows held the event
+   * loop long enough that the worker could not renew its BullMQ lock, so
+   * BullMQ concluded the job had stalled and re-delivered it. Two passes
+   * then ran concurrently and the later one's reap deleted the earlier
+   * one's in-flight writes — 34,000 records lost from a 397,960-record
+   * layer, on a job reporting `completed`. The actual fix is
+   * `SyncLockService.withInstanceLock`, taken in the sync processor. **If
+   * this is ever mistaken for the fix and that lock is dropped, the loss
+   * returns under any slower reap.**
    *
    * Uses `entity_records_entity_synced_at_idx (connector_entity_id,
-   * synced_at)` for the index scan.
-   *
-   * **Chunked at `REAP_CHUNK_SIZE` (#460) — this is trigger reduction, NOT the
-   * fix.** One `UPDATE … RETURNING id` over 431,960 rows held the event loop
-   * long enough that the worker could not renew its BullMQ lock, so BullMQ
-   * concluded the job had stalled and re-delivered it. Two passes then ran
-   * concurrently and the later one's reap deleted the earlier one's in-flight
-   * writes — 34,000 records lost from a 397,960-record layer, on a job
-   * reporting `completed`.
-   *
-   * Chunking shrinks that window; it does not close it. The actual fix is
-   * `SyncLockService.withInstanceLock`, taken in the sync processor. **If this
-   * is ever mistaken for the fix and that lock is dropped, the loss returns
-   * under any slower reap** — a bigger dataset, a loaded box, a broken wide
-   * table making every mirror write fail.
-   *
-   * `opts.chunkSize` is a test seam; production uses `REAP_CHUNK_SIZE`.
+   * synced_at)` for each chunk's index scan. `opts.chunkSize` is a test
+   * seam; production uses `REAP_CHUNK_SIZE`.
    */
-  async softDeleteBeforeWatermark(
+  async reapBeforeWatermark(
     connectorEntityId: string,
     watermarkMs: number,
     deletedBy: string,
@@ -463,87 +463,87 @@ export class EntityRecordsRepository extends Repository<
        */
       sourceIdPattern?: string;
     }
-  ): Promise<string[]> {
+  ): Promise<{ reaped: string[]; degraded: boolean }> {
     const chunkSize = opts?.chunkSize ?? REAP_CHUNK_SIZE;
-    const now = Date.now();
-    const typed = client as typeof db;
     const reaped: string[] = [];
-
     for (;;) {
-      // The candidate set is re-evaluated each pass, and that is what makes
-      // the loop terminate: every chunk sets `deleted`, and the predicate
-      // requires `deleted IS NULL`, so each pass strictly shrinks what is
-      // left. Termination follows from the predicate, not from a count —
-      // unlike #440's chunk loop, whose unordered LIMIT kept re-selecting
-      // rows it had already handled and exited early at 316,805 of 317,000.
-      const candidates = typed
-        .select({ id: entityRecords.id })
-        .from(entityRecords)
-        .where(
-          and(
-            eq(entityRecords.connectorEntityId, connectorEntityId),
-            lt(entityRecords.syncedAt, watermarkMs),
-            this.notDeleted(),
+      let ids: string[];
+      try {
+        ids = await (client as typeof db).transaction(async (tx) => {
+          const chunk = await this.softDeleteChunkBeforeWatermark(
+            connectorEntityId,
+            watermarkMs,
+            deletedBy,
+            tx,
+            chunkSize,
             opts?.sourceIdPattern
-              ? sql`${entityRecords.sourceId} ~ ${opts.sourceIdPattern}`
-              : undefined
-          )
-        )
-        .limit(chunkSize);
-
-      const result = (await typed
-        .update(this.table)
-        .set({ deleted: now, deletedBy } as never)
-        .where(inArray(entityRecords.id, candidates))
-        .returning({ id: entityRecords.id })) as Array<{ id: string }>;
-
-      if (result.length === 0) break;
-      for (const r of result) reaped.push(r.id);
+          );
+          await wideTableRepo.deleteByEntityRecordIds(
+            connectorEntityId,
+            chunk,
+            tx
+          );
+          return chunk;
+        });
+      } catch (err) {
+        logger.error(
+          {
+            event: "entity-records.reap-failed",
+            connectorEntityId,
+            reaped: reaped.length,
+            err,
+          },
+          "Reap stopped at a chunk; its records stay live with their rows until the next run's reap"
+        );
+        return { reaped, degraded: true };
+      }
+      if (ids.length === 0) break;
+      reaped.push(...ids);
+      await invalidateCounts([connectorEntityId]);
       // A short chunk means the candidate set is exhausted; no extra probe.
-      if (result.length < chunkSize) break;
+      if (ids.length < chunkSize) break;
     }
-
-    await invalidateCounts([connectorEntityId]);
-    return reaped;
+    return { reaped, degraded: false };
   }
 
   /**
-   * The watermark reap a sync or a layout commit runs (#1470): soft-delete
-   * the records below the watermark ({@link softDeleteBeforeWatermark}) and
-   * delete their wide rows, in one transaction. A deleted record's wide row
-   * never outlives its delete, since a view reads every row its table holds.
-   *
-   * If either half fails, neither lands: the records stay live with their
-   * rows, `degraded` is true, and the next run's reap tries again. A run
-   * whose records landed doesn't fail over it (#441/#456).
+   * One chunk of {@link reapBeforeWatermark}'s soft-delete. The candidate
+   * set is re-evaluated each call, and that is what makes the reap
+   * terminate: every chunk sets `deleted`, and the predicate requires
+   * `deleted IS NULL`, so each pass strictly shrinks what is left.
+   * Termination follows from the predicate, not from a count — unlike
+   * #440's chunk loop, whose unordered LIMIT kept re-selecting rows it had
+   * already handled and exited early at 316,805 of 317,000.
    */
-  async reapBeforeWatermark(
+  private async softDeleteChunkBeforeWatermark(
     connectorEntityId: string,
     watermarkMs: number,
     deletedBy: string,
-    client: DbClient = db,
-    opts?: { sourceIdPattern?: string }
-  ): Promise<{ reaped: string[]; degraded: boolean }> {
-    try {
-      const reaped = await (client as typeof db).transaction(async (tx) => {
-        const ids = await this.softDeleteBeforeWatermark(
-          connectorEntityId,
-          watermarkMs,
-          deletedBy,
-          tx,
-          opts
-        );
-        await wideTableRepo.deleteByEntityRecordIds(connectorEntityId, ids, tx);
-        return ids;
-      });
-      return { reaped, degraded: false };
-    } catch (err) {
-      logger.error(
-        { event: "entity-records.reap-failed", connectorEntityId, err },
-        "Reap failed; the records stay live with their rows until the next run's reap"
-      );
-      return { reaped: [], degraded: true };
-    }
+    client: DbClient,
+    chunkSize: number,
+    sourceIdPattern?: string
+  ): Promise<string[]> {
+    const typed = client as typeof db;
+    const candidates = typed
+      .select({ id: entityRecords.id })
+      .from(entityRecords)
+      .where(
+        and(
+          eq(entityRecords.connectorEntityId, connectorEntityId),
+          lt(entityRecords.syncedAt, watermarkMs),
+          this.notDeleted(),
+          sourceIdPattern
+            ? sql`${entityRecords.sourceId} ~ ${sourceIdPattern}`
+            : undefined
+        )
+      )
+      .limit(chunkSize);
+    const result = (await typed
+      .update(this.table)
+      .set({ deleted: Date.now(), deletedBy } as never)
+      .where(inArray(entityRecords.id, candidates))
+      .returning({ id: entityRecords.id })) as Array<{ id: string }>;
+    return result.map((r) => r.id);
   }
 
   /**

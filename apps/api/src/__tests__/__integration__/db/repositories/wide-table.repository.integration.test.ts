@@ -12,7 +12,14 @@
  * requires the parent row to exist before the upsert.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  jest,
+} from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { sql } from "drizzle-orm";
@@ -21,6 +28,7 @@ import { WideTableReconcilerService } from "../../../../services/wide-table-reco
 import { WideTableStatementCache } from "../../../../services/wide-table-statement.cache.js";
 import { WideTableRepository } from "../../../../db/repositories/wide-table.repository.js";
 import { EntityRecordsRepository } from "../../../../db/repositories/entity-records.repository.js";
+import { EntityRecordCountCache } from "../../../../services/entity-record-count.cache.js";
 import type { DbClient } from "../../../../db/repositories/base.repository.js";
 import * as schema from "../../../../db/schema/index.js";
 import {
@@ -712,6 +720,105 @@ describe("WideTableRepository integration tests", () => {
 
     expect(await hasWideRow(live)).toBe(true);
     expect(await hasWideRow(gone)).toBe(false);
+  });
+
+  /** `n` records below the watermark with their wide rows, oldest first. */
+  async function seedStale(n: number): Promise<string[]> {
+    const ids = Array.from({ length: n }, () => generateId());
+    const base = Date.now() - 600_000;
+    for (const [i, id] of ids.entries()) {
+      await insertEntityRecord(id, `src-${i}`, { syncedAt: base + i });
+    }
+    await repo.upsertMany(
+      entityId,
+      ids.map((id, i) => ({
+        entity_record_id: id,
+        organization_id: orgId,
+        synced_at: base + i,
+        is_valid: true,
+        source_id: `src-${i}`,
+      }))
+    );
+    return ids;
+  }
+
+  /** Runs `fn` while a trigger refuses deleting `recordId`'s wide row. */
+  async function refusingDeleteOf<T>(
+    recordId: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const table = `"er__${entityId}"`;
+    const fn_ = `refuse_delete_${generateId().replace(/-/g, "")}`;
+    await db.execute(
+      sql.raw(
+        `CREATE FUNCTION ${fn_}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.entity_record_id = '${recordId}' THEN RAISE EXCEPTION 'refused'; END IF; RETURN OLD; END $$`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER refuse_delete BEFORE DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn_}()`
+      )
+    );
+    try {
+      return await fn();
+    } finally {
+      await db.execute(sql.raw(`DROP TRIGGER refuse_delete ON ${table}`));
+      await db.execute(sql.raw(`DROP FUNCTION ${fn_}()`));
+    }
+  }
+
+  it("a reap that fails in a later chunk keeps the chunks before it, and leaves the rest live with their rows", async () => {
+    const ids = await seedStale(6);
+
+    const out = await refusingDeleteOf(ids[5]!, () =>
+      new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now(),
+        "test-system",
+        db,
+        { chunkSize: 2 }
+      )
+    );
+
+    expect(out.degraded).toBe(true);
+    expect([...out.reaped].sort()).toEqual(ids.slice(0, 4).sort());
+    for (const id of ids.slice(0, 4)) {
+      expect(await deletedAt(id)).not.toBeNull();
+      expect(await hasWideRow(id)).toBe(false);
+    }
+    for (const id of ids.slice(4)) {
+      expect(await deletedAt(id)).toBeNull();
+      expect(await hasWideRow(id)).toBe(true);
+    }
+  });
+
+  it("a reap forgets the record count after each chunk it commits, never before", async () => {
+    const ids = await seedStale(5);
+    const committedAtInvalidate: number[] = [];
+    const spy = jest
+      .spyOn(EntityRecordCountCache, "invalidate")
+      .mockImplementation(async () => {
+        const rows = (await db.execute(
+          sql`SELECT count(*)::int AS n FROM "entity_records" WHERE "connector_entity_id" = ${entityId} AND "deleted" IS NOT NULL`
+        )) as unknown as Array<{ n: number }>;
+        committedAtInvalidate.push(rows[0]!.n);
+      });
+    try {
+      const out = await refusingDeleteOf(ids[4]!, () =>
+        new EntityRecordsRepository().reapBeforeWatermark(
+          entityId,
+          Date.now(),
+          "test-system",
+          db,
+          { chunkSize: 2 }
+        )
+      );
+      expect(out.reaped).toHaveLength(4);
+    } finally {
+      spy.mockRestore();
+    }
+    // Once per committed chunk, each seeing that chunk's deletes committed.
+    expect(committedAtInvalidate).toEqual([2, 4]);
   });
 
   // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
