@@ -170,6 +170,37 @@ export function trimMessage(message, max = MAX_MESSAGE_LINES) {
   );
 }
 
+/** Drops stack frames inside node_modules: they never locate the failure. */
+const dropLibraryFrames = (text) =>
+  text
+    .split("\n")
+    .filter((l) => !/^\s+at .*node_modules\//.test(l))
+    .join("\n");
+
+/**
+ * A case's failure messages fit to paste: the assertion failures first (the
+ * evidence for "caught"), then the rest, without node_modules frames.
+ */
+function pasteable(messages = [], details = [], root) {
+  const caughtFirst = messages
+    .map((m, i) => ({ m, caught: isCaughtFailure([details[i]], m) }))
+    .sort((a, b) => Number(b.caught) - Number(a.caught))
+    .map((x) => x.m);
+  return trimMessage(
+    dropLibraryFrames(relativize(caughtFirst.join("\n"), root))
+  );
+}
+
+/** A reason fit to paste: at most 20 lines, each cut at 300 characters. */
+function boundReason(text) {
+  return trimMessage(
+    text
+      .split("\n")
+      .map((l) => (l.length > 300 ? `${l.slice(0, 300)}…` : l))
+      .join("\n")
+  );
+}
+
 /**
  * Text fit for a public doc: the repo root, jest's temp report file and the
  * home directory become relative (`apps/…`, `<jest report>`, `~/…`).
@@ -219,7 +250,9 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
     if (r.status === "failed" && !r.assertionResults?.length) {
       files.set(file, {
         loadError: trimMessage(
-          relativize(r.message || "the suite failed to run", root)
+          dropLibraryFrames(
+            relativize(r.message || "the suite failed to run", root)
+          )
         ),
       });
     } else {
@@ -231,9 +264,7 @@ export function readRun(root, { exitCode, timedOut, report, stderr = "" }) {
             a.failureDetails,
             (a.failureMessages ?? []).join("\n")
           ),
-          message: trimMessage(
-            relativize((a.failureMessages ?? []).join("\n"), root)
-          ),
+          message: pasteable(a.failureMessages, a.failureDetails, root),
         });
       }
       files.set(file, { cases });
@@ -373,7 +404,8 @@ export function classify({ tests, old, fix, migration }) {
       verdict: "infrastructure",
       exitCode: EXIT.PRECONDITION,
       reasons: [...new Set(infra)].map(
-        (r) => `Infrastructure, not proof: ${r}. Fix it and re-run.`
+        (r) =>
+          `Infrastructure, not proof: ${boundReason(r)}. Fix it and re-run.`
       ),
       rows,
       caveats,
@@ -456,6 +488,18 @@ export function renderMarkdown({
       `The old source ran with the branch's dependencies (${manifests.join(", ")} kept).`
     );
   for (const c of caveats) out.push("", `Caveat: ${c}`);
+  // Infrastructure says nothing about the code: the cases are only counted.
+  if (result.verdict === "infrastructure") {
+    const counts = new Map();
+    for (const r of result.rows)
+      counts.set(r.label, (counts.get(r.label) ?? 0) + 1);
+    if (counts.size)
+      out.push(
+        "",
+        `Cases that did run: ${[...counts].map(([label, n]) => `${n} ${label}`).join(", ")}. None of it counts until the run is complete.`
+      );
+    return out.join("\n") + "\n";
+  }
   // A proven section shows what caught the bug; the cases that pass on both
   // sources are only counted. With nothing caught, they're all named.
   const shown =

@@ -2135,6 +2135,136 @@ test("buildArgs never emits --filter=undefined", () => {
   );
 });
 
+// Smoke-walk output notes (#1483)
+
+test("a pasted failure puts the assertion first and drops node_modules frames", () => {
+  const root = "/repo";
+  const stray = [
+    "Error: network down",
+    "    at src/__tests__/a.test.ts:10:5",
+    ...Array.from(
+      { length: 30 },
+      (_, i) => `    at fn${i} (/repo/node_modules/react-dom/cjs/x.js:${i}:1)`
+    ),
+  ].join("\n");
+  const assertion = [
+    "Error: expect(jest.fn()).toHaveBeenCalledTimes(expected)",
+    "",
+    "Expected number of calls: 2",
+    "Received number of calls: 1",
+    "    at Object.<anonymous> (/repo/src/__tests__/a.test.ts:20:3)",
+    "    at Promise.then.completed (/repo/node_modules/jest-circus/build/utils.js:298:28)",
+  ].join("\n");
+  const run = readRun(root, {
+    exitCode: 1,
+    timedOut: false,
+    report: {
+      numTotalTestSuites: 1,
+      testResults: [
+        {
+          name: "/repo/src/__tests__/a.test.ts",
+          status: "failed",
+          message: "",
+          assertionResults: [
+            {
+              fullName: "a retries",
+              status: "failed",
+              failureMessages: [stray, assertion],
+              failureDetails: [{}, { matcherResult: { pass: false } }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const c = run.files.get("src/__tests__/a.test.ts").cases.get("a retries");
+  assert.equal(c.caught, true);
+  const lines = c.message.split("\n");
+  assert.match(
+    lines[0],
+    /^Error: expect\(jest\.fn\(\)\)\.toHaveBeenCalledTimes/
+  );
+  assert.ok(c.message.includes("Received number of calls: 1"));
+  assert.ok(
+    c.message.includes("Error: network down"),
+    "the stray error still follows"
+  );
+  assert.ok(!/node_modules/.test(c.message), c.message);
+  assert.ok(lines.length <= 21);
+});
+
+test("an infrastructure verdict lists counts, not rows, and bounds the reason", () => {
+  const longLine = "npm error command sh -c " + "x".repeat(2000);
+  const result = classify({
+    tests: [
+      { file: "apps/web/src/a.test.ts", suite: "test:unit" },
+      {
+        file: "apps/api/src/__tests__/__integration__/b.integration.test.ts",
+        suite: "test:integration",
+      },
+    ],
+    old: [
+      {
+        infra: null,
+        files: new Map([
+          [
+            "apps/web/src/a.test.ts",
+            {
+              cases: new Map([
+                [
+                  "one",
+                  {
+                    status: "failed",
+                    caught: true,
+                    message: "Error: expect(x)",
+                  },
+                ],
+                ["two", { status: "passed" }],
+                ["three", { status: "passed" }],
+              ]),
+            },
+          ],
+        ]),
+      },
+      {
+        infra: `no jest report (exit 1): ${longLine}\n${Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n")}`,
+        files: new Map(),
+      },
+    ],
+    fix: [
+      {
+        infra: null,
+        files: new Map([
+          [
+            "apps/web/src/a.test.ts",
+            {
+              cases: new Map([
+                ["one", { status: "passed" }],
+                ["two", { status: "passed" }],
+                ["three", { status: "passed" }],
+              ]),
+            },
+          ],
+        ]),
+      },
+    ],
+    migration: false,
+  });
+  assert.equal(result.verdict, "infrastructure");
+  const md = renderMarkdown({
+    baseRef: "origin/main",
+    mergeBase: "a".repeat(40),
+    command: "c",
+    result,
+  });
+  assert.ok(!md.includes("| Test | Result |"), md);
+  assert.ok(!md.includes("```text"), "no pasted failures");
+  assert.match(md, /1 caught, 2 not caught/);
+  for (const line of md.split("\n"))
+    assert.ok(line.length <= 400, `line of ${line.length}`);
+  assert.ok(md.split("\n").length < 80, `${md.split("\n").length} lines`);
+});
+
 // ── Harness ─────────────────────────────────────────────────────────────────
 
 let failed = 0;
