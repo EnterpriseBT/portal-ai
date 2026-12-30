@@ -85,6 +85,7 @@ import { stripNulDeep } from "../../utils/nul-character.util.js";
 import {
   projectToWideRow,
   buildMappingsForProjection,
+  recordsAsWritten,
 } from "../../services/wide-table-projection.util.js";
 import { eq } from "drizzle-orm";
 import { fieldMappings } from "../../db/schema/index.js";
@@ -1030,12 +1031,21 @@ export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
     }
 
     if (changed.length > 0) {
-      await DbService.transaction(async (tx) => {
-        await DbService.repository.entityRecords.upsertManyBySourceId(
+      const written = await DbService.transaction((tx) =>
+        DbService.repository.entityRecords.upsertManyBySourceId(
           changed as never,
           tx
-        );
-      });
+        )
+      );
+      // #1470: mirror each changed record under the id the write stored it
+      // under, which is another writer's record when one added the source id
+      // meanwhile. The mirror runs after the write commits, so it keeps its
+      // check that each record is still live.
+      const asWritten = recordsAsWritten(
+        mirror.map((m) => m.p),
+        written
+      ).map(([p, recordId]) => ({ recordId, p }));
+      mirror.splice(0, mirror.length, ...asWritten);
     }
 
     if (unchangedIds.length > 0) {

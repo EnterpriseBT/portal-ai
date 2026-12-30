@@ -134,7 +134,8 @@ const rec = (pid: string) => ({ pid, v: pid });
 beforeEach(() => {
   jest.clearAllMocks();
   findBySourceIdsForSyncMock.mockResolvedValue([]);
-  upsertManyBySourceIdMock.mockResolvedValue([]);
+  // The write returns the records it stored, as the repository does.
+  upsertManyBySourceIdMock.mockImplementation(async (rows) => rows);
   bulkUpdateSyncedAtMock.mockResolvedValue(0);
   upsertWideManyMock.mockResolvedValue({ repaired: 0, rejected: [] });
   selectMissingWideRowIdsMock.mockResolvedValue([]);

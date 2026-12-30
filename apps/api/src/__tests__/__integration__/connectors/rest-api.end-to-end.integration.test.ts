@@ -54,6 +54,7 @@ const { restApiAdapter } =
   await import("../../../adapters/rest-api/rest-api.adapter.js");
 const { wideTableReconcilerService } =
   await import("../../../services/wide-table-reconciler.service.js");
+const { DbService } = await import("../../../services/db.service.js");
 
 let connection!: ReturnType<typeof postgres>;
 let db!: ReturnType<typeof drizzle>;
@@ -539,5 +540,132 @@ describe("REST API connector — end-to-end sync", () => {
       )
     )) as unknown as Array<{ id: string }>;
     expect(restored).toHaveLength(1);
+  });
+
+  /** A keyed endpoint whose `name` and `color` fields have table columns. */
+  async function keyedEndpointWithColumns(): Promise<string> {
+    const created = await request(app)
+      .post(`/api/connector-instances/${instanceId}/api-endpoints`)
+      .send({
+        key: "colored_widgets",
+        label: "Colored Widgets",
+        config: {
+          path: "/colored-widgets",
+          method: "GET",
+          recordsPath: "",
+          idField: "name",
+          pagination: { strategy: "none" },
+        },
+      })
+      .expect(201);
+    const entityId: string = created.body.payload.entity.id;
+    for (const field of ["name", "color"]) {
+      const colDefId = generateId();
+      await db.insert(schema.columnDefinitions).values({
+        id: colDefId,
+        organizationId: orgId,
+        key: `colored_widget_${field}`,
+        label: field,
+        type: "string",
+        description: null,
+        validationPattern: null,
+        validationMessage: null,
+        canonicalFormat: null,
+        system: false,
+        created: Date.now(),
+        createdBy: userId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+      await db.insert(schema.fieldMappings).values({
+        id: generateId(),
+        organizationId: orgId,
+        connectorEntityId: entityId,
+        columnDefinitionId: colDefId,
+        sourceField: field,
+        isPrimaryKey: false,
+        normalizedKey: field,
+        required: false,
+        defaultValue: null,
+        format: null,
+        enumValues: null,
+        refNormalizedKey: null,
+        refEntityKey: null,
+        created: Date.now(),
+        createdBy: userId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+    }
+    await wideTableReconcilerService.reconcileEntity(entityId);
+    return entityId;
+  }
+
+  async function wideRows(
+    entityId: string
+  ): Promise<Array<{ id: string; color: string | null }>> {
+    const [{ col }] = (await db.execute(
+      sql`SELECT "column_name" AS col FROM information_schema.columns
+          WHERE table_name = ${`er__${entityId}`} AND column_name LIKE 'c\_%color%'`
+    )) as unknown as Array<{ col: string }>;
+    return (await db.execute(
+      sql.raw(
+        `SELECT "entity_record_id" AS id, "${col}" AS color FROM "er__${entityId}" ORDER BY "source_id"`
+      )
+    )) as unknown as Array<{ id: string; color: string | null }>;
+  }
+
+  // #1470: another writer can add a record under a source id between the
+  // sync reading the entity and writing to it. The sync then updates that
+  // record, and its table row carries the sync's values.
+  it("a source id another writer added meanwhile ends with its table row carrying the sync's values", async () => {
+    const entityId = await keyedEndpointWithColumns();
+    const repo = DbService.repository.entityRecords;
+    const original = repo.findBySourceIdsForSync.bind(repo);
+    const otherId = generateId();
+    let added = false;
+    const spy = jest
+      .spyOn(repo, "findBySourceIdsForSync")
+      .mockImplementation(async (...args: Parameters<typeof original>) => {
+        const found = await original(...args);
+        if (!added) {
+          added = true;
+          await db.insert(schema.entityRecords).values({
+            id: otherId,
+            organizationId: orgId,
+            connectorEntityId: entityId,
+            data: { name: "x", color: "grey" },
+            sourceId: "x",
+            checksum: "other",
+            syncedAt: Date.now(),
+            origin: "manual",
+            validationErrors: null,
+            isValid: true,
+            created: Date.now(),
+            createdBy: userId,
+            updated: null,
+            updatedBy: null,
+            deleted: null,
+            deletedBy: null,
+          } as never);
+        }
+        return found;
+      });
+    try {
+      stubFetchOnce([{ name: "x", color: "red" }]);
+      await restApiAdapter.syncInstance!(
+        (await loadInstance()) as never,
+        userId
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(added).toBe(true);
+    expect(await wideRows(entityId)).toEqual([{ id: otherId, color: "red" }]);
   });
 });
