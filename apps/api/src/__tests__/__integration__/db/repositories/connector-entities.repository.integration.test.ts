@@ -317,7 +317,7 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
       return otherOrg.id;
     }
 
-    it("updates the existing row when the same connector upserts the same key", async () => {
+    it("#1480: keeps the stored label when the same connector upserts the same key", async () => {
       const first = await repo.upsertByKey(
         makeEntity({ key: "contacts", label: "v1" }),
         db
@@ -332,7 +332,8 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
         db
       );
       expect(second.id).toBe(first.id);
-      expect(second.label).toBe("v2");
+      expect(second.label).toBe("v1");
+      expect(second.updatedBy).toBe("test-system");
     });
 
     it("throws CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR when another connector in the same org owns the key", async () => {

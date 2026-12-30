@@ -1896,6 +1896,70 @@ describe("Layout Plans Draft Router", () => {
       });
     });
 
+    describe("#1480: entity labels", () => {
+      it("a recommit keeps a label the user renamed, and the key", async () => {
+        const emailId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "email"
+        );
+        const nameId = await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "name"
+        );
+        const first = await runDraftCommitInline({
+          connectorDefinitionId,
+          name: "Contacts",
+          plan: makePlan(emailId, nameId),
+          uploadSessionId: await seedUploadSession(
+            db as Db,
+            organizationId,
+            makeWorkbook(),
+            userId
+          ),
+        });
+        const entityId = first.connectorEntityIds[0]!;
+        await (db as Db)
+          .update(connectorEntities)
+          .set({ label: "Renamed contacts" })
+          .where(eq(connectorEntities.id, entityId));
+
+        const [planRow] = await (db as Db)
+          .select()
+          .from(connectorInstanceLayoutPlans)
+          .where(
+            eq(
+              connectorInstanceLayoutPlans.connectorInstanceId,
+              first.connectorInstanceId
+            )
+          );
+        await LayoutPlanDraftService.runRecommit({
+          kind: "recommit",
+          organizationId,
+          userId,
+          connectorInstanceId: first.connectorInstanceId,
+          planId: planRow!.id,
+          workbookSource: {
+            kind: "uploadSession",
+            uploadSessionId: await seedUploadSession(
+              db as Db,
+              organizationId,
+              makeWorkbook(),
+              userId
+            ),
+          },
+        });
+
+        const [entity] = await (db as Db)
+          .select()
+          .from(connectorEntities)
+          .where(eq(connectorEntities.id, entityId));
+        expect(entity!.label).toBe("Renamed contacts");
+        expect(entity!.key).toBe("contacts");
+      });
+    });
+
     describe("C1 duplicate-target guard", () => {
       it("returns 400 LAYOUT_PLAN_DUPLICATE_ENTITY when the plan has two regions with the same targetEntityDefinitionId", async () => {
         const emailId = await seedColumnDefinition(

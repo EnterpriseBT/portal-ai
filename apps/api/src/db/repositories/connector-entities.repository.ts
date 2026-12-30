@@ -274,6 +274,10 @@ export class ConnectorEntitiesRepository extends Repository<
    * per organization, so a collision from a *different* connector in the
    * same org is a hard error — throws
    * `CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR`.
+   *
+   * #1480: `label` is written only on insert. Once the entity exists its label
+   * is the user's, renamed only through PATCH, so a recommit or sync that
+   * upserts the same key never resets it.
    */
   async upsertByKey(
     data: ConnectorEntityInsert,
@@ -311,7 +315,6 @@ export class ConnectorEntitiesRepository extends Repository<
     const [updated] = await (client as typeof db)
       .update(this.table)
       .set({
-        label: data.label,
         updated: data.updated ?? Date.now(),
         updatedBy: data.updatedBy,
       } as never)
