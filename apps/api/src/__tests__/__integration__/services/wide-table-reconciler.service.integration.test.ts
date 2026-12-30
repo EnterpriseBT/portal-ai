@@ -639,9 +639,9 @@ describe("WideTableReconcilerService integration tests", () => {
 
   // #1470: a table an older API task created mid-rollout still has the
   // `deleted` column, its live-rows key index, and rows of deleted records.
-  // ensureTable (boot reconciles every entity) removes those rows, drops the
-  // column and builds the key index over every row.
-  it("ensureTable heals a table that still has a deleted column", async () => {
+  // The startup reconcile removes those rows, drops the column and builds
+  // the key index over every row.
+  it("the startup reconcile heals a table that still has a deleted column", async () => {
     await reconciler.ensureTable(entityId, db);
     const table = `er__${entityId}`;
     const indexName = `${table}__source_id_unique`;
@@ -697,7 +697,7 @@ describe("WideTableReconcilerService integration tests", () => {
       )
     );
 
-    await reconciler.ensureTable(entityId, db);
+    await reconciler.reconcileEntity(entityId, db, { atStartup: true });
 
     expect(await infoSchemaColumns(table)).not.toContain("deleted");
     const idx = (await db.execute(

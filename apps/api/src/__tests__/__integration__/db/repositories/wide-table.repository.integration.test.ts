@@ -666,21 +666,72 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(r1)).toBe(true);
   });
 
-  it("ensureTable removes a row whose record is deleted, on a table with no deleted column", async () => {
+  const HOUR = 60 * 60 * 1000;
+
+  it("the startup reconcile removes rows of records deleted within the last day, and leaves rows of records deleted before it", async () => {
+    const recent = generateId();
+    const older = generateId();
+    await seedTwoWideRows(recent, older);
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${Date.now() - HOUR} WHERE "id" = ${recent}`
+    );
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${Date.now() - 48 * HOUR} WHERE "id" = ${older}`
+    );
+
+    await reconciler.reconcileEntity(entityId, db, { atStartup: true });
+
+    expect(await hasWideRow(recent)).toBe(false);
+    expect(await hasWideRow(older)).toBe(true);
+    expect(await hasRecord(recent)).toBe(true);
+  });
+
+  it("a reconcile outside startup, and ensureTable, leave rows of deleted records alone", async () => {
     const r1 = generateId();
     const r2 = generateId();
-    await seedTwoWideRows(r1, r2, { deleted: Date.now() });
-    const cols = (await db.execute(
-      sql`SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass(${`"er__${entityId}"`}) AND attname = 'deleted' AND NOT attisdropped`
-    )) as unknown as unknown[];
-    expect(cols).toEqual([]);
-    expect(await hasWideRow(r1)).toBe(true);
+    await seedTwoWideRows(r1, r2, { deleted: Date.now() - HOUR });
 
     await reconciler.ensureTable(entityId, db);
+    await reconciler.reconcileEntity(entityId, db);
 
-    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r1)).toBe(true);
     expect(await hasWideRow(r2)).toBe(true);
-    expect(await hasRecord(r1)).toBe(true);
+  });
+
+  it("the startup reconcile runs every entity's reconcile as a startup one", async () => {
+    const calls: unknown[][] = [];
+    const spy = jest
+      .spyOn(reconciler, "reconcileEntity")
+      .mockImplementation(async (...args: unknown[]) => {
+        calls.push(args);
+      });
+    try {
+      await reconciler.reconcileAll();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls.length).toBeGreaterThan(0);
+    for (const args of calls) {
+      expect(args).toContainEqual({ atStartup: true });
+    }
+  });
+
+  it("deleteByConnectorEntity with a since bound removes only rows of records deleted since then", async () => {
+    const recent = generateId();
+    const older = generateId();
+    await seedTwoWideRows(recent, older);
+    const since = Date.now() - 2 * HOUR;
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${since + HOUR} WHERE "id" = ${recent}`
+    );
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${since - HOUR} WHERE "id" = ${older}`
+    );
+
+    await repo.deleteByConnectorEntity(entityId, db, { deletedSince: since });
+
+    expect(await hasWideRow(recent)).toBe(false);
+    expect(await hasWideRow(older)).toBe(true);
   });
 
   it("selectMissingWideRowIds names only live records with no row", async () => {

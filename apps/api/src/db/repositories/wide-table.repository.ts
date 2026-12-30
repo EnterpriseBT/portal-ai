@@ -978,10 +978,14 @@ export class WideTableRepository {
    *
    * Distinct from `deleteByEntityRecordIds`, which stays for the request /
    * layout callers that legitimately hold a bounded id list.
+   *
+   * `opts.deletedSince` limits it to records deleted at or after that time
+   * (#1470: the startup reconcile's clean-up of rows an older task left).
    */
   async deleteByConnectorEntity(
     connectorEntityId: string,
-    client: DbClient = db
+    client: DbClient = db,
+    opts: { deletedSince?: number } = {}
   ): Promise<void> {
     const tableName = `"${this.tableName(connectorEntityId)}"`;
     await (client as typeof db).execute(
@@ -989,7 +993,11 @@ export class WideTableRepository {
           USING "entity_records" er
           WHERE er."id" = w."entity_record_id"
             AND er."connector_entity_id" = ${connectorEntityId}
-            AND er."deleted" IS NOT NULL`
+            AND er."deleted" IS NOT NULL${
+              opts.deletedSince !== undefined
+                ? sql` AND er."deleted" >= ${opts.deletedSince}`
+                : sql``
+            }`
     );
   }
 }

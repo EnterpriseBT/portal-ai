@@ -447,6 +447,10 @@ export class ShapeCheckGuard {
   }
 }
 
+/** How far back the startup reconcile looks for rows of deleted records
+ *  (#1470): a day covers a deploy window. */
+const LEFTOVER_ROW_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export class WideTableReconcilerService {
   constructor(
     private readonly columnsRepo: WideTableColumnsRepository = wideTableColumnsRepo,
@@ -491,7 +495,6 @@ export class WideTableReconcilerService {
         `er__${connectorEntityId}__source_id_unique`
       );
       await this.healLegacyTombstones(tableName, tx);
-      await this.removeRowsOfDeletedRecords(connectorEntityId, tableName, tx);
       await (tx as typeof db).execute(
         sql.raw(
           `CREATE UNIQUE INDEX IF NOT EXISTS ${sourceIdIndex} ` +
@@ -653,36 +656,25 @@ export class WideTableReconcilerService {
   }
 
   /**
-   * #1470: a wide table holds live records' rows only. A row whose record is
-   * deleted (left by an older task, or by a table from before the reap
-   * deleted rows with their records) goes, whatever the table's columns, so
-   * the `CREATE … IF NOT EXISTS` of the key index after this covers live rows
-   * only. Reads the entity's deleted records, then each row by its key;
-   * normally removes nothing.
-   */
-  private async removeRowsOfDeletedRecords(
-    connectorEntityId: string,
-    quotedTable: string,
-    tx: DbClient
-  ): Promise<void> {
-    await (tx as typeof db).execute(sql`
-      DELETE FROM ${sql.raw(quotedTable)} w
-      USING "entity_records" er
-      WHERE er."id" = w."entity_record_id"
-        AND er."connector_entity_id" = ${connectorEntityId}
-        AND er."deleted" IS NOT NULL
-    `);
-  }
-
-  /**
    * Reconcile one entity: ensure the table exists, diff desired vs.
    * actual columns, apply adds and retires. Refuses on type changes.
    */
   async reconcileEntity(
     connectorEntityId: string,
-    client: DbClient = db
+    client: DbClient = db,
+    opts: { atStartup?: boolean } = {}
   ): Promise<void> {
     await this.ensureTable(connectorEntityId, client);
+    if (opts.atStartup) {
+      // #1470: a record's delete deletes its wide row, but a task still
+      // running the previous release during a deploy may not. Rows of
+      // records deleted within the window are removed once, here.
+      await this.wideTableRepo_.deleteByConnectorEntity(
+        connectorEntityId,
+        client,
+        { deletedSince: Date.now() - LEFTOVER_ROW_WINDOW_MS }
+      );
+    }
 
     const desired = await this.computeDesired(connectorEntityId, client);
     const actual = await this.columnsRepo.findByConnectorEntityId(
@@ -738,7 +730,9 @@ export class WideTableReconcilerService {
         skipped++;
         continue;
       }
-      await this.reconcileEntity((entity as { id: string }).id);
+      await this.reconcileEntity((entity as { id: string }).id, db, {
+        atStartup: true,
+      });
       reconciled++;
     }
     return { reconciled, skipped };
