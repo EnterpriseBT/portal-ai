@@ -304,6 +304,149 @@ function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
+/** How long a table's shape-check verdict is trusted before it's read
+ *  again (#1470). The reconciler forgets a table's as it changes it. */
+const SHAPE_GUARD_TTL_MS = 60_000;
+
+/** Thrown to roll back {@link ShapeCheckGuard}'s reference table. */
+class RollbackReference extends Error {}
+
+/**
+ * Whether wide tables hold their geometry columns to the shape checks
+ * (#1470), so a spatial condition over them can run without the views'
+ * barriers. A table qualifies when every geometry column carries each of
+ * {@link SHAPE_CHECKS}, under its name, on that column alone, with the
+ * rule this module writes: each constraint's definition is compared with
+ * the one Postgres gives the same check added to a scratch copy of the
+ * table. Anything else, a table that isn't there or a failed read keeps
+ * the barriers. Verdicts are cached per table for {@link SHAPE_GUARD_TTL_MS}.
+ */
+export class ShapeCheckGuard {
+  private static verdicts = new Map<string, { held: boolean; at: number }>();
+
+  /** Every table of `connectorEntityIds` holds its geometry columns. */
+  static async tablesHeld(
+    connectorEntityIds: Iterable<string>,
+    client: DbClient = db
+  ): Promise<boolean> {
+    for (const id of new Set(connectorEntityIds)) {
+      const cached = this.verdicts.get(id);
+      let held =
+        cached && Date.now() - cached.at < SHAPE_GUARD_TTL_MS
+          ? cached.held
+          : undefined;
+      if (held === undefined) {
+        try {
+          held = await this.read(id, client);
+        } catch (err) {
+          logger.warn(
+            {
+              event: "wide-table.shape-guard-unreadable",
+              connectorEntityId: id,
+              err,
+            },
+            "Couldn't read a wide table's shape checks; its views keep their barriers"
+          );
+          return false;
+        }
+        this.verdicts.set(id, { held, at: Date.now() });
+      }
+      if (!held) return false;
+    }
+    return true;
+  }
+
+  /** Read a table again on its next use. */
+  static forget(connectorEntityId: string): void {
+    this.verdicts.delete(connectorEntityId);
+  }
+
+  /** Test seam: forget every verdict. */
+  static resetForTests(): void {
+    this.verdicts.clear();
+  }
+
+  private static async read(
+    connectorEntityId: string,
+    client: DbClient
+  ): Promise<boolean> {
+    const table = quoteIdent(`er__${connectorEntityId}`);
+    let held = false;
+    try {
+      // A savepoint on a caller's transaction, else its own: rolled back
+      // either way, so the scratch table never outlives the read.
+      await (client as typeof db).transaction(async (tx) => {
+        const constraints = async (relation: string) =>
+          (await tx.execute(sql`
+            SELECT a.attname AS column, k.conname AS name,
+                   pg_get_constraintdef(k.oid) AS def
+            FROM pg_attribute a
+            LEFT JOIN pg_constraint k
+              ON k.conrelid = a.attrelid AND k.contype = 'c'
+             AND k.conkey = ARRAY[a.attnum]::int2[]
+            WHERE a.attrelid = to_regclass(${relation})
+              AND a.attnum > 0 AND NOT a.attisdropped
+              AND a.atttypid = 'geometry'::regtype
+          `)) as unknown as Array<{
+            column: string;
+            name: string | null;
+            def: string | null;
+          }>;
+        const present = (await tx.execute(
+          sql`SELECT to_regclass(${table}) IS NOT NULL AS present`
+        )) as unknown as Array<{ present: boolean }>;
+        if (!present[0]?.present) return;
+        const actual = await constraints(table);
+        const columns = [...new Set(actual.map((r) => r.column))];
+        if (columns.length === 0) {
+          held = true;
+          return;
+        }
+        const reference = quoteIdent("portalai_shape_reference");
+        await tx.execute(
+          sql.raw(`CREATE TEMP TABLE ${reference} (LIKE ${table})`)
+        );
+        for (const column of columns) {
+          for (const check of SHAPE_CHECKS) {
+            await tx.execute(
+              sql.raw(
+                addShapeCheckSql(reference, connectorEntityId, column, check)
+              )
+            );
+          }
+        }
+        const expected = await constraints(`pg_temp.${reference}`);
+        const definition = (def: string | null) =>
+          def?.replace(/ NOT VALID$/, "") ?? null;
+        held = columns.every((column) =>
+          SHAPE_CHECKS.every((check) => {
+            const name = shapeCheckName(
+              connectorEntityId,
+              column,
+              check.suffix
+            );
+            const want = expected.find(
+              (r) => r.column === column && r.name === name
+            );
+            const have = actual.find(
+              (r) => r.column === column && r.name === name
+            );
+            return (
+              !!want?.def &&
+              !!have?.def &&
+              definition(have.def) === definition(want.def)
+            );
+          })
+        );
+        throw new RollbackReference();
+      });
+    } catch (err) {
+      if (!(err instanceof RollbackReference)) throw err;
+    }
+    return held;
+  }
+}
+
 export class WideTableReconcilerService {
   constructor(
     private readonly columnsRepo: WideTableColumnsRepository = wideTableColumnsRepo,
@@ -358,6 +501,7 @@ export class WideTableReconcilerService {
       await this.ensureOrgCheck(connectorEntityId, tableName, tx);
       await this.ensureShapeChecks(connectorEntityId, tableName, tx);
     });
+    ShapeCheckGuard.forget(connectorEntityId);
   }
 
   /** #1470: the shape checks on a column (both, or those with `suffix`),
@@ -577,6 +721,7 @@ export class WideTableReconcilerService {
       await this.applyRetires(diff.retires, tx);
       this.statementCache.invalidate(connectorEntityId);
     });
+    ShapeCheckGuard.forget(connectorEntityId);
   }
 
   /**
@@ -618,6 +763,7 @@ export class WideTableReconcilerService {
     await (client as typeof db).execute(
       sql.raw(`DROP TABLE IF EXISTS ${tableName} CASCADE`)
     );
+    ShapeCheckGuard.forget(connectorEntityId);
     // Clear metadata catalog for that entity (hard delete).
     const rows = await this.columnsRepo.findByConnectorEntityId(
       connectorEntityId,
@@ -765,6 +911,7 @@ export class WideTableReconcilerService {
       );
       this.statementCache.invalidate(connectorEntityId);
     });
+    ShapeCheckGuard.forget(connectorEntityId);
   }
 
   // ── Internals ───────────────────────────────────────────────────

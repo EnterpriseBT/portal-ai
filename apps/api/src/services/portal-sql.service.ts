@@ -43,7 +43,10 @@ import {
 } from "../db/repositories/entity-records.repository.js";
 import { EntityRecordCountCache } from "./entity-record-count.cache.js";
 import { readViewSortValue } from "./portal-sql-view-records.util.js";
-import { pgTypeForColumnDefinitionType } from "./wide-table-reconciler.service.js";
+import {
+  pgTypeForColumnDefinitionType,
+  ShapeCheckGuard,
+} from "./wide-table-reconciler.service.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "./http.service.js";
@@ -530,6 +533,8 @@ export interface SessionViewBuild {
   /** #1470: the columns of every curated view in the session, so a
    *  statement over any of them can be read by {@link barriersSafeToLift}. */
   viewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+  /** #1470: each curated view's entity, whose wide table it reads. */
+  viewEntities?: ReadonlyMap<string, string>;
   /** #1419: the curated views that have a `security_barrier` for their row
    *  filter. */
   barrierViews?: ReadonlySet<string>;
@@ -544,18 +549,21 @@ export interface SessionViewBuild {
  *
  * A statement with a spatial condition (a join of two views on one, or a
  * WHERE against a point or envelope built from numbers) qualifies only once
- * {@link SpatialPredicateCheckService} has passed: the condition then
- * returns on every shape a wide table can hold.
+ * {@link SpatialPredicateCheckService} has passed, and only while every wide
+ * table it reads holds its geometry columns to the shape checks
+ * ({@link ShapeCheckGuard}): the condition then returns on every shape those
+ * tables can hold.
  *
  * With `geometryColumn`, that output column must be a real geometry column:
  * the server's condition on it would otherwise parse each value as a shape,
  * and fail on one that isn't.
  */
-export function barriersSafeToLift(
+export async function barriersSafeToLift(
   build: SessionViewBuild,
   cleanedSql: string,
+  client: DbClient,
   opts: { geometryColumn?: string } = {}
-): string[] {
+): Promise<string[]> {
   const barriered = build.barrierViews;
   if (!barriered?.size || !build.viewColumns) return [];
   let safe: ReturnType<typeof rowSafeStatement>;
@@ -568,12 +576,19 @@ export function barriersSafeToLift(
     return [];
   }
   if (!safe) return [];
-  if (safe.spatial && !SpatialPredicateCheckService.joinsAllowed()) return [];
   if (
     opts.geometryColumn !== undefined &&
     !safe.columns.get(opts.geometryColumn)?.startsWith("geometry")
   ) {
     return [];
+  }
+  if (safe.spatial) {
+    if (!SpatialPredicateCheckService.joinsAllowed()) return [];
+    const entities = safe.views.map((view) => build.viewEntities?.get(view));
+    if (entities.some((id) => id === undefined)) return [];
+    if (!(await ShapeCheckGuard.tablesHeld(entities as string[], client))) {
+      return [];
+    }
   }
   return [...new Set(safe.views)].filter((view) => barriered.has(view));
 }
@@ -2034,6 +2049,7 @@ export class PortalSqlServiceImpl {
     const viewMap = new Map<string, string>();
     const grantedViewIds: string[] = [];
     const viewColumns = new Map<string, ViewColumnTypes>();
+    const viewEntities = new Map<string, string>();
     const barrierViews = new Set<string>();
     // Every session view has these three before its data columns.
     const columnTypes = (columns: WideTableCachedColumn[]): ViewColumnTypes =>
@@ -2081,6 +2097,7 @@ export class PortalSqlServiceImpl {
           });
         }
         viewColumns.set(view.key, columnTypes(columns));
+        viewEntities.set(view.key, view.connectorEntityId);
         barrierViews.add(view.key);
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
@@ -2103,6 +2120,7 @@ export class PortalSqlServiceImpl {
           });
         }
         viewColumns.set(view.key, columnTypes(columns));
+        viewEntities.set(view.key, view.connectorEntityId);
         barrierViews.add(view.key);
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
@@ -2164,6 +2182,7 @@ export class PortalSqlServiceImpl {
         { barrier: hidesRows }
       );
       viewColumns.set(view.key, columnTypes(columns));
+      viewEntities.set(view.key, view.connectorEntityId);
       if (hidesRows) barrierViews.add(view.key);
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
@@ -2284,7 +2303,14 @@ export class PortalSqlServiceImpl {
       viewMap.set("_meta_column_catalog", "_meta_column_catalog");
     }
 
-    return { views, viewMap, guardedViews, viewColumns, barrierViews };
+    return {
+      views,
+      viewMap,
+      guardedViews,
+      viewColumns,
+      viewEntities,
+      barrierViews,
+    };
   }
 
   /**
@@ -2828,7 +2854,9 @@ export class PortalSqlServiceImpl {
           organizationId: params.organizationId,
           // #1470: a reader's search runs on the result's rows, so a re-read
           // through a view keeps every barrier.
-          liftBarriersOf: params.view ? [] : barriersSafeToLift(build, cleaned),
+          liftBarriersOf: params.view
+            ? []
+            : await barriersSafeToLift(build, cleaned, tx),
         });
 
         let rows: Record<string, unknown>[];
@@ -3054,7 +3082,7 @@ export class PortalSqlServiceImpl {
           timeZone,
           organizationId: params.organizationId,
           // #1470: the views the run lifts, so the plan is the run's.
-          liftBarriersOf: barriersSafeToLift(build, cleaned),
+          liftBarriersOf: await barriersSafeToLift(build, cleaned, tx),
         });
 
         const res = await tx.execute(

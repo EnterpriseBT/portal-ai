@@ -1278,7 +1278,7 @@ export class PortalMapTileService {
           timeZone,
           organizationId,
           // #1419: a barrier keeps `geom && box` off the spatial index.
-          liftBarriersOf: barriersSafeToLift(build, validatedSql, {
+          liftBarriersOf: await barriersSafeToLift(build, validatedSql, tx, {
             geometryColumn: "geom",
           }),
         });

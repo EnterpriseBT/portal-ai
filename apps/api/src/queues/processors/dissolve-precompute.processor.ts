@@ -250,7 +250,7 @@ async function runDissolve(
     assertRelationsAllowed(validated.relations, build);
     // #667: every embed below runs exactly the validated text, fenced.
     pipelineSql = fenceSql(validated.cleaned);
-    liftBarriersOf = barriersSafeToLift(build, validated.cleaned, {
+    liftBarriersOf = await barriersSafeToLift(build, validated.cleaned, db, {
       geometryColumn: "geom",
     });
   } catch (err) {

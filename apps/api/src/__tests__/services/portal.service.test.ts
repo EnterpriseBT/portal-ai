@@ -170,7 +170,7 @@ jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   // #660 PR 2: same reason (the tile service and dissolve processor import it).
   openSqlSession: jest.fn(),
   // #1419: same reason.
-  barriersSafeToLift: jest.fn(() => []),
+  barriersSafeToLift: jest.fn(async () => []),
 }));
 
 // #674: buildStationContext reads the caller's attachment counts.

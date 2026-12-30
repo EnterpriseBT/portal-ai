@@ -30,6 +30,7 @@ import {
 
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import {
+  ShapeCheckGuard,
   WideTableReconcilerService,
   trgmIndexName,
 } from "../../../services/wide-table-reconciler.service.js";
@@ -898,7 +899,10 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
         ).resolves.toMatchObject({ ok: true });
       });
 
-      afterEach(() => SpatialPredicateCheckService.resetForTests());
+      afterEach(() => {
+        SpatialPredicateCheckService.resetForTests();
+        ShapeCheckGuard.resetForTests();
+      });
 
       const pairs = (rows: Array<Record<string, unknown>>) =>
         rows.map((r) => `${r.a_name}-${r.b_name}`).sort();
@@ -941,6 +945,66 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           expect(lifted).toEqual(["parcels_b", "parcels_view"]);
         }
       );
+
+      /** The constraint holding `suffix` on the parcels geometry column. */
+      async function shapeCheck(suffix: string): Promise<string> {
+        const rows = (await db.execute(
+          sql`SELECT k.conname AS name FROM pg_constraint k
+              WHERE k.conrelid = ${`"er__${parcelsEntityId}"`}::regclass
+                AND k.contype = 'c' AND k.conname LIKE ${`%${suffix}`}`
+        )) as unknown as Array<{ name: string }>;
+        expect(rows).toHaveLength(1);
+        return rows[0]!.name;
+      }
+
+      it.each(["_finite", "_kind"])(
+        "a spatial join keeps every barrier while a table it reads has a geometry column without its %s check, and still hides the row",
+        async (suffix) => {
+          await setFormFilter(FORM_FILTER);
+          await setFormFilter(FORM_FILTER, otherViewId);
+          await db.execute(
+            sql.raw(
+              `ALTER TABLE "er__${parcelsEntityId}" DROP CONSTRAINT "${await shapeCheck(suffix)}"`
+            )
+          );
+          const { rows, lifted } = await run(JOINS[0]![1]);
+          expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+          expect(lifted).toEqual([]);
+        }
+      );
+
+      it("a spatial join keeps every barrier while a shape check has the right name but a weaker rule", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        const name = await shapeCheck("_kind");
+        const table = `"er__${parcelsEntityId}"`;
+        await db.execute(
+          sql.raw(`ALTER TABLE ${table} DROP CONSTRAINT "${name}"`)
+        );
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE ${table} ADD CONSTRAINT "${name}" CHECK (ST_IsEmpty("c_location") OR TRUE) NOT VALID`
+          )
+        );
+        const { rows, lifted } = await run(JOINS[0]![1]);
+        expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+        expect(lifted).toEqual([]);
+      });
+
+      it("a spatial join lifts its barriers again once reconciling restores a table's shape checks", async () => {
+        await setFormFilter(FORM_FILTER);
+        await setFormFilter(FORM_FILTER, otherViewId);
+        await db.execute(
+          sql.raw(
+            `ALTER TABLE "er__${parcelsEntityId}" DROP CONSTRAINT "${await shapeCheck("_kind")}"`
+          )
+        );
+        expect((await run(JOINS[0]![1])).lifted).toEqual([]);
+        await reconciler.reconcileEntity(parcelsEntityId, db);
+        const { rows, lifted } = await run(JOINS[0]![1]);
+        expect(pairs(rows)).toEqual(["far-far", "near-near"]);
+        expect(lifted).toEqual(["parcels_b", "parcels_view"]);
+      });
 
       it("lifts nothing until the spatial check has passed", async () => {
         await setFormFilter(FORM_FILTER);
