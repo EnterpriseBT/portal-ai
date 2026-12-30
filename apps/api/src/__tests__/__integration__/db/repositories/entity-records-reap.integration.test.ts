@@ -289,7 +289,8 @@ describe("reapBeforeWatermark — chunked (#460)", () => {
         for (;;) {
           const [w] = await tx`
             SELECT count(*)::int AS c FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock' AND query LIKE '%WITH picked%'`;
+            WHERE wait_event_type = 'Lock' AND datname = current_database()
+              AND pid <> pg_backend_pid()`;
           if (w.c > 0) break;
           if (Date.now() > deadline) throw new Error("reap never waited");
           await new Promise((r) => setTimeout(r, 20));

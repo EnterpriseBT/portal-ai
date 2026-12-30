@@ -668,4 +668,37 @@ describe("REST API connector — end-to-end sync", () => {
     expect(added).toBe(true);
     expect(await wideRows(entityId)).toEqual([{ id: otherId, color: "red" }]);
   });
+
+  // #1470: a delete by a task on the previous release can leave a deleted
+  // record's table row behind. The next sync of the entity removes it.
+  it("a REST sync removes a table row an earlier delete left behind", async () => {
+    const entityId = await keyedEndpointWithColumns();
+    stubFetchOnce([
+      { name: "x", color: "red" },
+      { name: "y", color: "blue" },
+    ]);
+    await restApiAdapter.syncInstance!((await loadInstance()) as never, userId);
+    const [left] = await db
+      .select({ id: schema.entityRecords.id })
+      .from(schema.entityRecords)
+      .where(
+        and(
+          eq(schema.entityRecords.connectorEntityId, entityId),
+          eq(schema.entityRecords.sourceId, "x")
+        )
+      );
+    // Deleted without its row, as the previous release did.
+    await db
+      .update(schema.entityRecords)
+      .set({ deleted: Date.now(), deletedBy: userId })
+      .where(eq(schema.entityRecords.id, left!.id));
+    expect((await wideRows(entityId)).map((r) => r.id)).toContain(left!.id);
+
+    stubFetchOnce([{ name: "y", color: "blue" }]);
+    await restApiAdapter.syncInstance!((await loadInstance()) as never, userId);
+
+    const rows = await wideRows(entityId);
+    expect(rows.map((r) => r.id)).not.toContain(left!.id);
+    expect(rows.map((r) => r.color)).toEqual(["blue"]);
+  });
 });

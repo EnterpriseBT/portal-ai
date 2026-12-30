@@ -710,6 +710,8 @@ describe("WideTableRepository integration tests", () => {
     const live = generateId();
     await seedTwoWideRows(left, live);
     await asIfReleasedAt(Date.now() - 5 * DAY, async () => {
+      // No clear-up has run since the release.
+      await db.execute(sql.raw(`COMMENT ON TABLE "er__${entityId}" IS NULL`));
       await deleteRecord(left, Date.now() - 3 * DAY);
 
       await reconciler.ensureTable(entityId, db);
@@ -732,6 +734,55 @@ describe("WideTableRepository integration tests", () => {
     });
 
     expect(await hasWideRow(before)).toBe(true);
+  });
+
+  /** The time the entity's last clear-up started, as it stored it. */
+  async function clearedThrough(): Promise<number | null> {
+    const [{ note }] = (await db.execute(
+      sql`SELECT obj_description(to_regclass(${`"er__${entityId}"`}), 'pg_class') AS note`
+    )) as unknown as Array<{ note: string | null }>;
+    const match = /^Cleared through (\d+)$/.exec(note ?? "");
+    return match ? Number(match[1]) : null;
+  }
+
+  async function setClearedThrough(at: number): Promise<void> {
+    await db.execute(
+      sql.raw(`COMMENT ON TABLE "er__${entityId}" IS 'Cleared through ${at}'`)
+    );
+  }
+
+  it("a clear-up records where it got to, and the next one doesn't revisit records deleted before that", async () => {
+    const before = Date.now();
+    await reconciler.ensureTable(entityId, db);
+    const first = await clearedThrough();
+    expect(first).not.toBeNull();
+    expect(first!).toBeGreaterThanOrEqual(before - 60_000);
+
+    const covered = generateId();
+    const live = generateId();
+    await seedTwoWideRows(covered, live);
+    await deleteRecord(covered, first! - 2 * HOUR);
+
+    await reconciler.ensureTable(entityId, db);
+
+    expect(await hasWideRow(covered)).toBe(true);
+    expect(await clearedThrough()).toBeGreaterThanOrEqual(first!);
+  });
+
+  it("a row left days after the release, past an earlier clear-up, is still removed", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    await asIfReleasedAt(Date.now() - 10 * DAY, async () => {
+      await setClearedThrough(Date.now() - 4 * DAY);
+      await deleteRecord(left, Date.now() - 3 * DAY);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+    expect(await clearedThrough()).toBeGreaterThan(Date.now() - HOUR);
   });
 
   it("ensureTable waits for a record being brought back and keeps its row", async () => {

@@ -476,36 +476,6 @@ export class ShapeCheckGuard {
   }
 }
 
-/**
- * #1470: a record's delete deletes its wide row, but an API task still on the
- * previous release may not, for a record it deletes after this release's
- * migration ran (the migration removed every earlier one's row). The
- * migration records that time on the function it creates; the margin covers
- * a difference between a task's clock and the database's.
- */
-const RELEASE_MARK_MARGIN_MS = 60 * 60 * 1000;
-
-let releaseMarkMissingReported = false;
-
-/** When this release's migration ran, or undefined when it isn't recorded. */
-async function releaseAppliedAt(client: DbClient): Promise<number | undefined> {
-  const [row] = (await (client as typeof db).execute(sql`
-    SELECT obj_description(
-      to_regprocedure('portalai_supported_shape(geometry)'), 'pg_proc'
-    ) AS "note"
-  `)) as unknown as Array<{ note: string | null }>;
-  const match = /^Applied at (\d+)$/.exec(row?.note ?? "");
-  if (match) return Number(match[1]);
-  if (!releaseMarkMissingReported) {
-    releaseMarkMissingReported = true;
-    logger.warn(
-      { event: "wide-table.release-mark-missing" },
-      "The release time isn't recorded; rows of every deleted record are removed instead"
-    );
-  }
-  return undefined;
-}
-
 export class WideTableReconcilerService {
   constructor(
     private readonly columnsRepo: WideTableColumnsRepository = wideTableColumnsRepo,
@@ -554,15 +524,9 @@ export class WideTableReconcilerService {
         `er__${connectorEntityId}__source_id_unique`
       );
       await this.healLegacyTombstones(tableName, tx);
-      // Under the entity lock, so a record being brought back in another
-      // transaction is seen live once that transaction commits.
-      const appliedAt = await releaseAppliedAt(tx);
-      await this.wideTableRepo_.deleteByConnectorEntity(
+      await this.wideTableRepo_.clearRowsOfDeletedRecords(
         connectorEntityId,
-        tx,
-        appliedAt === undefined
-          ? {}
-          : { deletedSince: appliedAt - RELEASE_MARK_MARGIN_MS }
+        tx
       );
       await (tx as typeof db).execute(
         sql.raw(

@@ -34,8 +34,9 @@
 --   6. The time this migration ran is recorded once, as the comment on
 --      portalai_supported_shape ("Applied at <epoch ms>"). An API task still
 --      on the previous release can leave the row of a record it deletes
---      after that; WideTableReconcilerService.ensureTable removes rows of
---      records deleted since then.
+--      after that; WideTableRepository.clearRowsOfDeletedRecords, run by
+--      ensureTable and before each reap, removes rows of records deleted
+--      since then, each table from where its last clear-up started.
 --
 -- A second run changes nothing, and a table ensureTable already brought to
 -- shape gets only what it lacks. Two live rows for one key, or a row under
