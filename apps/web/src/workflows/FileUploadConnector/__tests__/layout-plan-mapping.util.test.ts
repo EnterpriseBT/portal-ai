@@ -1000,6 +1000,59 @@ describe("sheetEntityKeyCandidates (#1480)", () => {
   });
 });
 
+describe("sheet keys against the organization's keys (#1480)", () => {
+  // What `keys-in-use` answers with `includeNumbered`: each candidate in use,
+  // and any `<candidate>_<digits>` in use.
+  const lookup = (orgKeys: string[], candidates: string[]) =>
+    new Set(
+      orgKeys.filter((k) =>
+        candidates.some(
+          (c) =>
+            k === c ||
+            (k.startsWith(`${c}_`) && /^\d+$/.test(k.slice(c.length + 1)))
+        )
+      )
+    );
+  const sheet = (name: string) => ({
+    id: "s0",
+    name,
+    rowCount: 1,
+    colCount: 1,
+    cells: [["x"]],
+  });
+
+  it.each([57, 58])(
+    "never proposes a cut %i-character key another connector holds",
+    (length) => {
+      const base = "a".repeat(length);
+      const stem = "a".repeat(56);
+      const orgKeys = [base, `${stem}_2`];
+      const workbook = { sheets: [sheet(base)] };
+      const takenKeys = lookup(orgKeys, sheetEntityKeyCandidates(workbook));
+      const [option] = entityOptionsFromWorkbook(workbook, { takenKeys });
+      expect(orgKeys).not.toContain(option!.value);
+      expect(option!.value.length).toBeLessThanOrEqual(58);
+    }
+  );
+
+  it("never proposes a cut workbook-plus-tab key another connector holds", () => {
+    const workbookName = "w".repeat(55);
+    const workbook = { sheets: [sheet("Sheet1")] };
+    const base = `${workbookName}_sheet1`.slice(0, 58);
+    const stem = base.slice(0, 56).replace(/_+$/, "");
+    const orgKeys = [base, `${stem}_2`];
+    const takenKeys = lookup(
+      orgKeys,
+      sheetEntityKeyCandidates(workbook, workbookName)
+    );
+    const [option] = entityOptionsFromWorkbook(workbook, {
+      workbookName,
+      takenKeys,
+    });
+    expect(orgKeys).not.toContain(option!.value);
+  });
+});
+
 describe("entityLabelsForRegions (#1480)", () => {
   const region = (target: string | null): RegionDraft => ({
     id: `r_${target}`,

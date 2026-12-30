@@ -971,10 +971,26 @@ function entityKeyFrom(name: string): string {
 /** A spreadsheet's default tab name (`Sheet1`), which says nothing on its own. */
 const GENERIC_TAB_KEY = /^sheet\d+$/;
 
+/** What `withSuffix` keeps of `base` for a suffix of `suffixLength`. */
+function suffixStem(base: string, suffixLength: number): string {
+  return base.slice(0, KEY_MAX_LENGTH - suffixLength).replace(/_+$/, "");
+}
+
 /** `base` with `_<n>`, clipped so the result stays a valid key length. */
 function withSuffix(base: string, n: number): string {
   const suffix = `_${n}`;
-  return `${base.slice(0, KEY_MAX_LENGTH - suffix.length).replace(/_+$/, "")}${suffix}`;
+  return `${suffixStem(base, suffix.length)}${suffix}`;
+}
+
+/** Suffixes up to `_9999` are looked up; past that a clash is the server's. */
+const LOOKED_UP_SUFFIX_LENGTHS = [2, 3, 4, 5];
+
+/**
+ * `base` and the stems a long one is cut to when suffixed, so a lookup with
+ * numbered variants sees every key the stepping can propose.
+ */
+function keyAndSuffixStems(base: string): string[] {
+  return [base, ...LOOKED_UP_SUFFIX_LENGTHS.map((l) => suffixStem(base, l))];
 }
 
 /**
@@ -1023,7 +1039,8 @@ export function entityOptionsFromWorkbook(
 
 /**
  * #1480: the keys to ask `keys-in-use` about (with numbered variants) before
- * building the options: each tab's own key and its workbook-plus-tab key.
+ * building the options: each tab's own key and its workbook-plus-tab key,
+ * and, where a key is long enough that a suffix cuts it, the cut stems.
  */
 export function sheetEntityKeyCandidates(
   workbook: Workbook | null,
@@ -1032,8 +1049,12 @@ export function sheetEntityKeyCandidates(
   if (!workbook) return [];
   const keys = new Set<string>();
   for (const sheet of workbook.sheets) {
-    keys.add(entityKeyFrom(sheet.name));
-    if (workbookName) keys.add(entityKeyFrom(`${workbookName} ${sheet.name}`));
+    const bases = [entityKeyFrom(sheet.name)];
+    if (workbookName)
+      bases.push(entityKeyFrom(`${workbookName} ${sheet.name}`));
+    for (const base of bases) {
+      for (const key of keyAndSuffixStems(base)) keys.add(key);
+    }
   }
   return [...keys];
 }
