@@ -521,25 +521,46 @@ export class WideTableRepository {
       .join(", ");
 
     for (let i = 0; i < rows.length; i += WIDE_TABLE_CHUNK_SIZE) {
-      const chunk = rows.slice(i, i + WIDE_TABLE_CHUNK_SIZE);
-      await this.deleteRowsOfDeletedRecordsForKeys(
-        connectorEntityId,
-        chunk.map((row) => String(row["source_id"])),
-        client
-      );
-      const tuples = chunk.map((row) => {
-        const valueExprs = colsInOrder.map((col) =>
-          wideValueExpr(row, col, pgTypeByColumn.get(col) ?? "text")
+      await (client as typeof db).transaction(async (tx) => {
+        // #1470: a wide row is a live record's. The chunk's live records are
+        // read FOR SHARE, so a delete of one waits for this write, and its
+        // own wide-row delete then removes the row; a record already
+        // deleted gets no row.
+        const ids = rows
+          .slice(i, i + WIDE_TABLE_CHUNK_SIZE)
+          .map((row) => String(row["entity_record_id"]));
+        const liveRows = (await tx.execute(
+          sql`SELECT "id" FROM "entity_records"
+              WHERE "id" IN (${sql.join(
+                ids.map((id) => sql`${id}`),
+                sql`, `
+              )})
+                AND "deleted" IS NULL
+              FOR SHARE`
+        )) as unknown as Array<{ id: string }>;
+        const live = new Set(liveRows.map((r) => r.id));
+        const chunk = rows
+          .slice(i, i + WIDE_TABLE_CHUNK_SIZE)
+          .filter((row) => live.has(String(row["entity_record_id"])));
+        if (chunk.length === 0) return;
+        await this.deleteRowsOfDeletedRecordsForKeys(
+          connectorEntityId,
+          chunk.map((row) => String(row["source_id"])),
+          tx
         );
-        return sql`(${sql.join(valueExprs, sql`, `)})`;
+        const tuples = chunk.map((row) => {
+          const valueExprs = colsInOrder.map((col) =>
+            wideValueExpr(row, col, pgTypeByColumn.get(col) ?? "text")
+          );
+          return sql`(${sql.join(valueExprs, sql`, `)})`;
+        });
+        await tx.execute(
+          sql`INSERT INTO ${sql.raw(tableName)} (${sql.raw(insertColList)}) VALUES ${sql.join(
+            tuples,
+            sql`, `
+          )} ON CONFLICT ("entity_record_id") DO UPDATE SET ${sql.raw(setClauses)}`
+        );
       });
-
-      const statement = sql`INSERT INTO ${sql.raw(tableName)} (${sql.raw(insertColList)}) VALUES ${sql.join(
-        tuples,
-        sql`, `
-      )} ON CONFLICT ("entity_record_id") DO UPDATE SET ${sql.raw(setClauses)}`;
-
-      await (client as typeof db).execute(statement);
     }
 
     return { repaired, rejected };
@@ -887,16 +908,19 @@ export class WideTableRepository {
         chunk.map((id) => sql`${id}`),
         sql`, `
       );
-      // Ask which of the chunk's ids ARE present and diff in memory. A
-      // SQL-side anti-join would need the requested ids as a VALUES relation;
-      // the chunk is capped at WIDE_TABLE_CHUNK_SIZE, so the set difference is
-      // trivial here and the statement stays a plain indexed lookup.
+      // #1470: only a live record's row can be missing; a deleted record
+      // has none by design. Indexed lookups on both primary keys.
       const found = (await (client as typeof db).execute(
-        sql`SELECT "entity_record_id" AS id FROM ${sql.raw(tableName)}
-            WHERE "entity_record_id" IN (${idList})`
+        sql`SELECT er."id" AS id FROM "entity_records" er
+            WHERE er."id" IN (${idList})
+              AND er."deleted" IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM ${sql.raw(tableName)} w
+                WHERE w."entity_record_id" = er."id"
+              )`
       )) as unknown as Array<{ id: string }>;
-      const present = new Set(found.map((r) => r.id));
-      for (const id of chunk) if (!present.has(id)) missing.push(id);
+      const absent = new Set(found.map((r) => r.id));
+      for (const id of chunk) if (absent.has(id)) missing.push(id);
     }
     return missing;
   }

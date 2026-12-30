@@ -493,7 +493,10 @@ describe("WideTableRepository integration tests", () => {
     r2: string,
     r1Extra: Partial<Record<string, unknown>> = {}
   ) {
-    await insertEntityRecord(r1, "src-1", r1Extra);
+    // A deleted record gets no wide row (#1470), so the record is deleted
+    // after its row is written: the state an older task could leave.
+    const { deleted, ...extra } = r1Extra;
+    await insertEntityRecord(r1, "src-1", extra);
     await insertEntityRecord(r2, "src-2");
     const now = Date.now();
     await repo.upsertMany(entityId, [
@@ -512,6 +515,11 @@ describe("WideTableRepository integration tests", () => {
         source_id: "src-2",
       },
     ]);
+    if (deleted !== undefined) {
+      await db.execute(
+        sql`UPDATE "entity_records" SET "deleted" = ${deleted as number} WHERE "id" = ${r1}`
+      );
+    }
   }
 
   // ── Case 6 — deleteByEntityRecordIds removes the wide row (#1470) ──
@@ -665,6 +673,45 @@ describe("WideTableRepository integration tests", () => {
     expect(await hasWideRow(r1)).toBe(false);
     expect(await hasWideRow(r2)).toBe(true);
     expect(await hasRecord(r1)).toBe(true);
+  });
+
+  it("selectMissingWideRowIds names only live records with no row", async () => {
+    const live = generateId();
+    const gone = generateId();
+    await insertEntityRecord(live, "src-live");
+    await insertEntityRecord(gone, "src-gone", { deleted: Date.now() });
+
+    await expect(
+      repo.selectMissingWideRowIds(entityId, [live, gone], db)
+    ).resolves.toEqual([live]);
+  });
+
+  it("upsertMany writes no row for a deleted record, and writes the live ones", async () => {
+    const live = generateId();
+    const gone = generateId();
+    await insertEntityRecord(live, "src-live");
+    await insertEntityRecord(gone, "src-gone", { deleted: Date.now() });
+    const now = Date.now();
+
+    await repo.upsertMany(entityId, [
+      {
+        entity_record_id: live,
+        organization_id: orgId,
+        synced_at: now,
+        is_valid: true,
+        source_id: "src-live",
+      },
+      {
+        entity_record_id: gone,
+        organization_id: orgId,
+        synced_at: now,
+        is_valid: true,
+        source_id: "src-gone",
+      },
+    ]);
+
+    expect(await hasWideRow(live)).toBe(true);
+    expect(await hasWideRow(gone)).toBe(false);
   });
 
   // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
