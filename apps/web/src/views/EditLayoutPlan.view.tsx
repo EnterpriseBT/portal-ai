@@ -287,12 +287,15 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   }, [hasOrphans]);
   // #1480: a Retry swaps the error screen for the loading screen, which
   // unmounts the button. If the retry fails too, focus returns to Retry; a
-  // first load error leaves focus where it is.
+  // first load error leaves focus where it is. The flag waits for the error
+  // screen itself: one of two retried queries can fail while the other is
+  // still loading, and Retry isn't mounted until both settle.
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const retryPressedRef = useRef(false);
   useEffect(() => {
+    if (loading) return;
     if (!loadError) {
-      if (!loading) retryPressedRef.current = false;
+      retryPressedRef.current = false;
       return;
     }
     if (retryPressedRef.current) {

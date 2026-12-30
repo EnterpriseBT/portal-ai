@@ -91,6 +91,8 @@ let currentEditContext: typeof editContext = editContext;
 // #1480: the edit-context query's state beyond its data, overridable to fail.
 const editContextRefetch = jest.fn();
 let editContextQueryState: Record<string, unknown> = {};
+// #1480: replaces the edit-context query outright (a real `useQuery`).
+let editContextQueryOverride: (() => unknown) | null = null;
 
 const keysInUseMock = jest.fn(async () => ({
   inUse: [
@@ -152,10 +154,10 @@ jest.unstable_mockModule("../utils/use-running-job-subscriptions.util", () => ({
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     connectorInstanceLayoutPlans: {
-      getEditContext: () => ({
-        ...query(currentEditContext),
-        ...editContextQueryState,
-      }),
+      getEditContext: () =>
+        editContextQueryOverride
+          ? editContextQueryOverride()
+          : { ...query(currentEditContext), ...editContextQueryState },
       commit: () => commitMutation,
       patch: () => patchMutation,
     },
@@ -462,6 +464,89 @@ describe("EditLayoutPlanView (container) — Retry through React Query (#1480)",
       "Connector lookup failed"
     );
     expect(instanceFetch).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when both loads fail, and both Retries fail one after the other", () => {
+    const editContextFetch = jest.fn<() => Promise<unknown>>();
+    // Each query's error as the view last rendered it.
+    type QueryName = "editContext" | "instance";
+    const rendered: Record<QueryName, unknown> = {
+      editContext: null,
+      instance: null,
+    };
+    const recordError = (name: QueryName, error: unknown) => {
+      rendered[name] = error;
+    };
+    const useRealEditContextQuery = () => {
+      const result = useQuery({
+        queryKey: ["connectorInstanceLayoutPlans", "editContext", "ci_1"],
+        queryFn: editContextFetch,
+        retry: false,
+      });
+      recordError("editContext", result.error);
+      return result;
+    };
+    const useRecordedInstanceQuery = () => {
+      const result = useRealInstanceQuery();
+      recordError("instance", result.error);
+      return result;
+    };
+    beforeEach(() => {
+      editContextFetch.mockReset();
+      editContextQueryOverride = useRealEditContextQuery;
+      instanceQuery = useRecordedInstanceQuery;
+    });
+    afterEach(() => {
+      editContextQueryOverride = null;
+    });
+
+    async function retryBothThenReject(first: "editContext" | "instance") {
+      let rejectEditContext!: (e: unknown) => void;
+      let rejectInstance!: (e: unknown) => void;
+      editContextFetch
+        .mockRejectedValueOnce(lookupFailure())
+        .mockImplementationOnce(
+          () => new Promise((_, reject) => (rejectEditContext = reject))
+        );
+      instanceFetch
+        .mockRejectedValueOnce(lookupFailure())
+        .mockImplementationOnce(
+          () => new Promise((_, reject) => (rejectInstance = reject))
+        );
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+      await waitFor(() => {
+        expect(editContextFetch).toHaveBeenCalledTimes(2);
+        expect(instanceFetch).toHaveBeenCalledTimes(2);
+        expect(rendered).toEqual({ editContext: null, instance: null });
+      });
+
+      const [rejectFirst, rejectSecond] =
+        first === "editContext"
+          ? [rejectEditContext, rejectInstance]
+          : [rejectInstance, rejectEditContext];
+      rejectFirst(lookupFailure());
+      // One Retry has failed; the other is still running.
+      await waitFor(() => expect(rendered[first]).toBeTruthy());
+      expect(screen.getByText("Loading layout plan…")).toBeTruthy();
+
+      rejectSecond(lookupFailure());
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Connector lookup failed"
+      );
+    }
+
+    it("moves focus to Retry when the edit context's Retry fails first", async () => {
+      await retryBothThenReject("editContext");
+    });
+
+    it("moves focus to Retry when the connector's Retry fails first", async () => {
+      await retryBothThenReject("instance");
+    });
   });
 });
 
