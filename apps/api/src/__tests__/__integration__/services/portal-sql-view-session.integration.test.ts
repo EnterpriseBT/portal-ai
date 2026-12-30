@@ -476,6 +476,26 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     ).toBeNull();
   });
 
+  it("the filter check, preview and JSON key sample refuse an entity in another organization", async () => {
+    await db.execute(
+      sql`UPDATE "connector_entities" SET "organization_id" = ${otherOrgId} WHERE "id" = ${secretsEntityId}`
+    );
+    const draft = { connectorEntityId: secretsEntityId, filterSql: "true" };
+    const notFound = {
+      status: 404,
+      code: ApiCode.CONNECTOR_ENTITY_NOT_FOUND,
+    };
+    await expect(
+      portalSql.dryRunViewFilterSql(draft, orgId, db)
+    ).rejects.toMatchObject(notFound);
+    await expect(
+      portalSql.previewViewFilterSql(draft, orgId, db)
+    ).rejects.toMatchObject(notFound);
+    await expect(
+      portalSql.sampleJsonKeys(secretsEntityId, orgId, ["secret"], {}, db)
+    ).rejects.toMatchObject(notFound);
+  });
+
   it("a station that has another organization's view attached serves nothing from it, and says so in the log", async () => {
     const foreignViewId = await attachCuratedView(db as Db, {
       stationId,

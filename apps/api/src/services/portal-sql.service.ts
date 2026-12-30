@@ -2484,6 +2484,29 @@ export class PortalSqlServiceImpl {
     opts: { exposeCreated: boolean },
     client: DbClient
   ): Promise<SessionViewBuild> {
+    // #1470: a wide table holds its entity's organization's rows with no org
+    // condition on the read, so an entity outside the caller's organization
+    // is absent, for a draft as for a saved view.
+    const owner = (await (client as typeof db).execute(
+      sql`SELECT 1 FROM "connector_entities"
+          WHERE "id" = ${view.connectorEntityId}
+            AND "organization_id" = ${organizationId}`
+    )) as unknown as unknown[];
+    if (owner.length === 0) {
+      logger.error(
+        {
+          event: "portal-sql.view-entity-org-mismatch",
+          connectorEntityId: view.connectorEntityId,
+          organizationId,
+        },
+        "Entity is not in the caller's organization; serving it as absent"
+      );
+      throw new ApiError(
+        404,
+        ApiCode.CONNECTOR_ENTITY_NOT_FOUND,
+        "Connector entity not found"
+      );
+    }
     const viewMap = new Map([[SINGLE_VIEW, SINGLE_VIEW]]);
     if (view.filterSql) {
       const guarded = await this.buildGuardedView(
