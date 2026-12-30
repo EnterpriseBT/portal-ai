@@ -196,6 +196,8 @@ export interface EditLayoutPlanViewUIProps {
    * entirely and return to the connector detail page instead.
    */
   onLeaveView: () => void;
+  /** Re-runs the queries behind a `loadError` (#1480). */
+  onRetry?: () => void;
   onNavigate: (href: string) => void;
   /**
    * Runs the AI interpret pipeline against the current rectangles +
@@ -253,6 +255,7 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   onCommit,
   onBack,
   onLeaveView,
+  onRetry,
   onNavigate,
   onInterpret,
   isInterpreting,
@@ -316,11 +319,16 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
         <Stack spacing={4}>
           {header}
           <FormAlert serverError={loadError} />
-          <Box>
+          <Stack direction="row" spacing={1}>
+            {onRetry ? (
+              <Button onClick={onRetry} variant="contained">
+                Retry
+              </Button>
+            ) : null}
             <Button onClick={onLeaveView} variant="outlined">
               Back
             </Button>
-          </Box>
+          </Stack>
         </Stack>
       </Box>
     );
@@ -916,10 +924,23 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     });
   }, [navigate, connectorInstanceId]);
 
+  // #1480: the connector instance names the workbook the tab keys derive
+  // against, so the editor waits on it as on the edit context.
   const loadError = useMemo(
-    () => toServerError(editContextQuery.error),
-    [editContextQuery.error]
+    () => toServerError(editContextQuery.error ?? instanceQuery.error),
+    [editContextQuery.error, instanceQuery.error]
   );
+  const { refetch: refetchEditContext } = editContextQuery;
+  const { refetch: refetchInstance } = instanceQuery;
+  const handleRetry = useCallback(() => {
+    if (editContextQuery.error) void refetchEditContext();
+    if (instanceQuery.error) void refetchInstance();
+  }, [
+    editContextQuery.error,
+    instanceQuery.error,
+    refetchEditContext,
+    refetchInstance,
+  ]);
   const commitError = useMemo(
     () => toServerError(commitMutationError),
     [commitMutationError]
@@ -929,7 +950,9 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
   // and the user's staged extras; just those while the edit-context loads.
   // #1480: the tab options' keys are derived against the connector's name and
   // the organization's keys in use, leaving out this connector's own, so a
-  // tab never proposes a key another connector holds.
+  // tab never proposes a key another connector holds. The editor waits for
+  // that lookup, as the import workflows hold the workbook back for it, so a
+  // region is never bound to an option the lookup then changes.
   const { sheetKeyContext, startSheetKeyPick } = useEntityKeyAvailability();
   const editWorkbook = useMemo(
     () =>
@@ -949,6 +972,9 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     connectorInstanceId,
     startSheetKeyPick,
   ]);
+
+  const sheetKeysPending =
+    !!editWorkbook && sheetKeyContext.workbookName === undefined;
 
   const entityOptions = useMemo(() => {
     if (!editWorkbook) return stagedEntities;
@@ -1018,8 +1044,13 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
   return (
     <EditLayoutPlanViewUI
       editContext={editContext}
-      loading={editContextQuery.isLoading || instanceQuery.isLoading}
+      loading={
+        editContextQuery.isLoading ||
+        instanceQuery.isLoading ||
+        (!loadError && sheetKeysPending)
+      }
       loadError={loadError}
+      onRetry={handleRetry}
       commitError={commitError}
       isCommitting={isCommitting}
       canWrite={canWrite}

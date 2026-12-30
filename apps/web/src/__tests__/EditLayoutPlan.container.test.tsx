@@ -95,7 +95,24 @@ const keysInUseMock = jest.fn(async () => ({
   ],
 }));
 
-const query = <T,>(data: T) => ({ data, isLoading: false, error: null });
+const query = <T,>(data: T) => ({
+  data,
+  isLoading: false,
+  error: null,
+  refetch: jest.fn(),
+});
+
+// #1480: the connector instance query, overridable to fail.
+const instanceRefetch = jest.fn();
+const instanceQueryOk = () =>
+  query({
+    connectorInstance: {
+      id: "ci_1",
+      name: "Sheets connector",
+      capabilities: { read: true, write: true, delete: true },
+    },
+  });
+let instanceQuery: () => unknown = instanceQueryOk;
 const mutation = {
   mutateAsync: jest.fn(),
   mutate: jest.fn(),
@@ -127,14 +144,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
       patch: () => mutation,
     },
     connectorInstances: {
-      get: () =>
-        query({
-          connectorInstance: {
-            id: "ci_1",
-            name: "Sheets connector",
-            capabilities: { read: true, write: true, delete: true },
-          },
-        }),
+      get: () => instanceQuery(),
       runningJobs: () => query({ runningJobs: [] }),
     },
     layoutPlans: { interpret: () => mutation },
@@ -251,5 +261,54 @@ describe("EditLayoutPlanView (container) — an entity renamed since import (#14
         includeNumbered: true,
       })
     );
+  });
+});
+
+describe("EditLayoutPlanView (container) — the tab options wait for the key lookup (#1480)", () => {
+  beforeEach(() => {
+    currentEditContext = renamedEntityContext;
+  });
+  afterEach(() => {
+    currentEditContext = editContext;
+    instanceQuery = instanceQueryOk;
+  });
+
+  it("shows no entity options until the lookup resolves", async () => {
+    let resolveLookup!: (v: Awaited<ReturnType<typeof keysInUseMock>>) => void;
+    keysInUseMock.mockImplementationOnce(
+      () => new Promise((r) => (resolveLookup = r))
+    );
+    renderPage();
+    expect(await screen.findByText("Loading layout plan…")).toBeTruthy();
+    expect(
+      screen.queryByRole("combobox", { name: /Target entity/ })
+    ).toBeNull();
+
+    resolveLookup({ inUse: [] });
+    expect(
+      await screen.findByRole("combobox", { name: /Target entity/ })
+    ).toBeTruthy();
+  });
+
+  it("a failed connector query shows an error with Retry, not options built without the lookup", async () => {
+    keysInUseMock.mockClear();
+    instanceRefetch.mockClear();
+    instanceQuery = () => ({
+      data: undefined,
+      isLoading: false,
+      error: { message: "Connector lookup failed", code: "INTERNAL_ERROR" },
+      refetch: instanceRefetch,
+    });
+    renderPage();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Connector lookup failed"
+    );
+    expect(
+      screen.queryByRole("combobox", { name: /Target entity/ })
+    ).toBeNull();
+    expect(keysInUseMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(instanceRefetch).toHaveBeenCalled();
   });
 });

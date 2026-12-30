@@ -205,6 +205,23 @@ describe("EditLayoutPlanViewUI", () => {
   });
 
   // ── #689: no write on the instance → no editor ─────────────────────────
+  it("a load error offers Retry when the container can re-run the queries (#1480)", () => {
+    const onRetry = jest.fn();
+    render(
+      <EditLayoutPlanViewUI
+        {...baseProps}
+        editContext={null}
+        loadError={{ message: "Connector lookup failed", code: "X" }}
+        onRetry={onRetry}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Connector lookup failed"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it("renders a no-write-access notice instead of the editor without write", () => {
     const editContext = makeEditableContext();
     const regions = makeEditableDraftsFromContext(editContext);
