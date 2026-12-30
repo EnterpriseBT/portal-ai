@@ -7,7 +7,11 @@ import {
   ENTITY_OPTIONS,
   SAMPLE_REGIONS,
 } from "../utils/file-upload-fixtures.util";
-import type { RegionDraft } from "../../../modules/RegionEditor";
+import type {
+  EntityOption,
+  RegionDraft,
+  Workbook,
+} from "../../../modules/RegionEditor";
 
 const FIRST_SHEET_ID = DEMO_WORKBOOK.sheets[0].id;
 const FIRST_REGION = SAMPLE_REGIONS[0];
@@ -114,5 +118,62 @@ export const ServerError: Story = {
         "The interpreter service is temporarily unavailable. Please retry in a moment.",
       code: "INTERPRETER_UNAVAILABLE",
     },
+  },
+};
+
+// #1480: a second spreadsheet whose "Sheet1" key is taken in the organization.
+// Each tab's entity is labelled with the tab's name; "Sheet1" steps to the
+// workbook name plus the tab, and "Q3-Sales" gets a valid key of its own.
+const SHEET_ENTITY_WORKBOOK: Workbook = {
+  sheets: [
+    {
+      id: "sheet_0_sheet1",
+      name: "Sheet1",
+      rowCount: 3,
+      colCount: 2,
+      cells: [
+        ["email", "name"],
+        ["ada@example.com", "Ada"],
+        ["alan@example.com", "Alan"],
+      ],
+    },
+    {
+      id: "sheet_1_q3-sales",
+      name: "Q3-Sales",
+      rowCount: 3,
+      colCount: 2,
+      cells: [
+        ["region", "amount"],
+        ["West", 1200],
+        ["East", 900],
+      ],
+    },
+  ],
+};
+
+const SHEET_ENTITY_OPTIONS: EntityOption[] = [
+  { value: "q3_forecast_sheet1", label: "Sheet1", source: "staged" },
+  { value: "q3_sales", label: "Q3-Sales", source: "staged" },
+];
+
+const sheetEntityRegion: RegionDraft = {
+  id: "r_sheet1",
+  sheetId: "sheet_0_sheet1",
+  bounds: { startRow: 0, endRow: 2, startCol: 0, endCol: 1 },
+  headerAxes: ["row"],
+  segmentsByAxis: { row: [{ kind: "field", positionCount: 2 }] },
+  targetEntityDefinitionId: "q3_forecast_sheet1",
+  targetEntityLabel: "Sheet1",
+};
+
+export const SheetEntityOptions: Story = {
+  name: "Sheet entity options — tab names, with a taken Sheet1",
+  args: {
+    workbook: SHEET_ENTITY_WORKBOOK,
+    regions: [sheetEntityRegion],
+    activeSheetId: sheetEntityRegion.sheetId,
+    selectedRegionId: sheetEntityRegion.id,
+    serverError: null,
+    entityOptions: SHEET_ENTITY_OPTIONS,
   },
 };

@@ -105,3 +105,17 @@ export const ServerError: Story = {
     },
   },
 };
+
+/** #1480: the refusal when a region's entity key belongs to another connector. */
+export const KeyInUseByOtherConnector: Story = {
+  name: "Key in use by another connector — commit refused, naming it",
+  args: {
+    regions: POST_INTERPRET_REGIONS,
+    overallConfidence: 0.85,
+    serverError: {
+      message:
+        'The key "sheet1" is already used by the connector "Sales 2024". Pick another entity for this region, or create a new one.',
+      code: "CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR",
+    },
+  },
+};
