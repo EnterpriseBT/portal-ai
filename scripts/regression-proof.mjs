@@ -158,8 +158,8 @@ function reportStatus(root) {
   else say("git status is clean");
 }
 
-async function restore(root, builder) {
-  const out = await restoreAll(root, builder);
+async function restore(root, builder, libs) {
+  const out = await restoreAll(root, builder, libs);
   if (out.nothing) {
     say("nothing to restore");
   } else if (!out.ok) {
@@ -183,7 +183,7 @@ async function main() {
   const controller = new AbortController();
   const builder = makeBuilder(root, libs);
 
-  if (opts.restore) return restore(root, builder);
+  if (opts.restore) return restore(root, builder, libs);
 
   await assertNoRunningStack(root, { allow: opts.allowRunningStack });
   const base = resolveBase(root, { override: opts.base, fetch: opts.fetch });

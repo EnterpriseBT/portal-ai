@@ -20,6 +20,7 @@ import {
   ProofError,
   apiPorts,
   assertNoRunningStack,
+  buildArgs,
   buildCommand,
   STATE_FILE,
   classify,
@@ -1983,6 +1984,155 @@ test("a crash whose later lines look like supertest stays errored", () => {
     "}",
   ].join("\n");
   assert.equal(labelFor(message, [{}]), "errored on old source");
+});
+
+// Final review (#1483): states with nothing left, exact modes, corrupt and stale state
+
+const stateFileOf = (root) =>
+  path.join(git(root, "rev-parse", "--absolute-git-dir"), STATE_FILE);
+const writeStateFile = (root, state) =>
+  fs.writeFileSync(stateFileOf(root), JSON.stringify(state));
+
+test("a branch with tests but no source changes leaves no state file", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "regression-proof-"));
+  tmpRoots.push(root);
+  git(root, "init", "-q", "-b", "main");
+  write(root, "apps/web/src/sum.ts", "export const sum = 1;\n");
+  const mergeBase = commitAll(root, "base");
+  git(root, "update-ref", "refs/remotes/origin/main", mergeBase);
+  git(root, "checkout", "-q", "-b", "fix/5-tests-only");
+  write(root, "apps/web/src/__tests__/sum.test.ts", "test('x', () => {});\n");
+  commitAll(root, "tests only");
+  await runProof({
+    root,
+    baseRef: "origin/main",
+    mergeBase,
+    libraries: new Set(),
+    runner: () =>
+      okRun(root, [
+        {
+          file: "apps/web/src/__tests__/sum.test.ts",
+          cases: [{ name: "x", status: "passed" }],
+        },
+      ]),
+    builder: () => ({ ok: true }),
+  });
+  assert.ok(!stateExists(root));
+});
+
+test("--restore on a state with no entries and nothing pending clears it", async () => {
+  const { root, head } = fixRepo();
+  writeStateFile(root, { head, entries: [] });
+  const out = await restoreAll(root, async () => {
+    throw new Error("no build expected");
+  });
+  assert.equal(out.ok, true);
+  assert.ok(!stateExists(root));
+});
+
+test("with core.fileMode false, a chmod +x branch still ends at 0755", async () => {
+  const { root, mergeBase, head } = modeRepo((r) =>
+    fs.chmodSync(path.join(r, "apps/web/src/run.sh"), 0o755)
+  );
+  git(root, "config", "core.fileMode", "false");
+  const plan = plannedRevert(root, mergeBase);
+  await withRevertedSource(
+    root,
+    { mergeBase, head, revert: plan.revert },
+    async () => {
+      // What a checkout of the merge base could leave: the old mode.
+      fs.chmodSync(path.join(root, "apps/web/src/run.sh"), 0o644);
+    }
+  );
+  assert.equal(modeOf(root, "apps/web/src/run.sh"), 0o755);
+  assert.ok(!stateExists(root));
+});
+
+test("--restore names a corrupt state file and exits 4", async () => {
+  const { root } = fixRepo();
+  fs.writeFileSync(stateFileOf(root), "{");
+  await assert.rejects(
+    restoreAll(root, async () => ({ ok: true })),
+    (e) =>
+      e instanceof ProofError &&
+      e.exitCode === EXIT.RESTORE_FAILED &&
+      /corrupt/.test(e.message) &&
+      /git status/.test(e.message) &&
+      /regression-proof\.json/.test(e.message)
+  );
+});
+
+test("--restore turns a plain Error from the restore into exit 4", async () => {
+  const { root, head } = fixRepo();
+  // A pathspec git refuses: the final \`git status\` throws a plain Error.
+  writeStateFile(root, {
+    head,
+    entries: [{ file: ":(bogus)x", reverted: null, branch: null }],
+  });
+  await assert.rejects(
+    restoreAll(root, async () => ({ ok: true })),
+    (e) => e instanceof ProofError && e.exitCode === EXIT.RESTORE_FAILED
+  );
+});
+
+test("--restore drops pending dirs that aren't libraries here, then the state file", async () => {
+  const { root, head } = fixRepo();
+  writeStateFile(root, {
+    head,
+    entries: [],
+    rebuildPending: ["packages/gone", "apps/web"],
+  });
+  const built = [];
+  const out = await restoreAll(
+    root,
+    async (dirs) => {
+      built.push(dirs);
+      return { ok: true };
+    },
+    new Map([["apps/web", "@portalai/web"]])
+  );
+  assert.equal(out.ok, true);
+  assert.deepEqual(built, [["apps/web"]]);
+  assert.ok(!stateExists(root));
+
+  writeStateFile(root, {
+    head,
+    entries: [],
+    rebuildPending: ["packages/gone"],
+  });
+  const none = await restoreAll(
+    root,
+    async () => {
+      throw new Error("no build expected");
+    },
+    new Map()
+  );
+  assert.equal(none.ok, true);
+  assert.ok(!stateExists(root));
+});
+
+test("--restore refuses an unknown pending dir after HEAD moved, naming the head", async () => {
+  const { root, head } = fixRepo();
+  writeStateFile(root, {
+    head,
+    entries: [],
+    rebuildPending: ["packages/gone"],
+  });
+  commitAll(root, "later");
+  await assert.rejects(
+    restoreAll(root, async () => ({ ok: true }), new Map()),
+    (e) =>
+      e.exitCode === EXIT.RESTORE_FAILED &&
+      new RegExp(`[Cc]heck out ${head.slice(0, 8)}`).test(e.message)
+  );
+  assert.ok(stateExists(root));
+});
+
+test("buildArgs never emits --filter=undefined", () => {
+  assert.throws(
+    () => buildArgs(["packages/gone"], new Map()),
+    /packages\/gone/
+  );
 });
 
 // ── Harness ─────────────────────────────────────────────────────────────────

@@ -750,7 +750,19 @@ export function revertSource(root, { mergeBase, head, revert }) {
 
 function readState(root) {
   const file = statePath(root);
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  if (!fs.existsSync(file)) return null;
+  try {
+    const state = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!Array.isArray(state?.entries)) throw new Error("no entries list");
+    return state;
+  } catch (error) {
+    throw new ProofError(
+      `the state file ${file} is corrupt (${firstLine(error.message)}), so the script can't tell what it reverted. ` +
+        "Check `git status`: put any reverted source back with `git restore --source=HEAD --worktree -- <path>` " +
+        "(and remove files the branch deletes), then delete that file.",
+      EXIT.RESTORE_FAILED
+    );
+  }
 }
 
 function writeState(root, state) {
@@ -788,9 +800,12 @@ export function restoreSource(root) {
   const stateFile = statePath(root);
   const state = readState(root);
   if (!state) return null;
-  // Only a rebuild left: the source is back, so nothing here can be dirty
-  // or moved, and the caller rebuilds.
-  if (!state.entries.length) return state;
+  // No paths left: the source is back, so nothing here can be dirty or
+  // moved. The caller rebuilds if a rebuild is pending; else nothing's left.
+  if (!state.entries.length) {
+    if (!state.rebuildPending?.length) fs.rmSync(stateFile);
+    return state;
+  }
   const now = git(root, ["rev-parse", "HEAD"]);
   if (now !== state.head) {
     throw new ProofError(
@@ -804,7 +819,15 @@ export function restoreSource(root) {
   const edited = [];
   for (const e of state.entries) {
     const current = blobOnDisk(root, e.file);
-    if (onDiskIs(root, current, e.branch)) continue; // already the branch's version
+    // Already the branch's version: exactly, or as git sees it when that
+    // can't be the reverted version too (a mode-only change under
+    // core.fileMode=false is always restored, to put the mode back).
+    if (
+      current === e.branch ||
+      (onDiskIs(root, current, e.branch) &&
+        !onDiskIs(root, e.reverted, e.branch))
+    )
+      continue;
     if (!onDiskIs(root, current, e.reverted)) edited.push(e);
     else if (e.branch === null) toRemove.push(e.file);
     else toRestore.push(e.file);
@@ -812,6 +835,9 @@ export function restoreSource(root) {
   try {
     for (const file of toRemove) removeFile(root, file);
     restorePaths(root, "HEAD", toRestore);
+    for (const e of state.entries) {
+      if (toRestore.includes(e.file)) setExecBit(root, e.file, e.branch);
+    }
   } catch (error) {
     throw new ProofError(
       `couldn't restore the branch's source: ${firstLine(error.message)}`,
@@ -848,9 +874,25 @@ export function restoreSource(root) {
       EXIT.RESTORE_FAILED
     );
   }
-  if (state.rebuildPending) writeState(root, { ...state, entries: [] });
+  if (state.rebuildPending?.length) writeState(root, { ...state, entries: [] });
   else fs.rmSync(stateFile);
   return state;
+}
+
+/**
+ * Sets a restored regular file's exec bits to its tree entry's mode, as a
+ * fresh checkout would: git may leave the old mode when core.fileMode=false.
+ */
+function setExecBit(root, file, entry) {
+  const mode = entry?.split(" ")[0];
+  if (mode !== "100755" && mode !== "100644") return;
+  const full = path.join(root, file);
+  const stat = fs.lstatSync(full);
+  if (!stat.isFile()) return;
+  const current = stat.mode & 0o777;
+  const wanted =
+    mode === "100755" ? current | ((current & 0o444) >> 2) : current & ~0o111;
+  if (wanted !== current) fs.chmodSync(full, wanted);
 }
 
 /**
@@ -858,10 +900,37 @@ export function restoreSource(root) {
  * pending, even when the source was already back. Resolves to `{ ok }`, or
  * `{ ok: false, command }` with the build command to run by hand.
  */
-export async function restoreAll(root, builder) {
-  const state = restoreSource(root);
+export async function restoreAll(root, builder, libraries) {
+  let state;
+  try {
+    state = restoreSource(root);
+  } catch (error) {
+    if (error instanceof ProofError) throw error;
+    throw new ProofError(
+      `couldn't restore the branch's source: ${firstLine(error.message ?? String(error))}`,
+      EXIT.RESTORE_FAILED
+    );
+  }
   if (!state) return { ok: true, nothing: true };
-  const dirs = state.rebuildPending ?? [];
+  let dirs = state.rebuildPending ?? [];
+  if (libraries && dirs.length) {
+    const unknown = dirs.filter((d) => !libraries.has(d));
+    const now = git(root, ["rev-parse", "HEAD"]);
+    if (unknown.length && now !== state.head) {
+      throw new ProofError(
+        `${unknown.join(", ")} isn't a library package at ${now.slice(0, 8)}, and HEAD moved from ${state.head.slice(0, 8)} since the run. ` +
+          `Check out ${state.head.slice(0, 8)}, then run \`npm run regression-proof -- --restore\`.`,
+        EXIT.RESTORE_FAILED
+      );
+    }
+    // Not a library in this checkout: nothing of it to rebuild.
+    dirs = dirs.filter((d) => libraries.has(d));
+    if (!dirs.length) {
+      fs.rmSync(statePath(root));
+      return { ok: true, rebuilt: [] };
+    }
+    writeState(root, { ...state, entries: [], rebuildPending: dirs });
+  }
   if (dirs.length && !entriesRemain(root)) {
     const built = await builder(dirs);
     if (!built.ok)
@@ -873,6 +942,13 @@ export async function restoreAll(root, builder) {
 
 /** The turbo build for these library dirs (`names`: dir → package name). */
 export function buildArgs(dirs, names) {
+  const unknown = dirs.filter((d) => !names.get(d));
+  if (unknown.length) {
+    throw new ProofError(
+      `${unknown.join(", ")} isn't a library package in this checkout, so there's nothing to build`,
+      EXIT.RESTORE_FAILED
+    );
+  }
   return [
     "turbo",
     "run",
