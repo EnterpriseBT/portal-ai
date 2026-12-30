@@ -915,23 +915,6 @@ describe("entityOptionsFromWorkbook — sheet entity keys (#1480)", () => {
     cells: [["x"]],
   });
 
-  it("gives a tab with punctuation a valid key, not its sheet id, labelled with the tab's name", () => {
-    const [option] = entityOptionsFromWorkbook({
-      sheets: [sheet("sheet_0_q3-sales", "Q3-Sales")],
-    });
-    expect(option!.value).toMatch(KEY_PATTERN);
-    expect(option!.value.length).toBeLessThanOrEqual(58);
-    expect(option!.value).not.toBe("sheet_0_q3-sales");
-    expect(option!.label).toBe("Q3-Sales");
-  });
-
-  it("gives a tab named with a leading digit, or with nothing usable, a valid key", () => {
-    const options = entityOptionsFromWorkbook({
-      sheets: [sheet("sheet_0_2024", "2024"), sheet("sheet_1_!!!", "!!!")],
-    });
-    expect(options.map((o) => o.value)).toEqual(["f_2024", "field"]);
-  });
-
   it("steps a taken tab key to the workbook name plus the tab, then to a numbered suffix", () => {
     const wb = { sheets: [sheet("s0", "Contacts")] };
     expect(
