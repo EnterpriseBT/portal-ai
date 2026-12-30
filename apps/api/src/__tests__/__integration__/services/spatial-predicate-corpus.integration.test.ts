@@ -135,6 +135,69 @@ describe("the spatial shape corpus (#1470)", () => {
     expect(SpatialPredicateCheckService.joinsAllowed()).toBe(true);
   });
 
+  /** The boot check run inside a transaction that `setup` changes first,
+   *  rolled back after, so the change never outlives the test. */
+  async function checkWith(setup: string[]) {
+    let probe: Awaited<
+      ReturnType<typeof SpatialPredicateCheckService.checkAtBoot>
+    > | null = null;
+    await db
+      .transaction(async (tx) => {
+        for (const statement of setup) await tx.execute(sql.raw(statement));
+        probe = await SpatialPredicateCheckService.checkAtBoot(
+          async (statement) =>
+            (await tx.execute(sql.raw(statement))) as unknown as unknown[]
+        );
+        throw new Error("__rollback__");
+      })
+      .catch((err: Error) => {
+        if (err.message !== "__rollback__") throw err;
+      });
+    return probe!;
+  }
+
+  it.each(["_finite", "_kind"])(
+    "keeps joins barriered while a wide table's geometry column lacks its %s check",
+    async (missing) => {
+      const table = `er__probe_${Date.now()}`;
+      const checks: Record<string, string> = {
+        _finite: `CHECK (ST_IsEmpty(g) OR TRUE)`,
+        _kind: `CHECK (portalai_supported_shape(g))`,
+      };
+      const probe = await checkWith([
+        `CREATE TABLE "${table}" (g geometry(Geometry, 4326))`,
+        ...Object.entries(checks)
+          .filter(([suffix]) => suffix !== missing)
+          .map(
+            ([suffix, check]) =>
+              `ALTER TABLE "${table}" ADD CONSTRAINT "${table}__probe${suffix}" ${check}`
+          ),
+      ]);
+      expect(probe).toMatchObject({ ok: false });
+      expect((probe as { reason: string }).reason).toMatch(/column/);
+      expect(SpatialPredicateCheckService.joinsAllowed()).toBe(false);
+    }
+  );
+
+  it("passes while every wide table's geometry column has both its checks", async () => {
+    const table = `er__probe_${Date.now()}`;
+    const probe = await checkWith([
+      `CREATE TABLE "${table}" (g geometry(Geometry, 4326))`,
+      `ALTER TABLE "${table}" ADD CONSTRAINT "${table}__probe_finite" CHECK (ST_IsEmpty(g) OR TRUE)`,
+      `ALTER TABLE "${table}" ADD CONSTRAINT "${table}__probe_kind" CHECK (portalai_supported_shape(g))`,
+    ]);
+    expect(probe).toMatchObject({ ok: true });
+  });
+
+  it("keeps joins barriered when the database's shape rule holds a kind it should refuse", async () => {
+    const probe = await checkWith([
+      `CREATE OR REPLACE FUNCTION portalai_supported_shape(g geometry) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT g IS NOT NULL OR NULL $$`,
+    ]);
+    expect(probe).toMatchObject({ ok: false });
+    expect((probe as { reason: string }).reason).toMatch(/refuse/);
+    expect(SpatialPredicateCheckService.joinsAllowed()).toBe(false);
+  });
+
   it.each([
     [
       "infinite",
