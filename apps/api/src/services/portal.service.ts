@@ -410,6 +410,103 @@ export function endsOnSelfContainedBlocks({
   );
 }
 
+/** The steps a turn has run, as the SDK hands them to its hooks. */
+type TurnSteps = ReadonlyArray<{
+  toolCalls?: ReadonlyArray<{ toolName: string }>;
+  toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
+}>;
+
+/** The display block a tool result draws, if any. Arrays included: a bare row
+ *  array renders as a table, exactly as handleToolResult passes it. */
+function displayOf(result: { toolName: string; output: unknown }) {
+  if (result.output === null || typeof result.output !== "object") return null;
+  return resolveDisplayBlock(
+    result.toolName,
+    result.output as Record<string, unknown>
+  );
+}
+
+/**
+ * #1489: whether a step started a bulk job. It asks for the progress card
+ * the user sees, so the card and the turn's end can't disagree, and a new
+ * bulk tool is covered by its result's shape. A refused start draws no card.
+ */
+function startedJob(step: TurnSteps[number]): boolean {
+  return step.toolResults.some(
+    (r) => displayOf(r)?.block.type === "bulk-job-progress"
+  );
+}
+
+/**
+ * #1489: a step that started a bulk job ends the turn. The tool returns
+ * before the job runs, so nothing in the turn can know how it ends, yet with
+ * another step the model said it had finished without failures, and wrote to
+ * the record itself. The card and the job's report tell the user instead.
+ *
+ * A call beside it that drew no block (refused, failed or a plain value) is
+ * hidden in the chat, so the model gets one closing step to explain it, in
+ * which {@link gateTools} refuses every tool.
+ */
+export function endsOnStartedJob({ steps }: { steps: TurnSteps }): boolean {
+  const last = steps[steps.length - 1];
+  if (!last) return false;
+  if (steps.slice(0, -1).some(startedJob)) return true;
+  const calls = last.toolCalls?.length ?? last.toolResults.length;
+  return (
+    startedJob(last) &&
+    last.toolResults.filter((r) => displayOf(r) !== null).length === calls
+  );
+}
+
+/** #1489: one turn's flag, set when the step after a started job begins. */
+export interface TurnToolGate {
+  closed: boolean;
+}
+
+/**
+ * #1489: wrap each tool so a closed gate refuses it without running it. The
+ * SDK's own `toolChoice: "none"` isn't used: the Bedrock provider answers it
+ * by dropping every tool result from the conversation, the refusal the
+ * closing step has to explain included.
+ */
+export function gateTools<T extends Record<string, unknown>>(
+  tools: T,
+  gate: TurnToolGate
+): T {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, tool]) => {
+      const execute = (tool as { execute?: unknown } | null)?.execute;
+      if (typeof execute !== "function") return [name, tool];
+      return [
+        name,
+        {
+          ...(tool as object),
+          execute: (input: unknown, options: unknown) =>
+            gate.closed
+              ? {
+                  error:
+                    "A background job has started, so no other tool can run in this turn.",
+                  code: ApiCode.PORTAL_TURN_CLOSED_BY_JOB,
+                }
+              : (execute as (i: unknown, o: unknown) => unknown).call(
+                  tool,
+                  input,
+                  options
+                ),
+        },
+      ];
+    })
+  ) as T;
+}
+
+/** #1489: the closing step's only instruction about the step before it. */
+export const STARTED_JOB_REMINDER =
+  "A background job has started and its outcome isn't known yet. Don't say " +
+  "it finished, succeeded or failed: the user follows it on its card, which " +
+  "is already on screen. No tool can run now. In one or two sentences, " +
+  "explain only the other results from that step, including any that were " +
+  "refused or failed.";
+
 /**
  * The reminder sent with the step after a result that
  * rendered a block (#1102). Walks saw the agent list the invitations or rows
@@ -560,16 +657,17 @@ export function cancellableStepPrep<A, R>(
  * naming those tools. The turn carries on, so a table can still be charted.
  * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
  * reminders follow the step's messages ({@link stepReminderMessage}).
+ *
+ * #1489: the step after a started bulk job closes `gate` and gets
+ * {@link STARTED_JOB_REMINDER} in their place, since both invite what that
+ * step must not do: answer from the job's card, or call another tool.
  */
-export function narrationStepPrep() {
+export function narrationStepPrep(gate?: TurnToolGate) {
   return ({
     steps,
     messages,
   }: {
-    steps: ReadonlyArray<{
-      toolCalls?: ReadonlyArray<{ toolName: string }>;
-      toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
-    }>;
+    steps: TurnSteps;
     messages: ModelMessage[];
   }): { messages: ModelMessage[] } => {
     const earlier = hasEarlierToolResults(messages);
@@ -583,16 +681,14 @@ export function narrationStepPrep() {
     });
     const last = steps[steps.length - 1];
     if (!last) return withReminders([NEXT_TOOL_REMINDER]);
+    if (steps.some(startedJob)) {
+      if (gate) gate.closed = true;
+      return withReminders([STARTED_JOB_REMINDER]);
+    }
     // A failed call has no result, so count calls, not results.
     const calls = last.toolCalls?.length ?? last.toolResults.length;
-    // Arrays included: resolveDisplayBlock renders a bare row array as a
-    // table, exactly as handleToolResult passes it.
     const shown = last.toolResults.flatMap((r) => {
-      if (r.output === null || typeof r.output !== "object") return [];
-      const display = resolveDisplayBlock(
-        r.toolName,
-        r.output as Record<string, unknown>
-      );
+      const display = displayOf(r);
       return display
         ? [
             {
@@ -1666,7 +1762,11 @@ export class PortalService {
       ),
       AiModelSelectionService.forCall(organizationId, "agent"),
     ]);
-    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(builtTools);
+    // #1489: closed once this turn has started a bulk job.
+    const gate: TurnToolGate = { closed: false };
+    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(
+      gateTools(builtTools, gate)
+    );
 
     // The agent runs on the `agent` model role (#1172): the AI service picks
     // the model, timeouts and retries, and logs the turn's usage. The stream
@@ -1682,8 +1782,8 @@ export class PortalService {
       ],
       messages,
       tools: analyticsTools,
-      stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
-      prepareStep: cancellableStepPrep(narrationStepPrep(), async () => {
+      stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks, endsOnStartedJob],
+      prepareStep: cancellableStepPrep(narrationStepPrep(gate), async () => {
         // #1244: a cancel this instance missed on the channel stops the
         // turn before its next model call.
         const by = await cancelFlag();

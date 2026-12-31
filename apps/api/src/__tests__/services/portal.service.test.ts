@@ -4641,3 +4641,167 @@ describe("a cancelled answer in history and replay (#1244)", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// A started bulk job closes the turn (#1489)
+// ---------------------------------------------------------------------------
+
+/**
+ * Read through the options `streamResponse` hands the AI service, never
+ * through the new helpers: these cases are the bug's regression proof, and an
+ * import the pre-fix source lacks would fail the whole file instead.
+ */
+describe("PortalService.streamResponse closes the turn on a started bulk job (#1489)", () => {
+  type Call = { toolName: string; output?: unknown; failed?: true };
+  type Step = {
+    toolCalls: { toolName: string }[];
+    toolResults: { toolName: string; output: unknown }[];
+  };
+  type TurnOptions = {
+    stopWhen: ((o: { steps: Step[] }) => boolean)[];
+    prepareStep: (o: {
+      steps: Step[];
+      messages: unknown[];
+    }) => Promise<{ messages: { content: { text: string }[] }[] }>;
+    tools: Record<string, { execute?: (i: unknown, o: unknown) => unknown }>;
+  };
+
+  const started = (toolName = "transform_entity_records"): Call => ({
+    toolName,
+    output: {
+      jobId: "job-1",
+      message: "Importing 1 records. ETA 1s.",
+      blockKind: "bulk-job-progress",
+      blockContent: { jobId: "job-1", expectedRecords: 1 },
+    },
+  });
+  const refused: Call = {
+    toolName: "transform_entity_records",
+    output: { error: "Locked by a running job", code: "ENTITY_LOCKED_BY_JOB" },
+  };
+  const table: Call = { toolName: "sql_query", output: { rows: [{ n: 1 }] } };
+  const plain: Call = { toolName: "current_time", output: { now: "12:00" } };
+  const threw: Call = { toolName: "sql_query", failed: true };
+
+  const step = (...calls: Call[]): Step => ({
+    toolCalls: calls.map(({ toolName }) => ({ toolName })),
+    toolResults: calls
+      .filter((c) => !c.failed)
+      .map(({ toolName, output }) => ({ toolName, output })),
+  });
+
+  const turnOptions = async (
+    tools: Record<string, unknown> = {}
+  ): Promise<TurnOptions> => {
+    mockBuildAnalyticsTools.mockResolvedValue(tools);
+    mockFindById_portal.mockResolvedValue(PORTAL);
+    mockCreate_message.mockResolvedValue({ id: "msg-assistant" });
+    mockStreamText.mockReturnValue({
+      fullStream: makeStream([{ type: "finish" }]),
+    });
+    await PortalService.streamResponse({
+      portalId: PORTAL_ID,
+      messages: [],
+      stationContext: {
+        stationId: STATION_ID,
+        stationName: "Sales Station",
+        entities: ENTITIES,
+        entityGroups: [],
+        effectiveToolPacks: ["data_query"],
+        unentitledToolPacks: [],
+        attachments: {
+          views: { attached: 1, readable: 1 },
+          connectors: { attached: 1, readable: 1 },
+        },
+      } as any,
+      organizationId: ORG_ID,
+      userId: USER_ID,
+      sse: makeSse() as any,
+    });
+    return mockAiStream.mock.calls.at(-1)![0] as unknown as TurnOptions;
+  };
+
+  /** Whether the turn stops after `steps`, by any condition it was given. */
+  const stopsAfter = async (...steps: Step[]) =>
+    (await turnOptions()).stopWhen
+      .filter((condition) => typeof condition === "function")
+      .some((condition) => condition({ steps }) === true);
+
+  it.each([
+    "transform_entity_records",
+    "bulk_geocode_records",
+    "bulk_action_start",
+  ])("stops after %s starts a job", async (toolName) => {
+    expect(await stopsAfter(step(started(toolName)))).toBe(true);
+  });
+
+  it.each([
+    ["a table the user sees", [started(), table]],
+    ["a second started job", [started(), started("bulk_geocode_records")]],
+  ])("stops after a job started beside %s", async (_name, calls) => {
+    expect(await stopsAfter(step(...calls))).toBe(true);
+  });
+
+  it("carries on after a start that was refused", async () => {
+    expect(await stopsAfter(step(refused))).toBe(false);
+  });
+
+  it("gives one closing step to a refusal, an error or a value the chat hides", async () => {
+    for (const other of [refused, threw, plain]) {
+      const opening = step(started(), other);
+      expect(await stopsAfter(opening)).toBe(false);
+      // The closing step is the last, whatever it did.
+      expect(await stopsAfter(opening, step())).toBe(true);
+      expect(await stopsAfter(opening, step(plain))).toBe(true);
+    }
+  });
+
+  it("refuses every tool in the closing step, without running it", async () => {
+    const execute = jest.fn(async () => ({ success: true }));
+    const { prepareStep, tools } = await turnOptions({
+      entity_record_update: { execute },
+      provider_tool: { type: "provider" },
+    });
+    expect(tools.provider_tool).toEqual({ type: "provider" });
+    const update = () =>
+      tools.entity_record_update.execute!({}, { toolCallId: "tc-1" });
+
+    await prepareStep({ steps: [], messages: [] });
+    await prepareStep({ steps: [step(refused)], messages: [] });
+    expect(await update()).toEqual({ success: true });
+    expect(execute).toHaveBeenCalledTimes(1);
+
+    await prepareStep({ steps: [step(started(), refused)], messages: [] });
+    expect(await update()).toMatchObject({ code: "PORTAL_TURN_CLOSED_BY_JOB" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the closing step the outcome is unknown, and doesn't ask for an answer from the card", async () => {
+    const { prepareStep } = await turnOptions();
+    const { messages } = await prepareStep({
+      steps: [step(started(), refused)],
+      messages: [],
+    });
+    const text = messages
+      .at(-1)!
+      .content.map((c) => c.text)
+      .join("\n");
+    expect(text).toMatch(/outcome isn't known/);
+    expect(text).toMatch(/refused/);
+    expect(text).not.toContain("already on screen as a block");
+    expect(text).not.toContain(NEXT_TOOL_REMINDER);
+  });
+
+  it("keeps one turn's closed tools from closing another's", async () => {
+    const execute = jest.fn(async () => ({ success: true }));
+    const first = await turnOptions({ entity_record_update: { execute } });
+    const second = await turnOptions({ entity_record_update: { execute } });
+    await first.prepareStep({
+      steps: [step(started(), refused)],
+      messages: [],
+    });
+    expect(await second.tools.entity_record_update.execute!({}, {})).toEqual({
+      success: true,
+    });
+  });
+});

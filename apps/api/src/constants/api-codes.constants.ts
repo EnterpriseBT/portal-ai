@@ -1138,6 +1138,9 @@ export enum ApiCode {
   /** #846: the AI SDK refused a tool call's input against the tool's schema
    *  before it ran; the message is the schema's reason. */
   TOOL_INPUT_INVALID = "TOOL_INPUT_INVALID",
+  /** #1489: the turn has started a bulk job, so it can only explain itself:
+   *  the tool didn't run. Typed tool result. */
+  PORTAL_TURN_CLOSED_BY_JOB = "PORTAL_TURN_CLOSED_BY_JOB",
   /** A tool named a column its entity doesn't have, or one of the wrong
    *  kind. The message lists the entity's column keys, so the agent uses a
    *  real one rather than guessing again (#1232). Typed tool result. */
