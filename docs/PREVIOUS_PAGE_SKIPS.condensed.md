@@ -39,12 +39,81 @@ Run `npm run test:unit -- --testPathPattern PaginationToolbar` in `apps/web`, th
 
 ## Smoke (manual, against your dev stack)
 
-Slot 6: web on http://localhost:3060. Use an entity with at least 50 records, 10 per page.
+Slot 6: web on http://localhost:3060.
 
-1. On the entity's records page, press **Next** three times, then **Previous** three times. The label reads 4, 3, 2, 1, each page shows the rows it showed on the way out, and Previous is disabled only on page 1.
-2. Press **Last**, **Previous** twice, then **Next** twice. The label counts down two and back up to the last page, with matching rows, and Next is disabled only on the last page.
-3. Repeat step 1 on the records page of a view over that entity.
-4. On a list that pages by offset (for example Entities), Next and Previous still work.
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**Verdict: proven.** Base `origin/main`, merge base `47215cd3`. Command: `npm run regression-proof -- --base origin/main`
+
+| Test | Result |
+|---|---|
+| `apps/web/src/__tests__/PaginationToolbar.test.tsx` › usePagination — keyset mode (#433) under StrictMode steps back one page at a time to page 1 | caught |
+| `apps/web/src/__tests__/PaginationToolbar.test.tsx` › usePagination — keyset mode (#433) under StrictMode steps forward one page at a time back to the last page | caught |
+
+125 other cases in these files passed on both sources.
+
+`apps/web/src/__tests__/PaginationToolbar.test.tsx` › usePagination — keyset mode (#433) under StrictMode steps back one page at a time to page 1, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 3
++ Received  + 3
+
+  Array [
+    Object {
+      "cursor": "cur-2",
+-     "page": 3,
++     "page": 2,
+    },
+    Object {
+      "cursor": "cur-1",
+-     "page": 2,
++     "page": 0,
+    },
+    Object {
+      "cursor": undefined,
+-     "page": 1,
++     "page": -2,
+… (6 more lines)
+```
+
+`apps/web/src/__tests__/PaginationToolbar.test.tsx` › usePagination — keyset mode (#433) under StrictMode steps forward one page at a time back to the last page, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 2
++ Received  + 2
+
+  Array [
+    Object {
+      "cursor": "inv-1",
+-     "page": 3,
++     "page": 4,
+    },
+    Object {
+      "cursor": undefined,
+-     "page": 4,
++     "page": 6,
+    },
+  ]
+    at Object.<anonymous> (apps/web/src/__tests__/PaginationToolbar.test.tsx:1358:20)
+    at new Promise (<anonymous>)
+    at runNextTicks (node:internal/process/task_queues:64:5)
+… (1 more lines)
+```
+
+### Walkthrough
+
+Use an entity with at least 50 records, 10 per page.
+
+- [ ] On the entity's records page, press **Next** three times, then **Previous** three times. The label reads 4, 3, 2, 1, each page shows the rows it showed on the way out, and Previous is disabled only on page 1.
+- [ ] Press **Last**, **Previous** twice, then **Next** twice. The label counts down two and back up to the last page, with matching rows, and Next is disabled only on the last page.
+- [ ] Repeat the first step on the records page of a view over that entity.
+- [ ] On a list that pages by offset (for example Entities), Next and Previous still work.
 
 ## Out of scope
 
