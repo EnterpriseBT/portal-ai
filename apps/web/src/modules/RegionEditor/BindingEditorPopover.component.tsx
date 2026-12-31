@@ -207,7 +207,13 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
   const isReference = columnDefinitionType
     ? REFERENCE_TYPES.has(columnDefinitionType)
     : false;
-  const hasErrors = Object.keys(errors).length > 0;
+  // #1481: a synthetic binding's key comes from its name, so a blank name
+  // would apply nothing while the key showed blank.
+  const nameError =
+    nameField && !isExcluded && !(draft.sourceField ?? "").trim()
+      ? "Name is required."
+      : undefined;
+  const hasErrors = Object.keys(errors).length > 0 || !!nameError;
   const { state: bindingState, meta: stateMeta } = bindingStateMeta(
     draft,
     errors
@@ -299,7 +305,9 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
               value={draft.sourceField ?? ""}
               onChange={(e) => handleNameChange(e.target.value)}
               disabled={isExcluded}
-              helperText={nameField.helperText}
+              error={!!nameError}
+              helperText={nameError ?? nameField.helperText}
+              slotProps={{ htmlInput: { "aria-invalid": !!nameError } }}
               fullWidth
             />
           )}

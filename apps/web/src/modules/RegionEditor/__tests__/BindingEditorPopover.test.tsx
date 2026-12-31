@@ -479,6 +479,29 @@ describe("BindingEditorPopoverUI — a synthetic binding's key comes from its na
     }
   );
 
+  test.each(cases)(
+    "$kind: a cleared name is required, and Apply is blocked until it's filled",
+    async ({ nameLabel, initial }) => {
+      const user = userEvent.setup();
+      render(<Harness initial={initial} nameLabel={nameLabel} />);
+      const name = screen.getByRole("textbox", {
+        name: new RegExp(`^${nameLabel}`),
+      });
+      const apply = screen.getByRole("button", { name: "Apply" });
+      expect(apply).toBeEnabled();
+
+      await user.clear(name);
+      expect(name).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText("Name is required.")).toBeInTheDocument();
+      expect(apply).toBeDisabled();
+      await expectNoAxeViolations(document.body);
+
+      await user.type(name, "Captured At");
+      expect(name).toHaveAttribute("aria-invalid", "false");
+      expect(apply).toBeEnabled();
+    }
+  );
+
   test("a column binding's key stays editable", () => {
     const { onChange } = setup({
       draft: { ...baseBinding, normalizedKey: "email" },
