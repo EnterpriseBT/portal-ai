@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from "react";
 
+import TextField from "@mui/material/TextField";
+import Autocomplete from "@mui/material/Autocomplete";
+import Typography from "@mui/material/Typography";
 import {
   CuratedViewCreateRequestBodySchema,
+  CuratedViewKeySchema,
   CuratedViewUpdateRequestBodySchema,
   type CuratedViewCreateRequestBody,
   type CuratedViewFilterSqlPreviewResponsePayload,
@@ -10,9 +14,6 @@ import {
   type FilterExpression,
   type ResolvedColumn,
 } from "@portalai/core/contracts";
-import TextField from "@mui/material/TextField";
-import Autocomplete from "@mui/material/Autocomplete";
-import Typography from "@mui/material/Typography";
 import {
   type ActionGate,
   Button,
@@ -21,6 +22,7 @@ import {
   pendingGate,
   Stack,
 } from "@portalai/core/ui";
+import { labelToKey, suffixReservedKey } from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import { AdvancedFilterBuilder } from "./AdvancedFilterBuilder.component";
@@ -42,6 +44,10 @@ import {
 } from "../utils/form-validation.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../utils/use-label-key.util";
 import { curatedViewUpdateBody } from "../utils/curated-view-update-body.util";
 import { useActionGate } from "../utils/use-action-gate.util";
 import { ModelAttributionLabel } from "./ModelAttributionLabel.component";
@@ -57,6 +63,14 @@ interface FieldMappingOption {
   id: string;
   label: string;
 }
+
+/** #1481: a view's key from its label, with `_view` on a reserved name. */
+const viewKeyFromLabel = (label: string) =>
+  suffixReservedKey(
+    labelToKey(label),
+    (key) => !CuratedViewKeySchema.safeParse(key).success,
+    "_view"
+  );
 
 /** #644: a view filters rows with the builder or with SQL, never both. */
 export type FilterMode = "builder" | "sql";
@@ -140,6 +154,20 @@ export const CuratedViewEditorUI: React.FC<CuratedViewEditorUIProps> = ({
   columnsReady,
 }) => {
   const labelRef = useDialogAutoFocus(true);
+  const labelKey = useLabelKey({
+    resetToken: mode,
+    locked: mode !== "create",
+    derive: viewKeyFromLabel,
+  });
+  const handleLabelChange = (value: string) => {
+    onLabelChange(value);
+    const key = labelKey.keyForLabel(value);
+    if (key !== undefined) onKeyChange(key);
+  };
+  const handleKeyChange = (value: string) => {
+    labelKey.keyEdited(value);
+    onKeyChange(value);
+  };
   const selectedOptions = fieldMappingOptions.filter((o) =>
     selectedFieldMappingIds.includes(o.id)
   );
@@ -199,7 +227,7 @@ export const CuratedViewEditorUI: React.FC<CuratedViewEditorUIProps> = ({
           inputRef={labelRef}
           label="Label"
           value={label}
-          onChange={(e) => onLabelChange(e.target.value)}
+          onChange={(e) => handleLabelChange(e.target.value)}
           onBlur={blurUnlessDialogControl(onLabelBlur)}
           error={touched.label && !!errors.label}
           helperText={touched.label && errors.label}
@@ -213,12 +241,14 @@ export const CuratedViewEditorUI: React.FC<CuratedViewEditorUIProps> = ({
           <TextField
             label="Key"
             value={keyValue}
-            onChange={(e) => onKeyChange(e.target.value)}
+            onChange={(e) => handleKeyChange(e.target.value)}
             onBlur={blurUnlessDialogControl(onKeyBlur)}
             error={touched.key && !!errors.key}
             helperText={
               (touched.key && errors.key) ||
-              "The queryable name for this view (unique per organization)."
+              (labelKey.following
+                ? KEY_FOLLOWS_LABEL_HELPER
+                : "The queryable name for this view (unique per organization).")
             }
             slotProps={{
               htmlInput: { "aria-invalid": touched.key && !!errors.key },

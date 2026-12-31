@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 
 import { UnitDialogUI } from "../components/UnitDialog.component";
+import { editKeyThenLabel, typeLabel } from "./key-follows-label.play";
 
 /** Adding or renaming an organization's unit (#1349), from Settings → Units
  *  or from a number column's unit picker. */
@@ -23,6 +24,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Add: Story = {};
+
+/** #1481: typing "2024 Café Sales" fills in `f_2024_cafe_sales`. */
+export const KeyFollowsName: Story = { play: typeLabel(/^Name/) };
+
+/** #1481: after the key is edited, more typing in the name leaves it alone. */
+export const KeyEdited: Story = {
+  play: editKeyThenLabel(/^Name/, /^Key/),
+};
 
 /** Renaming: the key can't change. */
 export const Rename: Story = {
@@ -46,6 +55,7 @@ export const KeyTaken: Story = {
       code: "UNIT_KEY_TAKEN",
     },
   },
+  play: typeLabel(/^Name/, "Desk"),
 };
 
 export const Saving: Story = { args: { isPending: true } };

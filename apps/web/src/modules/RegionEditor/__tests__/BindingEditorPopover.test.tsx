@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom";
+import React from "react";
 import { jest } from "@jest/globals";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -219,7 +220,11 @@ describe("BindingEditorPopoverUI — synthetic locator (pivot / cellValueField)"
     });
     const input = screen.getByLabelText(/axis name/i);
     fireEvent.change(input, { target: { value: "captured_at" } });
-    expect(onChange).toHaveBeenCalledWith({ sourceField: "captured_at" });
+    // #1481: the key still follows the name, so it changes with it.
+    expect(onChange).toHaveBeenCalledWith({
+      sourceField: "captured_at",
+      normalizedKey: "captured_at",
+    });
   });
 
   test("autofocuses the nameField input after the popover opens", async () => {
@@ -367,5 +372,146 @@ describe("BindingEditorPopoverUI — roles (#795)", () => {
       { withTheme: true }
     );
     await expectNoAxeViolations(await screen.findByRole("dialog"));
+  });
+});
+
+// #1481: a pivot axis or cell-value binding has nowhere to store a key
+// override, so its key is read-only and always the one the import derives
+// from the name. A column binding still takes an override.
+describe("BindingEditorPopoverUI — a synthetic binding's key comes from its name (#1481)", () => {
+  /** Holds the draft as ReviewStep does. */
+  const Harness = ({
+    initial,
+    nameLabel,
+    onChange = () => undefined,
+  }: {
+    initial: ColumnBindingDraft;
+    nameLabel: string;
+    onChange?: (patch: Partial<ColumnBindingDraft>) => void;
+  }) => {
+    const [draft, setDraft] = React.useState(initial);
+    return (
+      <BindingEditorPopoverUI
+        open
+        anchorEl={document.body}
+        binding={initial}
+        draft={draft}
+        errors={{}}
+        serverError={null}
+        columnDefinitionSearch={makeSearchStub()}
+        nameField={{ label: nameLabel }}
+        onChange={(patch) => {
+          onChange(patch);
+          setDraft((d) => ({ ...d, ...patch }));
+        }}
+        onApply={jest.fn()}
+        onCancel={jest.fn()}
+      />
+    );
+  };
+
+  const cases = [
+    {
+      kind: "a pivot axis",
+      nameLabel: "Axis name",
+      initial: {
+        ...baseBinding,
+        sourceLocator: "pivot:pivot-1",
+        sourceField: "timestamp",
+        normalizedKey: "timestamp",
+      },
+    },
+    {
+      kind: "a cell-value binding",
+      nameLabel: "Field name",
+      initial: {
+        ...baseBinding,
+        sourceLocator: "cellValueField",
+        sourceField: "value",
+        normalizedKey: "value",
+      },
+    },
+  ];
+
+  const keyField = () =>
+    screen.getByRole("textbox", { name: /^Normalized key/ });
+
+  test.each(cases)(
+    "$kind: the key is read-only and shows the key derived from the name as it changes",
+    async ({ nameLabel, initial }) => {
+      const user = userEvent.setup();
+      render(<Harness initial={initial} nameLabel={nameLabel} />);
+      const name = screen.getByRole("textbox", {
+        name: new RegExp(`^${nameLabel}`),
+      });
+      expect(keyField()).toHaveAttribute("readonly");
+      expect(keyField()).toHaveValue(initial.normalizedKey);
+      expect(
+        screen.getByText("Comes from the name, and changes when the name does.")
+      ).toBeInTheDocument();
+
+      await user.clear(name);
+      await user.type(name, "2024 Café Sales");
+      expect(keyField()).toHaveValue("f_2024_caf_sales");
+      await user.clear(name);
+      await user.type(name, "Captured At");
+      expect(keyField()).toHaveValue("captured_at");
+
+      await user.type(keyField(), "x");
+      expect(keyField()).toHaveValue("captured_at");
+    }
+  );
+
+  test.each(cases)(
+    "$kind: a stale key on the draft doesn't show; the key comes from the name",
+    ({ nameLabel, initial }) => {
+      render(
+        <Harness
+          initial={{
+            ...initial,
+            sourceField: "Month",
+            normalizedKey: "period",
+          }}
+          nameLabel={nameLabel}
+        />
+      );
+      expect(keyField()).toHaveValue("month");
+    }
+  );
+
+  test.each(cases)(
+    "$kind: a cleared name is required, and Apply is blocked until it's filled",
+    async ({ nameLabel, initial }) => {
+      const user = userEvent.setup();
+      render(<Harness initial={initial} nameLabel={nameLabel} />);
+      const name = screen.getByRole("textbox", {
+        name: new RegExp(`^${nameLabel}`),
+      });
+      const apply = screen.getByRole("button", { name: "Apply" });
+      expect(apply).toBeEnabled();
+
+      await user.clear(name);
+      expect(name).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText("Name is required.")).toBeInTheDocument();
+      expect(apply).toBeDisabled();
+      await expectNoAxeViolations(document.body);
+
+      await user.type(name, "Captured At");
+      expect(name).toHaveAttribute("aria-invalid", "false");
+      expect(apply).toBeEnabled();
+    }
+  );
+
+  test("a column binding's key stays editable", () => {
+    const { onChange } = setup({
+      draft: { ...baseBinding, normalizedKey: "email" },
+    });
+    const key = keyField();
+    expect(key).not.toHaveAttribute("readonly");
+    fireEvent.change(key, { target: { value: "email_work" } });
+    expect(onChange).toHaveBeenLastCalledWith({ normalizedKey: "email_work" });
+    expect(
+      screen.getByText(/Defaults to the normalised source name \("email"\)/)
+    ).toBeInTheDocument();
   });
 });

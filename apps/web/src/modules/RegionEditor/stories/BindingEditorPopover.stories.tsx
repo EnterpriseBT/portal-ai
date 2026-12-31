@@ -1,11 +1,12 @@
 import React, { useRef, useState, useEffect } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn } from "@storybook/test";
+import { fn, userEvent, within } from "@storybook/test";
 import type { SelectOption } from "@portalai/core/ui";
 
 import { BindingEditorPopoverUI } from "../BindingEditorPopover.component";
 import type { BindingEditorPopoverUIProps } from "../BindingEditorPopover.component";
 import type { ColumnBindingDraft } from "../utils/region-editor.types";
+import { typeLabel } from "../../../stories/key-follows-label.play";
 
 const baseBinding: ColumnBindingDraft = {
   sourceLocator: "header:Email",
@@ -64,6 +65,8 @@ const AnchorHarness: React.FC<{
   referenceFieldOptions?: BindingEditorPopoverUIProps["referenceFieldOptions"];
   errors?: BindingEditorPopoverUIProps["errors"];
   serverError?: BindingEditorPopoverUIProps["serverError"];
+  titleOverride?: BindingEditorPopoverUIProps["titleOverride"];
+  nameField?: BindingEditorPopoverUIProps["nameField"];
 }> = ({
   initialDraft,
   columnDefinitionType,
@@ -72,6 +75,8 @@ const AnchorHarness: React.FC<{
   referenceFieldOptions,
   errors = {},
   serverError = null,
+  titleOverride,
+  nameField,
 }) => {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -98,6 +103,8 @@ const AnchorHarness: React.FC<{
         referenceFieldOptions={referenceFieldOptions}
         errors={errors}
         serverError={serverError}
+        titleOverride={titleOverride}
+        nameField={nameField}
         onChange={(patch) => {
           setDraft((prev) => ({ ...prev, ...patch }));
           fn()(patch);
@@ -194,5 +201,82 @@ export const ServerErrorAlert: Story = {
       message: "Reference unresolvable",
       code: "LAYOUT_PLAN_INVALID_REFERENCE",
     },
+  },
+};
+
+/** #1481: a pivot axis, whose name the user types. */
+const PIVOT = {
+  initialDraft: {
+    ...baseBinding,
+    sourceLocator: "pivot:pivot-1",
+    sourceField: "",
+    normalizedKey: "",
+  },
+  titleOverride: { primary: "Pivot axis", kind: "Pivot axis" },
+  nameField: { label: "Axis name" },
+  columnDefinitionType: "string" as const,
+};
+
+/**
+ * #1481: typing "2024 Café Sales" fills in the read-only key the import
+ * derives from the name.
+ */
+export const PivotKeyFollowsName: Story = {
+  args: PIVOT,
+  play: typeLabel(/^Axis name/),
+};
+
+/** #1481: a cell-value field's read-only key comes from its name too. */
+export const CellValueKeyFollowsName: Story = {
+  args: {
+    ...PIVOT,
+    initialDraft: {
+      ...PIVOT.initialDraft,
+      sourceLocator: "cellValueField",
+      sourceField: "value",
+      normalizedKey: "value",
+    },
+    titleOverride: { primary: "value", kind: "Cell value" },
+    nameField: { label: "Field name" },
+  },
+  play: async () => {
+    const name = await within(document.body).findByRole("textbox", {
+      name: /^Field name/,
+    });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Revenue");
+  },
+};
+
+/**
+ * #1481: a pivot axis's key can't be typed into; renaming the axis is the
+ * way to change it.
+ */
+export const PivotKeyReadOnly: Story = {
+  args: {
+    ...PIVOT,
+    initialDraft: {
+      ...PIVOT.initialDraft,
+      sourceField: "Month",
+      normalizedKey: "month",
+    },
+  },
+  play: async () => {
+    const body = within(document.body);
+    await userEvent.type(
+      await body.findByRole("textbox", { name: /^Normalized key/ }),
+      "_typed"
+    );
+  },
+};
+
+/**
+ * #1481: a column binding stores a key override, so its key stays editable
+ * and shows the default it overrides.
+ */
+export const ColumnSavedOverride: Story = {
+  args: {
+    initialDraft: { ...baseBinding, normalizedKey: "contact_email" },
+    columnDefinitionType: "string",
   },
 };

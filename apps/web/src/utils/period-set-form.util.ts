@@ -13,8 +13,10 @@ import {
   findOverlap,
   generatePeriods,
   isYearSet,
+  labelToKey,
   periodAt,
   PeriodSetGenerationError,
+  suffixReservedKey,
   type FiscalYearContext,
   type GeneratedPeriod,
 } from "@portalai/core/utils";
@@ -225,19 +227,12 @@ const isReservedKey = (key: string): boolean =>
   (RESERVED_PERIOD_SET_KEYS as readonly string[]).includes(key);
 
 /**
- * Derive a key from a name: "Team sprints" → "team_sprints". A built-in's
- * key gains `_set` ("Fiscal year" → "fiscal_year_set"), since the API
- * refuses it.
+ * Derive a key from a name: "Team sprints" → "team_sprints", as every form
+ * does (#1481). A built-in's key gains `_set` ("Fiscal year" →
+ * "fiscal_year_set"), since the API refuses it.
  */
-export function keyFromName(name: string): string {
-  const key = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^[^a-z]+/, "")
-    .replace(/_+$/, "")
-    .slice(0, 58);
-  return isReservedKey(key) ? `${key}_set` : key;
-}
+export const periodSetKeyFromName = (name: string): string =>
+  suffixReservedKey(labelToKey(name), isReservedKey, "_set");
 
 const num = (value: string): number =>
   value.trim() === "" ? Number.NaN : Number(value);

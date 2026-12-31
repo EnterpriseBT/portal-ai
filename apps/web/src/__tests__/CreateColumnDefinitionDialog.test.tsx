@@ -10,6 +10,8 @@ const {
 } = await import("./test-utils");
 const { CreateColumnDefinitionDialog } =
   await import("../components/CreateColumnDefinitionDialog.component");
+const { itKeepsTheKeyFollowingTheLabel } =
+  await import("./key-follows-label.util");
 
 const defaultProps = {
   open: true,
@@ -596,5 +598,21 @@ describe("CreateColumnDefinitionDialog — length limits (#801)", () => {
     ).toBeInTheDocument();
     expect(key).toHaveAttribute("aria-invalid", "true");
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("CreateColumnDefinitionDialog — key follows label (#1481)", () => {
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(
+        <CreateColumnDefinitionDialog {...defaultProps} />
+      );
+      return (open) =>
+        rerender(
+          <CreateColumnDefinitionDialog {...defaultProps} open={open} />
+        );
+    },
+    label: () => screen.getByLabelText(/^Label/),
+    key: () => screen.getByLabelText(/^Key/),
   });
 });

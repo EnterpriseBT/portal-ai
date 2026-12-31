@@ -30,4 +30,12 @@ describe("entityOptionsFromWorkbook — sheet entity keys (#1480)", () => {
     });
     expect(options.map((o) => o.value)).toEqual(["f_2024", "field"]);
   });
+
+  it("#1481: folds a tab name's accents into its key, as every create form does", () => {
+    const [option] = entityOptionsFromWorkbook({
+      sheets: [sheet("sheet_0_cafe", "Café Sales")],
+    });
+    expect(option!.value).toBe("cafe_sales");
+    expect(option!.label).toBe("Café Sales");
+  });
 });

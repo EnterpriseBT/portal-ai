@@ -4,7 +4,7 @@ import {
   defaultNameTemplate,
   formFieldOf,
   formFromSet,
-  keyFromName,
+  periodSetKeyFromName,
   previewPeriods,
   validatePeriodSetForm,
 } from "../utils/period-set-form.util";
@@ -40,14 +40,17 @@ describe("period set form (#1350)", () => {
   });
 
   it("derives a key from a name", () => {
-    expect(keyFromName("Team Sprints (2025)")).toBe("team_sprints_2025");
-    expect(keyFromName("2025 goals")).toBe("goals");
+    expect(periodSetKeyFromName("Team Sprints (2025)")).toBe(
+      "team_sprints_2025"
+    );
+    // #1481: a leading digit is kept behind `f_`, as in every form.
+    expect(periodSetKeyFromName("2025 goals")).toBe("f_2025_goals");
   });
 
   it("never derives a built-in key, and refuses one typed in", () => {
     // The Fiscal year preset's name would otherwise give `fiscal_year`.
-    expect(keyFromName("Fiscal year")).toBe("fiscal_year_set");
-    expect(keyFromName("Calendar month")).toBe("calendar_month_set");
+    expect(periodSetKeyFromName("Fiscal year")).toBe("fiscal_year_set");
+    expect(periodSetKeyFromName("Calendar month")).toBe("calendar_month_set");
     const form = applyPreset(
       EMPTY_PERIOD_SET_FORM,
       "fiscal_year",

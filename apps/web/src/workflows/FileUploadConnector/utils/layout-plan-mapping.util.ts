@@ -2,9 +2,9 @@ import {
   KEY_MAX_LENGTH,
   reconcileCellValueFields,
   segmentsAreUserAuthored,
-  sourceFieldToNormalizedKey,
 } from "@portalai/core/contracts";
 import type { LayoutPlan, RegionHint } from "@portalai/core/contracts";
+import { labelToKey } from "@portalai/core/utils";
 
 import { formatBounds } from "../../../modules/RegionEditor";
 import type {
@@ -959,13 +959,13 @@ export function overallConfidenceFromPlan(
 }
 
 /**
- * #1480: an entity key from a name. The one derivation call in this file, so
- * a shared label-to-key derivation can replace it in one place. Always a
- * valid key (`^[a-z][a-z0-9_]*$`, at most 58 characters): a leading digit
- * gets `f_`, and a name with nothing usable gives `field`.
+ * An entity key from a name, derived as every create form derives one
+ * (`labelToKey`, #1481). Always a valid key (`^[a-z][a-z0-9_]*$`, at most 58
+ * characters): accents fold, a leading digit gets `f_`, and a name with
+ * nothing usable gives `field` (#1480).
  */
 function entityKeyFrom(name: string): string {
-  return sourceFieldToNormalizedKey(name);
+  return labelToKey(name) || "field";
 }
 
 /** A spreadsheet's default tab name (`Sheet1`), which says nothing on its own. */

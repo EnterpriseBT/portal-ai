@@ -20,7 +20,10 @@ import {
 import type { SelectOption } from "@portalai/core/ui";
 import Alert from "@mui/material/Alert";
 import type { ColumnDataType } from "@portalai/core/models";
-import { sourceLocatorToNormalizedKey } from "@portalai/core/contracts";
+import {
+  sourceFieldToNormalizedKey,
+  sourceLocatorToNormalizedKey,
+} from "@portalai/core/contracts";
 
 import type { ColumnBindingDraft } from "./utils/region-editor.types";
 import type { SearchResult } from "../../api/types";
@@ -204,7 +207,13 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
   const isReference = columnDefinitionType
     ? REFERENCE_TYPES.has(columnDefinitionType)
     : false;
-  const hasErrors = Object.keys(errors).length > 0;
+  // #1481: a synthetic binding's key comes from its name, so a blank name
+  // would apply nothing while the key showed blank.
+  const nameError =
+    nameField && !isExcluded && !(draft.sourceField ?? "").trim()
+      ? "Name is required."
+      : undefined;
+  const hasErrors = Object.keys(errors).length > 0 || !!nameError;
   const { state: bindingState, meta: stateMeta } = bindingStateMeta(
     draft,
     errors
@@ -215,6 +224,24 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
   const derivedNormalizedKey =
     derivedNormalizedKeyProp ??
     sourceLocatorToNormalizedKey(draft.sourceLocator);
+
+  // #1481: a synthetic binding (pivot axis, cell value) has nowhere to store
+  // a key override. Commit derives its key from the name with the import's
+  // own derivation, so the key is read-only and always that derivation.
+  const nameKey = (name: string) =>
+    name.trim() ? sourceFieldToNormalizedKey(name) : "";
+  const keyFromName = nameField !== undefined;
+  const shownKey = keyFromName
+    ? nameKey(draft.sourceField ?? "")
+    : (draft.normalizedKey ?? "");
+
+  const handleNameChange = (value: string) => {
+    onChange({ sourceField: value, normalizedKey: nameKey(value) });
+  };
+
+  const handleKeyChange = (value: string) => {
+    onChange({ normalizedKey: value });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,9 +303,11 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
               inputRef={nameInputRef}
               label={nameField.label}
               value={draft.sourceField ?? ""}
-              onChange={(e) => onChange({ sourceField: e.target.value })}
+              onChange={(e) => handleNameChange(e.target.value)}
               disabled={isExcluded}
-              helperText={nameField.helperText}
+              error={!!nameError}
+              helperText={nameError ?? nameField.helperText}
+              slotProps={{ htmlInput: { "aria-invalid": !!nameError } }}
               fullWidth
             />
           )}
@@ -340,20 +369,24 @@ export const BindingEditorPopoverUI: React.FC<BindingEditorPopoverUIProps> = ({
             source-name default. The field is always a real string so clearing
             actually clears; the parent's Apply diff treats "matches derived
             default" as "no override" so commit falls back to the derived
-            default without persisting a spurious user override. */}
+            default without persisting a spurious user override. A synthetic
+            binding's key is read-only: it comes from the name (#1481). */}
           <TextInput
             label="Normalized key"
-            value={draft.normalizedKey ?? ""}
-            onChange={(e) => onChange({ normalizedKey: e.target.value })}
+            value={shownKey}
+            onChange={(e) => handleKeyChange(e.target.value)}
             disabled={isExcluded}
             error={!!errors.normalizedKey}
             helperText={
               errors.normalizedKey ??
-              `Defaults to the normalised source name ("${derivedNormalizedKey}"). Edit to override.`
+              (keyFromName
+                ? "Comes from the name, and changes when the name does."
+                : `Defaults to the normalised source name ("${derivedNormalizedKey}"). Edit to override.`)
             }
             slotProps={{
               htmlInput: {
                 "aria-invalid": !!errors.normalizedKey,
+                readOnly: keyFromName,
               },
             }}
             fullWidth

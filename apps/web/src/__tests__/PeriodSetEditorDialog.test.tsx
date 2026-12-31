@@ -1,10 +1,12 @@
 import { jest } from "@jest/globals";
 
-const { render, screen, within, expectNoAxeViolations } =
+const { render, screen, within, fireEvent, expectNoAxeViolations } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { PeriodSetEditorDialogUI } =
   await import("../components/PeriodSetEditorDialog.component");
+const { itKeepsTheKeyFollowingTheLabel } =
+  await import("./key-follows-label.util");
 const {
   FEB_CONTEXT,
   FEB_FISCAL_YEAR,
@@ -336,6 +338,35 @@ describe("PeriodSetEditorDialogUI (#1350)", () => {
           periodWeeks: [4, 4, 5, 4, 4, 5],
         }),
       })
+    );
+  });
+});
+
+describe("PeriodSetEditorDialogUI — key follows name (#1481)", () => {
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(<PeriodSetEditorDialogUI {...props} />);
+      return (open) =>
+        rerender(<PeriodSetEditorDialogUI {...props} open={open} />);
+    },
+    label: () => screen.getByRole("textbox", { name: /^Name/ }),
+    key: () => screen.getByRole("textbox", { name: /^Key/ }),
+  });
+
+  it("keeps a typed key when a preset is chosen", async () => {
+    const user = userEvent.setup();
+    render(<PeriodSetEditorDialogUI {...props} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Key/ }), {
+      target: { value: "my_years" },
+    });
+    await user.click(
+      await screen.findByRole("combobox", { name: /Start from/ })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Fiscal year" })
+    );
+    expect(screen.getByRole("textbox", { name: /^Key/ })).toHaveValue(
+      "my_years"
     );
   });
 });

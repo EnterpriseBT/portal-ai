@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 
@@ -5,6 +7,7 @@ import {
   CuratedViewEditorUI,
   type CuratedViewEditorUIProps,
 } from "../components/CuratedViewEditorDialog.component";
+import { editKeyThenLabel, typeLabel } from "./key-follows-label.play";
 
 const meta = {
   title: "Components/CuratedViewEditor",
@@ -68,6 +71,51 @@ export default meta;
 type Story = StoryObj<CuratedViewEditorUIProps>;
 
 export const Create: Story = { args: {} };
+
+/** Holds the label and key as the dialog's container does. */
+function WithFields(args: CuratedViewEditorUIProps) {
+  const [label, setLabel] = useState("");
+  const [keyValue, setKeyValue] = useState("");
+  return (
+    <CuratedViewEditorUI
+      {...args}
+      label={label}
+      onLabelChange={setLabel}
+      keyValue={keyValue}
+      onKeyChange={setKeyValue}
+    />
+  );
+}
+
+/** #1481: typing "2024 Café Sales" fills in `f_2024_cafe_sales`. */
+export const KeyFollowsLabel: Story = {
+  render: WithFields,
+  play: typeLabel(/^Label/),
+};
+
+/** #1481: after the key is edited, more typing in the label leaves it alone. */
+export const KeyEdited: Story = {
+  render: WithFields,
+  play: editKeyThenLabel(/^Label/, /^Key/),
+};
+
+/** #1481: a reserved name gets `_view` ("Source ID" → `source_id_view`). */
+export const ReservedKey: Story = {
+  render: WithFields,
+  play: typeLabel(/^Label/, "Source ID"),
+};
+
+export const KeyTaken: Story = {
+  render: WithFields,
+  args: {
+    serverError: {
+      message:
+        "A curated view with this key already exists in this organization",
+      code: "CURATED_VIEW_DUPLICATE_KEY",
+    },
+  },
+  play: typeLabel(/^Label/, "NE Accounts"),
+};
 export const Edit: Story = { args: { mode: "edit" } };
 export const Saving: Story = { args: { isPending: true } };
 export const WithValidationError: Story = {

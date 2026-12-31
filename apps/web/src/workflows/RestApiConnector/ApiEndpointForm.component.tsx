@@ -3,7 +3,7 @@
  * modal opened from `EndpointsStep`.
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -15,6 +15,10 @@ import TextField from "@mui/material/TextField";
 import { Box, Button, Modal, Stack, Typography } from "@portalai/core/ui";
 
 import { useDialogAutoFocus } from "../../utils/use-dialog-autofocus.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../../utils/use-label-key.util";
 import type { FormErrors } from "../../utils/form-validation.util";
 import {
   keyValueRowErrorKey,
@@ -177,25 +181,40 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
   suggestionWarning,
   suggestionAttribution,
 }) => {
-  const keyRef = useDialogAutoFocus(open);
+  const labelRef = useDialogAutoFocus(open);
+  const labelKey = useLabelKey({ resetToken: open, locked: isEditing });
+
+  // #1481: the entity key follows the label until the user edits it.
+  const handleFieldChange = <K extends keyof EndpointDraft>(
+    name: K,
+    value: EndpointDraft[K]
+  ) => {
+    if (name === "key") labelKey.keyEdited(value as string);
+    onChange(name, value);
+    if (name === "label") {
+      const key = labelKey.keyForLabel(value as string);
+      if (key !== undefined) onChange("key", key);
+    }
+  };
 
   const field = <K extends keyof EndpointDraft>(
     name: K,
     label: string,
-    placeholder?: string
+    placeholder?: string,
+    hint?: string
   ) => (
     <TextField
-      {...(name === "key" ? { inputRef: keyRef } : {})}
+      {...(name === "label" ? { inputRef: labelRef } : {})}
       label={label}
       value={draft[name]}
       placeholder={placeholder}
       onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-        onChange(name, e.target.value as EndpointDraft[K])
+        handleFieldChange(name, e.target.value as EndpointDraft[K])
       }
       onBlur={blurUnlessDialogControl(() => onBlur(name))}
       fullWidth
       error={touched[name as string] && !!errors[name as string]}
-      helperText={touched[name as string] && errors[name as string]}
+      helperText={(touched[name as string] && errors[name as string]) || hint}
       slotProps={{
         htmlInput: {
           "aria-invalid": touched[name as string] && !!errors[name as string],
@@ -239,8 +258,13 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
       }
     >
       <Stack spacing={2} sx={{ pt: 1 }}>
-        {field("key", "Entity key", "users")}
         {field("label", "Entity label", "Users")}
+        {field(
+          "key",
+          "Entity key",
+          "users",
+          labelKey.following ? KEY_FOLLOWS_LABEL_HELPER : undefined
+        )}
         <TextField
           label="Path"
           value={draft.path}
@@ -759,6 +783,13 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
     }
   };
 
+  // #1481: a label change also sets the key in the same event, so the
+  // second change validates against the first's draft, not the render's.
+  const latestDraft = useRef(draft);
+  useEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
+
   const onChange = <K extends keyof EndpointDraft>(
     field: K,
     value: EndpointDraft[K]
@@ -784,11 +815,14 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
     const rowsTouched =
       (field === "queryParams" || field === "totalCountParams") &&
       Object.keys(touched).some((k) => k.startsWith(`${field}.`));
-    if (touched[field as string] || rowsTouched) {
-      const draftForValidation =
-        field === "method" && value !== "POST"
-          ? { ...draft, [field]: value, bodyTemplate: "" }
-          : { ...draft, [field]: value };
+    const draftForValidation =
+      field === "method" && value !== "POST"
+        ? { ...latestDraft.current, [field]: value, bodyTemplate: "" }
+        : { ...latestDraft.current, [field]: value };
+    latestDraft.current = draftForValidation;
+    const pairTouched =
+      (field === "label" || field === "key") && (touched.label || touched.key);
+    if (touched[field as string] || rowsTouched || pairTouched) {
       setErrors(validateEndpoint(draftForValidation));
     }
   };

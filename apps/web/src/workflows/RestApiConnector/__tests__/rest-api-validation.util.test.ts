@@ -195,6 +195,32 @@ describe("validateEndpoint", () => {
     });
     expect(Object.keys(errors)).toContain("path");
   });
+
+  it("refuses a key that starts with a digit (#1481)", () => {
+    const errors = validateEndpoint({
+      key: "2024_sales",
+      label: "2024 Sales",
+      path: "/sales",
+      method: "GET",
+      recordsPath: "",
+      idField: "id",
+    });
+    expect(errors.key).toBe(
+      "Use lowercase letters, numbers and underscores, starting with a letter"
+    );
+  });
+
+  it("accepts the key derived from a label that starts with a digit (#1481)", () => {
+    const errors = validateEndpoint({
+      key: "f_2024_sales",
+      label: "2024 Sales",
+      path: "/sales",
+      method: "GET",
+      recordsPath: "",
+      idField: "id",
+    });
+    expect(errors).toEqual({});
+  });
 });
 
 describe("validatePlaceholders", () => {

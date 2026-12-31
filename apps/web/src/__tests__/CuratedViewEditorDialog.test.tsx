@@ -49,11 +49,21 @@ jest.unstable_mockModule("../utils/use-action-gate.util", () => ({
   }),
 }));
 
-const { render, screen, waitFor, within, pressEnter, expectNoAxeViolations } =
-  await import("./test-utils");
+const {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+  pressEnter,
+  expectNoAxeViolations,
+} = await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { CuratedViewEditorUI, CuratedViewEditorDialog } =
   await import("../components/CuratedViewEditorDialog.component");
+const { useState } = await import("react");
+const { itKeepsTheKeyFollowingTheLabel } =
+  await import("./key-follows-label.util");
 
 const baseProps = {
   mode: "create" as const,
@@ -617,5 +627,57 @@ describe("CuratedViewEditorDialog date filters (#1398)", () => {
       expect(screen.queryByRole("grid")).not.toBeInTheDocument()
     );
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("CuratedViewEditorUI — key follows label (#1481)", () => {
+  /** Holds the label and key the way the container does; closing unmounts. */
+  const Fields = ({ mode }: { mode: "create" | "edit" }) => {
+    const [label, setLabel] = useState("");
+    const [keyValue, setKeyValue] = useState("");
+    return (
+      <CuratedViewEditorUI
+        {...baseProps}
+        mode={mode}
+        label={label}
+        onLabelChange={setLabel}
+        keyValue={keyValue}
+        onKeyChange={setKeyValue}
+      />
+    );
+  };
+  const Harness = ({ open }: { open: boolean }) =>
+    open ? <Fields mode="create" /> : null;
+
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(<Harness open />);
+      return (open) => rerender(<Harness open={open} />);
+    },
+    label: () => screen.getByLabelText(/^Label/),
+    key: () => screen.getByLabelText(/^Key/),
+  });
+
+  it("adds _view to a key the view schema reserves", () => {
+    render(<Harness open />);
+    fireEvent.change(screen.getByLabelText(/^Label/), {
+      target: { value: "Source ID" },
+    });
+    expect(screen.getByLabelText(/^Key/)).toHaveValue("source_id_view");
+  });
+
+  it("never changes the key from the label when editing", () => {
+    const onKeyChange = jest.fn();
+    render(
+      <CuratedViewEditorUI
+        {...baseProps}
+        mode="edit"
+        onKeyChange={onKeyChange}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/^Label/), {
+      target: { value: "Renamed" },
+    });
+    expect(onKeyChange).not.toHaveBeenCalled();
   });
 });

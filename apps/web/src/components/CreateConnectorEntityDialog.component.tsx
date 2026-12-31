@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 
 import { z } from "zod";
+import TextField from "@mui/material/TextField";
 import { keyField, nameField } from "@portalai/core/contracts";
 import type { ConnectorEntityCreateRequestBody } from "@portalai/core/contracts";
 import {
@@ -10,7 +11,7 @@ import {
   pendingGate,
   Stack,
 } from "@portalai/core/ui";
-import TextField from "@mui/material/TextField";
+import { KEY_PATTERN } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import { UnauthorizedState } from "./UnauthorizedState.component";
@@ -23,6 +24,10 @@ import {
 } from "../utils/form-validation.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
+import {
+  KEY_FOLLOWS_LABEL_HELPER,
+  useLabelKey,
+} from "../utils/use-label-key.util";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -35,7 +40,7 @@ interface EntityFormState {
 const EntityFormSchema = z.object({
   label: nameField("Label"),
   key: keyField().regex(
-    /^[a-z][a-z0-9_]*$/,
+    KEY_PATTERN,
     "Key must start with a lowercase letter and contain only lowercase letters, numbers, and underscores"
   ),
   connectorInstanceId: z.string().min(1, "Connector instance is required"),
@@ -54,7 +59,7 @@ function validateForm(form: EntityFormState): FormErrors {
 
 // ── Component ────────────────────────────────────────────────────────
 
-export interface CreateConnectorEntityDialogProps {
+export interface CreateConnectorEntityDialogUIProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (body: ConnectorEntityCreateRequestBody) => void;
@@ -64,10 +69,14 @@ export interface CreateConnectorEntityDialogProps {
   /** #630: whether the caller may `read` connector instances (drives the picker's
    *  unauthorized panel). Defaults true. */
   canReadConnectors?: boolean;
+  /** Searches the connector instances the caller may write to. */
+  onSearchConnectorInstances: React.ComponentProps<
+    typeof AsyncSearchableSelect
+  >["onSearch"];
 }
 
-export const CreateConnectorEntityDialog: React.FC<
-  CreateConnectorEntityDialogProps
+export const CreateConnectorEntityDialogUI: React.FC<
+  CreateConnectorEntityDialogUIProps
 > = ({
   open,
   onClose,
@@ -76,15 +85,13 @@ export const CreateConnectorEntityDialog: React.FC<
   serverError,
   canReadConnectors = true,
   lockedConnectorInstance,
+  onSearchConnectorInstances,
 }) => {
   const [form, setForm] = useState<EntityFormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const labelRef = useDialogAutoFocus(open);
-  const { onSearch: handleSearchConnectorInstances } =
-    sdk.connectorInstances.search({
-      defaultParams: { capability: "write" },
-    });
+  const labelKey = useLabelKey({ resetToken: open });
 
   React.useEffect(() => {
     if (open) {
@@ -98,12 +105,21 @@ export const CreateConnectorEntityDialog: React.FC<
     }
   }, [open, lockedConnectorInstance]);
 
-  const handleChange = (field: keyof EntityFormState, value: string) => {
-    const next = { ...form, [field]: value };
+  const update = (next: EntityFormState) => {
     setForm(next);
-    if (touched[field]) {
+    if (Object.values(touched).some(Boolean)) {
       setErrors(validateForm(next));
     }
+  };
+
+  const handleChange = (field: keyof EntityFormState, value: string) => {
+    if (field === "key") labelKey.keyEdited(value);
+    const next = { ...form, [field]: value };
+    if (field === "label") {
+      const key = labelKey.keyForLabel(value);
+      if (key !== undefined) next.key = key;
+    }
+    update(next);
   };
 
   const handleBlur = (field: keyof EntityFormState) => {
@@ -178,7 +194,12 @@ export const CreateConnectorEntityDialog: React.FC<
           onChange={(e) => handleChange("key", e.target.value)}
           onBlur={blurUnlessDialogControl(() => handleBlur("key"))}
           error={touched.key && !!errors.key}
-          helperText={(touched.key && errors.key) || 'e.g. "customer_orders"'}
+          helperText={
+            (touched.key && errors.key) ||
+            (labelKey.following
+              ? KEY_FOLLOWS_LABEL_HELPER
+              : 'e.g. "customer_orders"')
+          }
           slotProps={{
             htmlInput: { "aria-invalid": touched.key && !!errors.key },
           }}
@@ -200,7 +221,7 @@ export const CreateConnectorEntityDialog: React.FC<
             placeholder="Search connector instances..."
             value={form.connectorInstanceId || null}
             onChange={(val) => handleChange("connectorInstanceId", val ?? "")}
-            onSearch={handleSearchConnectorInstances}
+            onSearch={onSearchConnectorInstances}
             error={touched.connectorInstanceId && !!errors.connectorInstanceId}
             helperText={
               touched.connectorInstanceId
@@ -213,5 +234,31 @@ export const CreateConnectorEntityDialog: React.FC<
         <FormAlert serverError={serverError} />
       </Stack>
     </Modal>
+  );
+};
+
+export interface CreateConnectorEntityDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (body: ConnectorEntityCreateRequestBody) => void;
+  isPending: boolean;
+  serverError: ServerError | null;
+  lockedConnectorInstance: { id: string; name: string } | null;
+  /** #630: whether the caller may `read` connector instances (drives the picker's
+   *  unauthorized panel). Defaults true. */
+  canReadConnectors?: boolean;
+}
+
+export const CreateConnectorEntityDialog: React.FC<
+  CreateConnectorEntityDialogProps
+> = (props) => {
+  const { onSearch } = sdk.connectorInstances.search({
+    defaultParams: { capability: "write" },
+  });
+  return (
+    <CreateConnectorEntityDialogUI
+      {...props}
+      onSearchConnectorInstances={onSearch}
+    />
   );
 };

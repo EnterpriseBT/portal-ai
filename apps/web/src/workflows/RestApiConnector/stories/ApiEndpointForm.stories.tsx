@@ -13,6 +13,10 @@ import {
   EMPTY_PAGINATION_DRAFT,
   validateEndpoint,
 } from "../utils/rest-api-validation.util";
+import {
+  editKeyThenLabel,
+  typeLabel,
+} from "../../../stories/key-follows-label.play";
 
 /**
  * Holds the draft and touched state as the container does, so switching
@@ -102,6 +106,26 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Get: Story = {};
+
+const NEW_ENDPOINT = { ...EMPTY_DRAFT, path: "/users" };
+
+/** #1481: typing "2024 Café Sales" fills in `f_2024_cafe_sales`. */
+export const KeyFollowsLabel: Story = {
+  args: { draft: NEW_ENDPOINT },
+  play: typeLabel(/^Entity label/),
+};
+
+/** #1481: after the key is edited, more typing in the label leaves it alone. */
+export const KeyEdited: Story = {
+  args: { draft: NEW_ENDPOINT },
+  play: editKeyThenLabel(/^Entity label/, /^Entity key/),
+};
+
+/** #1481: editing an endpoint: a new label leaves its key alone. */
+export const Editing: Story = {
+  args: { isEditing: true },
+  play: typeLabel(/^Entity label/, " (all)"),
+};
 
 export const Post: Story = {
   args: {

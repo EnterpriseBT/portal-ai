@@ -34,6 +34,7 @@ Every form with user input must:
 
 - Validate via `validateWithSchema(Schema, data)` from `utils/form-validation.util.ts` using the matching `@portalai/core/contracts` schema
 - **User-authored text has a length limit (#801).** A name, label or title is at most 120 characters, a description 2000, a key 58 (it becomes a `c_<key>` column, and Postgres truncates identifiers past 63 bytes), an email 254 (RFC 5321, #1101). A schema composes `nameField` / `descriptionField` / `keyField` / `emailField` from `@portalai/core/contracts` rather than spelling `.max()` or "Name is required" inline, so the API's 400 and the inline error read the same. The limit shows as a field error after blur or submit; never set a `maxLength` attribute, which silently truncates a paste. The limits live on request contracts only, never on models or `LayoutPlanSchema` (stored rows and replayed plans stay readable). `name-length.guard.test.ts` (core) fails CI on a request-body name, label, description, key or email without a max
+- **Label + key (#1481).** A create form that takes a label (or name) and a key for a platform object puts the label first and gets the key from `useLabelKey` (`utils/use-label-key.util.ts`). Typing the label fills the key live through core's `labelToKey`. Once the user edits the key, label changes leave it alone, and clearing the key lets it follow again. Reopening the form starts fresh. An existing object's key never follows. Don't write a per-form slug function; a per-object rule (reserved keys) is a `derive` wrapper. `label-key-form.guard.test.ts` fails a form that shows a key field without the hook or with the key first, and any web source that hand-rolls a key (`.replace(/[^a-z0-9]+/g`); an exemption names its reason
 - Maintain `touched` and `errors` state (`FormErrors` type from `form-validation.util.ts`); show errors only after blur or submit
 - **A blur toward the dialog's own controls isn't a blur.** Wrap a field's `onBlur` in `blurUnlessDialogControl(…)` (or check `isDialogControlBlur(event)`), from `utils/dialog-blur.util.ts`. It skips marking the field touched when focus moves to an action button or a header control (`Modal` marks those regions `data-dialog-controls`), so clicking Cancel on an empty required field closes the dialog without flashing "Name is required". Save still validates, because submit marks every field touched
 - **Recorded exception:** `CreateEntityRecordDialog` and `EditEntityRecordDialog` validate with `validateRequiredFields`, not `validateWithSchema`, because their schema is built at runtime from the entity's column definitions. They still keep touched/errors, `aria-invalid` and `focusFirstInvalidField`
@@ -51,6 +52,8 @@ Every form with user input must:
 | `focusFirstInvalidField()` | `utils/form-validation.util.ts` | Focuses and scrolls to first invalid field |
 | `FormErrors` | `utils/form-validation.util.ts` | `Record<string, string>` type for field-level errors |
 | `useDialogAutoFocus()` | `utils/use-dialog-autofocus.util.ts` | Returns a ref that auto-focuses after dialog open |
+| `useLabelKey()` | `utils/use-label-key.util.ts` | Keeps a create form's key following its label until the user edits the key |
+| `labelToKey()` | `@portalai/core/utils` | Derives a key from a label (accents folded, `f_` before a leading digit, clipped to 58) |
 
 ## Toast Pattern (apps/web)
 
@@ -277,6 +280,7 @@ Every new dialog must have tests covering:
 - Displays field-level validation errors on invalid submit
 - `aria-invalid="true"` is set on invalid fields
 - `required` attribute is present on required fields
+- A label + key create form: the key follows the label, stops after a key edit, follows again after clearing, and resets on reopen
 
 Tests use ESM dynamic imports with `jest.unstable_mockModule` for SDK mocks. The test render utility (`__tests__/test-utils.tsx`) accepts an optional `queryClient` for verifying cache invalidation via `jest.spyOn(queryClient, "invalidateQueries")`.
 

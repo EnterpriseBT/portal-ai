@@ -416,3 +416,74 @@ describe("ReviewStepUI — header-only region (#1458)", () => {
     expect(screen.getByRole("button", { name: /commit plan/i })).toBeEnabled();
   });
 });
+
+// #1481: a pivot axis's key follows its name. The server derives the key
+// from the axis name at commit (`resolveNormalizedKey` over
+// `sourceField: segment.axisName`), so a following key persists only the
+// name, never an override.
+describe("ReviewStepUI — synthetic binding key follows the name (#1481)", () => {
+  const pivotRegion: RegionDraft = {
+    ...region,
+    id: "region-pivot",
+    segmentsByAxis: {
+      row: [
+        {
+          kind: "pivot",
+          id: "pivot-1",
+          axisName: "timestamp",
+          axisNameSource: "user",
+          positionCount: 3,
+          columnDefinitionId: "coldef_timestamp",
+        },
+      ],
+    },
+    columnBindings: [],
+  };
+
+  test("renaming the axis fills the key and Apply patches only the name", () => {
+    const { onUpdateBinding } = setup({ regions: [pivotRegion] });
+    fireEvent.click(
+      screen.getByRole("button", { name: /edit pivot axis: timestamp/i })
+    );
+    const name = screen.getByLabelText(/axis name/i);
+    fireEvent.change(name, { target: { value: "2024 Captured At" } });
+    const key = screen.getByLabelText(/normalized key/i);
+    expect(key).toHaveValue("f_2024_captured_at");
+    expect(key).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: /apply/i }));
+    expect(onUpdateBinding).toHaveBeenCalledWith(
+      "region-pivot",
+      "pivot:pivot-1",
+      { sourceField: "2024 Captured At" }
+    );
+  });
+  test("renaming a cell-value field fills the read-only key and Apply patches only the name", () => {
+    const { onUpdateBinding } = setup({
+      regions: [
+        {
+          ...pivotRegion,
+          cellValueField: {
+            name: "value",
+            nameSource: "user",
+            columnDefinitionId: "coldef_amount",
+          },
+        },
+      ],
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /edit cell value: value/i })
+    );
+    fireEvent.change(screen.getByLabelText(/field name/i), {
+      target: { value: "Revenue" },
+    });
+    const key = screen.getByLabelText(/normalized key/i);
+    expect(key).toHaveValue("revenue");
+    expect(key).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: /apply/i }));
+    expect(onUpdateBinding).toHaveBeenCalledWith(
+      "region-pivot",
+      "cellValueField",
+      { sourceField: "Revenue" }
+    );
+  });
+});

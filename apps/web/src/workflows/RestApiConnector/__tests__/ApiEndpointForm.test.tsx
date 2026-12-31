@@ -19,6 +19,7 @@ import {
 } from "../ApiEndpointForm.component";
 import { EMPTY_PAGINATION_DRAFT } from "../utils/rest-api-validation.util";
 import { newKeyValueRow } from "../../../utils/key-value-rows.util";
+import { itKeepsTheKeyFollowingTheLabel } from "../../../__tests__/key-follows-label.util";
 
 function makeDraft(overrides: Partial<EndpointDraft> = {}): EndpointDraft {
   return {
@@ -163,10 +164,10 @@ describe("ApiEndpointForm — pagination", () => {
 });
 
 describe("ApiEndpointForm — autofocus", () => {
-  it("focuses the Entity key field when the modal opens", async () => {
+  it("focuses the Entity label field when the modal opens", async () => {
     render(<ApiEndpointForm open onSubmit={jest.fn()} onClose={jest.fn()} />);
     await waitFor(() => {
-      expect(screen.getByLabelText(/entity key/i)).toHaveFocus();
+      expect(screen.getByLabelText(/entity label/i)).toHaveFocus();
     });
   });
 });
@@ -852,9 +853,11 @@ describe("ApiEndpointForm — query parameters (#808)", () => {
   it("splits a pasted query string into decoded rows and a clean path", async () => {
     const user = userEvent.setup({ delay: null });
     render(<ApiEndpointForm open onSubmit={jest.fn()} onClose={jest.fn()} />);
-    // The dialog auto-focuses Entity key; let it land so it can't blur Path.
+    // The dialog auto-focuses Entity label; let it land so it can't blur Path.
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: /entity key/i })).toHaveFocus()
+      expect(
+        screen.getByRole("textbox", { name: /entity label/i })
+      ).toHaveFocus()
     );
     const path = screen.getByRole("textbox", { name: /^path$/i });
     await user.click(path);
@@ -871,9 +874,11 @@ describe("ApiEndpointForm — query parameters (#808)", () => {
   it("splits a typed query string when Path loses focus", async () => {
     const user = userEvent.setup({ delay: null });
     render(<ApiEndpointForm open onSubmit={jest.fn()} onClose={jest.fn()} />);
-    // The dialog auto-focuses Entity key; let it land so it can't blur Path.
+    // The dialog auto-focuses Entity label; let it land so it can't blur Path.
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: /entity key/i })).toHaveFocus()
+      expect(
+        screen.getByRole("textbox", { name: /entity label/i })
+      ).toHaveFocus()
     );
     const path = screen.getByRole("textbox", { name: /^path$/i });
     await user.type(path, "/items?a=1");
@@ -999,7 +1004,9 @@ describe("ApiEndpointForm — query parameters (#808)", () => {
       />
     );
     await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: /entity key/i })).toHaveFocus()
+      expect(
+        screen.getByRole("textbox", { name: /entity label/i })
+      ).toHaveFocus()
     );
     await user.type(
       screen.getByRole("textbox", { name: /^path$/i }),
@@ -1220,5 +1227,42 @@ describe("ApiEndpointForm — GraphQL (#1164)", () => {
       />
     );
     await expectNoAxeViolations(await screen.findByRole("dialog"));
+  });
+});
+
+describe("ApiEndpointForm — entity key follows the label (#1481)", () => {
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(
+        <ApiEndpointForm open onSubmit={jest.fn()} onClose={jest.fn()} />
+      );
+      return (open) =>
+        rerender(
+          <ApiEndpointForm
+            open={open}
+            onSubmit={jest.fn()}
+            onClose={jest.fn()}
+          />
+        );
+    },
+    label: () => screen.getByRole("textbox", { name: /^Entity label/ }),
+    key: () => screen.getByRole("textbox", { name: /^Entity key/ }),
+  });
+
+  it("never changes an existing endpoint's key from its label", () => {
+    render(
+      <ApiEndpointForm
+        open
+        initial={makeDraft({ key: "users", label: "Users", path: "/users" })}
+        onSubmit={jest.fn()}
+        onClose={jest.fn()}
+      />
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: /^Entity label/ }), {
+      target: { value: "People" },
+    });
+    expect(screen.getByRole("textbox", { name: /^Entity key/ })).toHaveValue(
+      "users"
+    );
   });
 });

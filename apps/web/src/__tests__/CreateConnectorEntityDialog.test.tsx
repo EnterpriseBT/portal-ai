@@ -46,8 +46,10 @@ const {
   pressEnter,
   expectNoAxeViolations,
 } = await import("./test-utils");
-const { CreateConnectorEntityDialog } =
+const { CreateConnectorEntityDialog, CreateConnectorEntityDialogUI } =
   await import("../components/CreateConnectorEntityDialog.component");
+const { itKeepsTheKeyFollowingTheLabel } =
+  await import("./key-follows-label.util");
 
 const defaultProps = {
   open: true,
@@ -334,5 +336,40 @@ describe("CreateConnectorEntityDialog — length limits (#801)", () => {
     expect(key).toHaveAttribute("aria-invalid", "true");
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("CreateConnectorEntityDialogUI — key follows label (#1481)", () => {
+  const uiProps = {
+    ...lockedProps,
+    onSearchConnectorInstances: jest.fn(async () => []),
+  };
+
+  itKeepsTheKeyFollowingTheLabel({
+    renderOpen: () => {
+      const { rerender } = render(
+        <CreateConnectorEntityDialogUI {...uiProps} />
+      );
+      return (open) =>
+        rerender(<CreateConnectorEntityDialogUI {...uiProps} open={open} />);
+    },
+    label: () => screen.getByRole("textbox", { name: /Label/ }),
+    key: () => screen.getByRole("textbox", { name: /Key/ }),
+  });
+
+  it("submits the key generated from the label", async () => {
+    const onSubmit = jest.fn();
+    render(<CreateConnectorEntityDialogUI {...uiProps} onSubmit={onSubmit} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /Label/ }), {
+      target: { value: "Customer Orders" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        label: "Customer Orders",
+        key: "customer_orders",
+        connectorInstanceId: "ci-1",
+      })
+    );
   });
 });
