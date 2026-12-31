@@ -2077,6 +2077,18 @@ describe("buildSystemPrompt — geospatial SQL guidance (#316)", () => {
     expect(prompt).toMatch(/::geography[^\n]*slow over large views/);
   });
 
+  it("says a degree cutoff before a distance in meters must be wide enough to keep every match", () => {
+    const prompt = render(makeContext());
+    expect(prompt).toMatch(
+      /degree cutoff must keep every match: at least meters ÷ \(111,320 × cos\(the highest absolute latitude in the data\)\)/
+    );
+    expect(prompt).toContain("5 km at 60° ≈ 0.09°");
+    expect(prompt).toMatch(
+      /then apply `ST_DWithin\(a::geography, b::geography, meters\)` to the rows left/
+    );
+    expect(prompt).toContain("A smaller cutoff silently drops matches.");
+  });
+
   it("omits geospatial guidance when SQL authoring is unavailable", () => {
     // A pack set with no SQL-authoring tool (no data_query / visualize_d3).
     const prompt = render(

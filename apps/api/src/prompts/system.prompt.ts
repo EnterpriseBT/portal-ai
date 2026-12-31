@@ -1393,7 +1393,11 @@ export function buildSystemPrompt(
         "`ST_Contains(a, b)`, `ST_Within(a, b)`, `a && b`, or " +
         "`ST_DWithin(a, b, degrees)` on the raw columns. A `::geography` " +
         "distance in a join or filter gives meters but is slow over large views: " +
-        "narrow with one of these first."
+        "narrow with one of these first. Before a distance in meters, the " +
+        "degree cutoff must keep every match: at least meters ÷ (111,320 × " +
+        "cos(the highest absolute latitude in the data)), e.g. 5 km at 60° ≈ " +
+        "0.09°; then apply `ST_DWithin(a::geography, b::geography, meters)` " +
+        "to the rows left. A smaller cutoff silently drops matches."
     );
     stable.push(
       "- Distance & area → cast to `geography` for meters/m²: " +
