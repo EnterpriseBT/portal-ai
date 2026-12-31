@@ -103,14 +103,14 @@ The signature doesn't change. For `status: "failed"`:
 - `completed` and `cancelled` keep their first sentence, and gain the reasons when they have failures.
 
 ```ts
-/** One example reason per failure code, quoted; "" when there are none. */
+/** The distinct reasons, quoted; "" when there are none. */
 export function failureReasonsText(
   failures: ReadonlyArray<{ error: Record<string, unknown> }> | undefined
 ): string;
 ```
 
-- One reason per distinct `error.code`, from the first failure with that code. Key failures name a record in their message, so distinct messages would repeat one reason many times.
-- At most three, then ` (and N more kinds)`.
+- One reason per distinct message: every failed write has the code `BULK_TRANSFORM_TARGET_UPSERT_FAILED` whatever its target or cause, so grouping by code would hide a second reason (code review). Key failures name a record in their message, so they give one example per code.
+- At most three, then ` (and N more)`.
 - The text is `error.message`, without a leading five-character SQLSTATE and colon, cut to 200 characters with `…`. It falls back to the code when there is no message.
 - Each is passed through the existing `quotedLabel`, so it reads as data to the model and isn't rendered as markdown.
 - Output: `Reason: <quoted>.` or `Reasons: <quoted>; <quoted>.`
@@ -134,7 +134,7 @@ Output: `[Job report from the platform, not written by you — job job-1, status
 
 In `tools/transform-entity-records.tool.ts`, `tools/bulk-geocode-records.tool.ts`, `tools/bulk-action-start.tool.ts` and their three entries in `packages/core/src/registries/builtin-toolpacks.ts`:
 
-- **Add:** "Starting the job ends your turn: its outcome isn't known yet, and the user follows it on the progress widget."
+- **Add:** "Starting the job ends your turn: its outcome isn't known yet."
 - **Transform only, add:** "A job report joins the conversation when it ends."
 - **Remove:** "say it's queued, not started" and "so describe the job from it", which the agent can no longer act on. The widget already shows Queued.
 
@@ -175,7 +175,7 @@ Through the real `streamText`:
 
 - All records failed with a database message: counts and reason, no "did not complete"
 - One record and several; several targets
-- One reason per code; more than three codes; a long message; a message with backticks and a newline; no message
+- One reason per distinct message, one per key-failure code; more than three; a long message; a message with backticks and a newline; no message
 - A completed job with failures gains the reason
 
 ### Prompt and descriptions (≈ 4)

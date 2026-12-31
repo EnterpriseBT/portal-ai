@@ -170,32 +170,39 @@ function targetWritesReport(
   return lines;
 }
 
-/** #1489: at most this many failure codes are explained in a report. */
+/** #1489: failures whose message names the record, so each reads differently
+ *  for one reason. */
+const PER_RECORD_FAILURE_CODES: ReadonlySet<string> = new Set([
+  ApiCode.BULK_TRANSFORM_KEY_MISSING,
+  ApiCode.BULK_TRANSFORM_KEY_INVALID,
+]);
+/** #1489: at most this many reasons are given in a report. */
 const REPORT_REASONS_LIMIT = 3;
 /** #1489: a reason longer than this is cut. */
 const REPORT_REASON_LENGTH = 200;
 
 /**
- * #1489: why records failed, for the job's report. One example per failure
- * code: a key failure's message names its record, so distinct messages would
- * repeat one reason for every record. A database message can quote a cell's
+ * #1489: why records failed, for the job's report. Each distinct message is
+ * a reason, since every failed write shares one code whatever its target or
+ * cause; a key failure gives one example. A database message can quote a cell's
  * value, and the model reads the report as the platform's note, so each is
  * quoted as data, like a label, and cut to a length.
  */
 function failureReasons(
   failures: ReadonlyArray<{ error: Record<string, unknown> }> | undefined
 ): string[] {
-  const byCode = new Map<string, string>();
+  const byKind = new Map<string, string>();
   for (const { error } of failures ?? []) {
     const code = typeof error.code === "string" ? error.code : "ERROR";
-    if (byCode.has(code)) continue;
     const message =
       typeof error.message === "string" && error.message
         ? // Postgres's SQLSTATE, which means nothing to the user.
           error.message.replace(/^[0-9A-Z]{5}: /, "")
         : code;
-    byCode.set(
-      code,
+    const kind = PER_RECORD_FAILURE_CODES.has(code) ? code : message;
+    if (byKind.has(kind)) continue;
+    byKind.set(
+      kind,
       quotedLabel(
         message.length > REPORT_REASON_LENGTH
           ? `${message.slice(0, REPORT_REASON_LENGTH)}…`
@@ -203,12 +210,12 @@ function failureReasons(
       )
     );
   }
-  if (byCode.size === 0) return [];
-  const reasons = [...byCode.values()].slice(0, REPORT_REASONS_LIMIT);
-  const more = byCode.size - reasons.length;
+  if (byKind.size === 0) return [];
+  const reasons = [...byKind.values()].slice(0, REPORT_REASONS_LIMIT);
+  const more = byKind.size - reasons.length;
   return [
     `${reasons.length === 1 ? "Reason" : "Reasons"}: ${reasons.join("; ")}` +
-      `${more > 0 ? ` (and ${more} more ${more === 1 ? "kind" : "kinds"})` : ""}.`,
+      `${more > 0 ? ` (and ${more} more)` : ""}.`,
   ];
 }
 

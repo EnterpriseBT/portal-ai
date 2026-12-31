@@ -359,13 +359,40 @@ describe("PortalService.notifyJobTerminal says why records failed (#1489)", () =
     expect(report).toContain('`"parcels"`: 3 filled, 0 added');
   });
 
-  it("gives one reason per failure code, at most three, and counts the rest", async () => {
+  it("gives a key failure's reason once, since its message names the record", async () => {
+    const report = await reportFor({
+      recordsProcessed: 2,
+      recordsFailed: 2,
+      partialFailures: [
+        failure("BULK_TRANSFORM_KEY_MISSING", "Record er-1 has no key"),
+        failure("BULK_TRANSFORM_KEY_MISSING", "Record er-2 has no key"),
+      ],
+    });
+    expect(report).toContain('Reason: `"Record er-1 has no key"`.');
+  });
+
+  // Every failed write has one code, whatever its target or cause.
+  it("gives each target's own reason when both failed to write", async () => {
+    const report = await reportFor({
+      partialFailures: [
+        upsertFailed,
+        failure(
+          "BULK_TRANSFORM_TARGET_UPSERT_FAILED",
+          "22P02: invalid input syntax for type numeric"
+        ),
+      ],
+    });
+    expect(report).toContain("CurvePolygon");
+    expect(report).toContain("invalid input syntax for type numeric");
+  });
+
+  it("gives at most three reasons, and counts the rest", async () => {
     const report = await reportFor({
       recordsProcessed: 6,
       recordsFailed: 6,
       partialFailures: [
-        failure("A", "Record er-1 has no key"),
-        failure("A", "Record er-2 has no key"),
+        failure("A", "first"),
+        failure("A", "first"),
         failure("B", "second"),
         failure("C", "third"),
         failure("D", "fourth"),
@@ -374,7 +401,7 @@ describe("PortalService.notifyJobTerminal says why records failed (#1489)", () =
     });
     expect(report).toBe(
       "Failed: 0 of 6 records written. Reasons: " +
-        '`"Record er-1 has no key"`; `"second"`; `"third"` (and 2 more kinds).'
+        '`"first"`; `"second"`; `"third"` (and 2 more).'
     );
   });
 

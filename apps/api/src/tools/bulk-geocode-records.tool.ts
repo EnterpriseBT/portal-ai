@@ -139,7 +139,7 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
   description =
     "Geocode every address in an entity column into GeoJSON Points as a background job; use it for 100 or more rows instead of geocode in a loop. " +
     "It returns a jobId and a progress widget at once, and the entity is locked from edits until the job completes. " +
-    "Starting the job ends your turn: its outcome isn't known yet, and the user follows it on the progress widget. " +
+    "Starting the job ends your turn: its outcome isn't known yet. " +
     "If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself.\n\n" +
     "**Cost confirmation.** Each uncached address is charged against the plan's expensive allocation; cached ones are free. " +
     "The first call is rejected with an estimate: tell the user the cost, and retry with `acknowledgeCost: true` only after they reply. Needs write permission on the entity.";
