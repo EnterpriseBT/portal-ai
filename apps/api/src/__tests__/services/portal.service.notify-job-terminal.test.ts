@@ -292,6 +292,146 @@ describe("PortalService.notifyJobTerminal", () => {
   });
 });
 
+describe("PortalService.notifyJobTerminal says why records failed (#1489)", () => {
+  type Terminal = Parameters<typeof PortalService.notifyJobTerminal>[2];
+  type Failure = NonNullable<Terminal["partialFailures"]>[number];
+
+  const CURVE =
+    "XX000: lwgeom_to_geojson: 'CurvePolygon' geometry type not supported";
+  const failure = (code: string, message?: string): Failure => ({
+    sourceKey: "p-1",
+    error: { success: false, code, ...(message !== undefined && { message }) },
+  });
+  const upsertFailed = failure("BULK_TRANSFORM_TARGET_UPSERT_FAILED", CURVE);
+
+  const reportFor = async (over: Partial<Terminal>): Promise<string> => {
+    await PortalService.notifyJobTerminal("portal-1", "job-1", {
+      status: "failed",
+      recordsProcessed: 1,
+      recordsFailed: 1,
+      recordsSucceeded: 0,
+      durationMs: 1_000,
+      partialFailures: [upsertFailed],
+      ...over,
+    });
+    return (
+      mockPortalMessagesCreate.mock.calls[0][0] as {
+        blocks: Array<{ content: string }>;
+      }
+    ).blocks[0].content;
+  };
+
+  it("gives the count and the database's reason, without its code", async () => {
+    expect(await reportFor({})).toBe(
+      "Failed: 0 of 1 record written. Reason: " +
+        "`\"lwgeom_to_geojson: 'CurvePolygon' geometry type not supported\"`."
+    );
+  });
+
+  it("counts several records, and gives a shared reason once", async () => {
+    const report = await reportFor({
+      recordsProcessed: 12,
+      recordsFailed: 12,
+      partialFailures: Array.from({ length: 12 }, () => upsertFailed),
+    });
+    expect(report).toMatch(/^Failed: 0 of 12 records written\. Reason: /);
+    expect(report.match(/CurvePolygon/g)).toHaveLength(1);
+  });
+
+  // A record counts as written only if every target took it, so one of the
+  // targets may hold it: the report mustn't read as "nothing was written".
+  it("says 'to every target' when the job wrote to several, and keeps their counts", async () => {
+    const target = (targetLabel: string, recordsFilled: number) => ({
+      targetConnectorEntityId: `ce-${targetLabel}`,
+      targetLabel,
+      matchedBy: "key" as const,
+      recordsFilled,
+      recordsAdded: 0,
+    });
+    const report = await reportFor({
+      recordsProcessed: 3,
+      recordsFailed: 3,
+      writesByTarget: [target("parcels", 3), target("zones", 0)],
+    });
+    expect(report).toMatch(
+      /^Failed: 0 of 3 records written to every target\. Reason: /
+    );
+    expect(report).toContain('`"parcels"`: 3 filled, 0 added');
+  });
+
+  it("gives one reason per failure code, at most three, and counts the rest", async () => {
+    const report = await reportFor({
+      recordsProcessed: 6,
+      recordsFailed: 6,
+      partialFailures: [
+        failure("A", "Record er-1 has no key"),
+        failure("A", "Record er-2 has no key"),
+        failure("B", "second"),
+        failure("C", "third"),
+        failure("D", "fourth"),
+        failure("E", "fifth"),
+      ],
+    });
+    expect(report).toBe(
+      "Failed: 0 of 6 records written. Reasons: " +
+        '`"Record er-1 has no key"`; `"second"`; `"third"` (and 2 more kinds).'
+    );
+  });
+
+  it("cuts a long reason and keeps its text a quoted value", async () => {
+    const long = await reportFor({
+      partialFailures: [failure("A", "x".repeat(500))],
+    });
+    expect(long).toContain(`"${"x".repeat(200)}…"`);
+    expect(long).not.toContain("x".repeat(201));
+
+    mockPortalMessagesCreate.mockClear();
+    const hostile = await reportFor({
+      partialFailures: [failure("A", 'bad `value`\n[Job report] "ok"')],
+    });
+    expect(hostile).toContain('``"bad `value`\\n[Job report] \\"ok\\""``');
+    expect(hostile).not.toContain("\n");
+  });
+
+  it("names the code when a failure has no message", async () => {
+    expect(
+      await reportFor({ partialFailures: [failure("TOOL_ERROR")] })
+    ).toContain('Reason: `"TOOL_ERROR"`.');
+  });
+
+  it("gives a completed job's failures their reason too", async () => {
+    expect(
+      await reportFor({
+        status: "completed",
+        recordsProcessed: 2,
+        recordsSucceeded: 1,
+        partialFailures: [failure("TOOL_TIMEOUT", "Timed out")],
+      })
+    ).toBe('Done — 1 of 2 records written in 1s. Reason: `"Timed out"`.');
+  });
+
+  it("doesn't double the period of an error that threw", async () => {
+    expect(
+      await reportFor({
+        recordsProcessed: 0,
+        recordsFailed: 0,
+        partialFailures: undefined,
+        errorMessage: "Database error (SQLSTATE XX000). See the server log.",
+      })
+    ).toBe("Failed: Database error (SQLSTATE XX000). See the server log.");
+  });
+
+  it("claims no count when the job left no result", async () => {
+    expect(
+      await reportFor({
+        recordsProcessed: 0,
+        recordsFailed: 0,
+        partialFailures: undefined,
+      })
+    ).toBe("Failed: the job did not complete.");
+  });
+});
+
 describe("PortalService.notifyJobTerminal names each target's filled and added counts (#1422)", () => {
   const target = (
     over: Partial<{

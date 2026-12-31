@@ -170,6 +170,71 @@ function targetWritesReport(
   return lines;
 }
 
+/** #1489: at most this many failure codes are explained in a report. */
+const REPORT_REASONS_LIMIT = 3;
+/** #1489: a reason longer than this is cut. */
+const REPORT_REASON_LENGTH = 200;
+
+/**
+ * #1489: why records failed, for the job's report. One example per failure
+ * code: a key failure's message names its record, so distinct messages would
+ * repeat one reason for every record. A database message can quote a cell's
+ * value, and the model reads the report as the platform's note, so each is
+ * quoted as data, like a label, and cut to a length.
+ */
+function failureReasons(
+  failures: ReadonlyArray<{ error: Record<string, unknown> }> | undefined
+): string[] {
+  const byCode = new Map<string, string>();
+  for (const { error } of failures ?? []) {
+    const code = typeof error.code === "string" ? error.code : "ERROR";
+    if (byCode.has(code)) continue;
+    const message =
+      typeof error.message === "string" && error.message
+        ? // Postgres's SQLSTATE, which means nothing to the user.
+          error.message.replace(/^[0-9A-Z]{5}: /, "")
+        : code;
+    byCode.set(
+      code,
+      quotedLabel(
+        message.length > REPORT_REASON_LENGTH
+          ? `${message.slice(0, REPORT_REASON_LENGTH)}…`
+          : message
+      )
+    );
+  }
+  if (byCode.size === 0) return [];
+  const reasons = [...byCode.values()].slice(0, REPORT_REASONS_LIMIT);
+  const more = byCode.size - reasons.length;
+  return [
+    `${reasons.length === 1 ? "Reason" : "Reasons"}: ${reasons.join("; ")}` +
+      `${more > 0 ? ` (and ${more} more ${more === 1 ? "kind" : "kinds"})` : ""}.`,
+  ];
+}
+
+/**
+ * #1489: a failed job's outcome. A record counts as written only when every
+ * target took it, so with several targets some may hold records this count
+ * leaves out, and the sentence says so rather than reading as "nothing
+ * changed". An error that threw left no counts to give.
+ */
+function failedOutcome(terminal: {
+  recordsProcessed: number;
+  recordsSucceeded?: number;
+  writesByTarget?: BulkTransformTargetWrites[];
+  errorMessage?: string;
+}): string {
+  if (terminal.errorMessage) {
+    return `Failed: ${terminal.errorMessage.replace(/\.$/, "")}.`;
+  }
+  const { recordsProcessed: processed } = terminal;
+  if (processed === 0) return "Failed: the job did not complete.";
+  const records = processed === 1 ? "record" : "records";
+  const where =
+    (terminal.writesByTarget?.length ?? 0) > 1 ? " to every target" : "";
+  return `Failed: ${terminal.recordsSucceeded ?? 0} of ${processed} ${records} written${where}.`;
+}
+
 /**
  * #805: an assistant message's blocks without U+0000, which the jsonb
  * `blocks` column can't store. Model text or a custom tool's result can carry
@@ -265,16 +330,22 @@ export function trackToolRuns<T extends Record<string, unknown>>(
  * assistant message (`notifyJobTerminal`), but replayed as the assistant's
  * own words the model copies it ("Done — N records written") into later
  * turns, so it is replayed as a user note attributed to the platform.
+ * #1489: the note names the job's status, so its outcome isn't left to the
+ * wording of the text.
  */
 export function jobReportHistoryText(
-  jobReport: { jobId?: unknown },
+  jobReport: { jobId?: unknown; status?: unknown },
   text: string
 ): string {
-  const job =
-    typeof jobReport.jobId === "string" && jobReport.jobId
-      ? ` — job ${jobReport.jobId}`
-      : "";
-  return `[Job report from the platform, not written by you${job}] ${text}`;
+  const { jobId, status } = jobReport;
+  const facts = [
+    ...(typeof jobId === "string" && jobId ? [`job ${jobId}`] : []),
+    ...(status === "completed" || status === "failed" || status === "cancelled"
+      ? [`status: ${status}`]
+      : []),
+  ];
+  const about = facts.length > 0 ? ` — ${facts.join(", ")}` : "";
+  return `[Job report from the platform, not written by you${about}] ${text}`;
 }
 
 /** At most this many failed records are listed in a report's history text. */
@@ -1500,6 +1571,10 @@ export class PortalService {
     // #1423: the history replay reads this to give the model the report as
     // the platform's note, never as its own earlier reply.
     const jobReport = { jobId, status: terminal.status };
+    const details = [
+      ...failureReasons(terminal.partialFailures),
+      ...targetWritesReport(terminal.writesByTarget),
+    ];
 
     if (terminal.status === "completed") {
       const seconds = Math.max(1, Math.round(terminal.durationMs / 1000));
@@ -1515,9 +1590,7 @@ export class PortalService {
       blocks.push({
         type: "text",
         jobReport,
-        content: [done, ...targetWritesReport(terminal.writesByTarget)].join(
-          " "
-        ),
+        content: [done, ...details].join(" "),
       });
     } else if (terminal.status === "cancelled") {
       blocks.push({
@@ -1525,17 +1598,14 @@ export class PortalService {
         jobReport,
         content: [
           `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
-          ...targetWritesReport(terminal.writesByTarget),
+          ...details,
         ].join(" "),
       });
     } else {
       blocks.push({
         type: "text",
         jobReport,
-        content: [
-          `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
-          ...targetWritesReport(terminal.writesByTarget),
-        ].join(" "),
+        content: [failedOutcome(terminal), ...details].join(" "),
       });
     }
 
@@ -2259,7 +2329,7 @@ function reconstructModelMessages(
         role: "user",
         content:
           jobReportHistoryText(
-            reportBlock.jobReport as { jobId?: unknown },
+            reportBlock.jobReport as { jobId?: unknown; status?: unknown },
             String(reportBlock.content ?? "")
           ) +
           (failuresBlock
