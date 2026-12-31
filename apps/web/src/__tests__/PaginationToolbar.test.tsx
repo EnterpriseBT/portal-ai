@@ -1,3 +1,5 @@
+import { StrictMode } from "react";
+
 import { jest } from "@jest/globals";
 import {
   render,
@@ -1300,6 +1302,64 @@ describe("usePagination — keyset mode (#433)", () => {
     act(() => result.current.toolbarProps.onPrev());
     expect(result.current.toolbarProps.currentPage).toBe(1);
     expect(result.current.queryParams.cursor).toBeUndefined();
+  });
+
+  // #1495: StrictMode runs state updaters twice, so a page change made inside
+  // one counted double and the label drifted from the rows.
+  describe("under StrictMode", () => {
+    const setupStrict = () => {
+      const view = renderHook(
+        () => usePagination({ mode: "keyset", limit: 10 }),
+        { wrapper: StrictMode }
+      );
+      act(() => view.result.current.setTotal(35));
+      const position = () => ({
+        page: view.result.current.toolbarProps.currentPage,
+        cursor: view.result.current.queryParams.cursor,
+      });
+      const follow = (cursor: string, press: "onNext" | "onPrev") => {
+        act(() => view.result.current.setNextCursor(cursor));
+        act(() => view.result.current.toolbarProps[press]());
+      };
+      return { ...view, position, follow };
+    };
+
+    it("steps back one page at a time to page 1", () => {
+      const { result, position, follow } = setupStrict();
+      follow("cur-1", "onNext");
+      follow("cur-2", "onNext");
+      follow("cur-3", "onNext");
+      expect(position()).toEqual({ page: 4, cursor: "cur-3" });
+
+      const seen = [1, 2, 3].map(() => {
+        act(() => result.current.toolbarProps.onPrev());
+        return position();
+      });
+
+      expect(seen).toEqual([
+        { page: 3, cursor: "cur-2" },
+        { page: 2, cursor: "cur-1" },
+        { page: 1, cursor: undefined },
+      ]);
+    });
+
+    it("steps forward one page at a time back to the last page", () => {
+      const { result, position, follow } = setupStrict();
+      act(() => result.current.toolbarProps.onLast());
+      follow("inv-1", "onPrev");
+      follow("inv-2", "onPrev");
+      expect(position()).toEqual({ page: 2, cursor: "inv-2" });
+
+      const seen = [1, 2].map(() => {
+        act(() => result.current.toolbarProps.onNext());
+        return position();
+      });
+
+      expect(seen).toEqual([
+        { page: 3, cursor: "inv-1" },
+        { page: 4, cursor: undefined },
+      ]);
+    });
   });
 
   it("clears the walk when jumping to the first page", () => {

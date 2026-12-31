@@ -466,14 +466,13 @@ export function usePagination(
 
   /** Return to the previous page by popping the stack — an exact return. */
   const retreatCursor = React.useCallback(() => {
-    setCursorStack((prev) => {
-      if (prev.length === 0) return prev;
-      setCursor(prev[prev.length - 1]);
-      setPageNumber((p) => p + (inverted ? 1 : -1));
-      nextCursorRef.current = null;
-      return prev.slice(0, -1);
-    });
-  }, [inverted]);
+    if (cursorStack.length === 0) return;
+    // Side by side, not inside an updater: StrictMode runs updaters twice.
+    setCursorStack(cursorStack.slice(0, -1));
+    setCursor(cursorStack[cursorStack.length - 1]);
+    setPageNumber((p) => p + (inverted ? 1 : -1));
+    nextCursorRef.current = null;
+  }, [cursorStack, inverted]);
 
   const goToFirst = React.useCallback(() => {
     if (keyset) {
