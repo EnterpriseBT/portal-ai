@@ -118,7 +118,7 @@ Sequencing rationale:
 
 - **Regression proof.** Slice 1's `portal.service.test.ts` cases and slice 2's cases go through interfaces that exist today, so they fail on assertions against the pre-fix source. The new contract file imports new helpers, so it fails there on the import. It isn't part of the proof, and `/smoke` should say so.
 - **No live-model tests.** The smoke walk covers how the agent actually words things.
-- **Reproducing the failure.** Ask for a transform that writes `ST_LineToCurve(ST_Buffer(<point column>, …))` to a geometry column. On the slot's PostGIS the column type accepts the curve and `ST_AsGeoJSON` refuses it: "'CurvePolygon' geometry type not supported". `/smoke` should use this.
+- **Reproducing the failure.** Ask for a transform that writes `ST_GeomFromText('CIRCULARSTRING(0 0,1 1,2 0)', 4326)` (`ST_LineToCurve` isn't in the function library, so a transform using it is refused before it starts) to a geometry column. On the slot's PostGIS the column type accepts the curve and `ST_AsGeoJSON` refuses it: "'CurvePolygon' geometry type not supported". `/smoke` should use this.
 - **#1490 follows this ticket** and edits the same tool file and prompt, so it should branch after this merges.
 - **Follow-up to file:** geocode and bulk actions post no report to the agent.
 
