@@ -1,6 +1,6 @@
 # ENTITY_LABEL_AND_SHEET_KEYS — Smoke Suite
 
-Manual smoke test for [#1480](https://github.com/EnterpriseBT/portal-ai/issues/1480): a new entity keeps the label typed for it, a rename survives a recommit or sync, every sheet entity key an import proposes is valid and free in the organization, and a key another connector holds is refused before anything is written, naming that connector. **Branch under test:** `fix/1480-entity-label-and-sheet-keys` (PR [#1485](https://github.com/EnterpriseBT/portal-ai/pull/1485)).
+Manual smoke test for [#1480](https://github.com/EnterpriseBT/portal-ai/issues/1480): a new entity keeps the label typed for it, an entity keeps its name through a recommit or sync, every sheet entity key an import proposes is valid and free in the organization, and a key another connector holds is refused before anything is written, naming that connector. **Branch under test:** `fix/1480-entity-label-and-sheet-keys` (PR [#1485](https://github.com/EnterpriseBT/portal-ai/pull/1485)).
 
 Run **§Preflight** once before any section. §1–§2 create the connectors later sections reuse, so walk §1 and §2 first; after that each section stands alone. Steps tagged `— manual` need a human (real Google or Microsoft account, Storybook sign-off, visual judgment); steps tagged `— backend` are API or DB checks outside a browser walk; every other step is `/smoke-walk`-eligible.
 
@@ -338,20 +338,21 @@ Uses the `q3_forecast` connector §1b created. The commit request's targets are 
 
 ---
 
-## §3 — Labels survive a recommit or sync; only a rename changes them
+## §3 — An entity keeps its name through every recommit and sync
 
-### §3a — Rename, then recommit (Google Sheets or Excel)
+Google Sheets, Excel and REST API connectors have writes off for their type, so their entities can't be renamed (Edit is disabled: "Writes are disabled on this connector"), and a file-upload connector, which can rename, never syncs or recommits. So the check is that the name an entity was created with survives: before this change a recommit or sync reset it to the entity's key ("People" became "people").
 
-Uses the sheets connector from Preflight. Edit Layout Plan isn't offered for a file-upload connector ("does not support layout-plan editing"), and a file-upload recommit can't run because its draft commit deleted the upload.
+### §3a — Names survive a recommit (Google Sheets or Excel)
 
-- [ ] Open the sheets connector's **Pipeline** entity → rename it to **"Quarterly pipeline"** (PATCH succeeds, the title updates).
-- [ ] Connector page → **Edit layout plan** → change nothing material (or move a region by a cell) → **Commit**. The recommit request (`POST /api/connector-instances/<id>/layout-plan/<planId>/commit`) carries **no** `entityLabels` entry for the Pipeline entity's key: that entity already exists. — manual (the editor and the recommit job read the spreadsheet through the vendor account)
-- [ ] After the job, the entity still reads **Quarterly pipeline** with its key unchanged, on the entities list and its page. — manual
-- [ ] `connector_entities`: `label = 'Quarterly pipeline'`, the key unchanged, `updated` moved forward. — backend
+Uses the sheets connector from Preflight (entities **Leads** and **Pipeline**).
 
-### §3b — Rename, then sync (Google Sheets or Excel)
+- [ ] Connector page → **Edit layout plan** → **Commit** (move a region by a cell if Commit needs a change). The recommit request (`POST /api/connector-instances/<id>/layout-plan/<planId>/commit`) carries an empty or absent `entityLabels`: both entities already exist. — manual (the editor and the recommit job read the spreadsheet through the vendor account)
+- [ ] After the job, the entities still read **Leads** and **Pipeline**, not `leads` / `pipeline`, with their keys unchanged, on the entities list and their pages. — manual
+- [ ] `connector_entities`: `label` unchanged for both, keys unchanged. — backend
 
-- [ ] On a Google Sheets (or Excel) connector, rename one entity, then **Sync now**. After the sync the entity keeps the new name and its key; the sync's report names the entity by the new label. — manual (needs a real Google or Microsoft account)
+### §3b — Names survive a sync (Google Sheets or Excel)
+
+- [ ] Change a data cell in the Pipeline tab, then **Sync now** on the sheets connector. After the sync the entities still read **Leads** and **Pipeline** with their keys unchanged; any sync report names them by those labels. — manual (needs a real Google or Microsoft account)
 
 ---
 
@@ -385,14 +386,14 @@ Edit Layout Plan exists only for Google Sheets and Microsoft Excel connectors; a
 ### §6a — Keys resolve before the editor opens
 
 - [ ] On open, the loading screen shows until a `POST /api/connector-entities/keys-in-use` completes; only then does the region editor render with options. (Throttle the network in DevTools or delay the route to make the order visible.) — manual
-- [ ] The picker's options for existing entities show their stored labels (§3a's renamed **Quarterly pipeline**, not "Pipeline"); the lookup treats this connector's own keys as free (its own tabs are not stepped to `_2`). — manual
+- [ ] The picker's options for existing entities show their stored labels (**Leads** and **Pipeline**, not their keys); the lookup treats this connector's own keys as free (its own tabs are not stepped to `_2`). — manual
 
 ### §6b — A recommit names the entities it creates
 
 Edit Layout Plan locks each region's entity: the Target entity picker is disabled and "+ Create new entity" is not offered, so a recommit only creates an entity when the stored plan targets a key that has no entity yet. The API steps below run against the sheets connector's plan (`PATCH /api/connector-instances/<id>/layout-plan/<planId>`, then `POST /api/connector-instances/<id>/layout-plan/<planId>/commit`). The 400 and 409 are answered before anything is enqueued, so they don't depend on the connector type; the agent walk saw both on the file-upload connector's plan.
 
 - [ ] In Edit Layout Plan, select a region: the Target entity picker is disabled and there is no **+ Create new entity**. — manual
-- [ ] PATCH the plan so one region targets a new key **`recommit_made`**, then recommit with `entityLabels: { "recommit_made": "Recommit-made" }`. After the job, entity **Recommit-made** (`recommit_made`) exists, and every existing entity kept its label (**Quarterly pipeline** included). PATCH the plan back afterwards. — manual (the recommit job reads the spreadsheet through the vendor account)
+- [ ] PATCH the plan so one region targets a new key **`recommit_made`**, then recommit with `entityLabels: { "recommit_made": "Recommit-made" }`. After the job, entity **Recommit-made** (`recommit_made`) exists, and every existing entity kept its label (**Leads** and **Pipeline** included). PATCH the plan back afterwards. — manual (the recommit job reads the spreadsheet through the vendor account)
 - [ ] The same recommit with `entityLabels` naming a key the stored plan doesn't target (`{ "not_a_target": "x" }`) is refused with **400** `LAYOUT_PLAN_INVALID_PAYLOAD` ("Label given for "not_a_target", which no region targets"), and nothing is enqueued (the org's `layout_plan_commit` job count is unchanged). — backend
 - [ ] PATCH the plan so a region targets **`rerun_sheet1`** (§5's other connector holds it), then recommit: refused with **409** `CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR`, `details.conflictingConnectorName = "rerun"`; nothing is enqueued and no entity is created. PATCH the plan back afterwards. — backend
 - [ ] With the plan still targeting `rerun_sheet1`, open Edit Layout Plan and press **Commit**: the editor shows the same message naming "rerun". — manual
@@ -444,9 +445,9 @@ Web Storybook for this slot: `http://localhost:7027` (`npm run storybook` from `
 
 ## §10 — Release note
 
-- [ ] `release-notes/unreleased/1480-entity-label-and-sheet-keys.md` is `kind: fix` and reads, in the user's terms: a new entity created while importing keeps the name typed, a rename is no longer undone by the next sync, and a second spreadsheet whose tab names match an earlier one imports without a key clash. No issue number, path, URL or role. — backend
+- [ ] `release-notes/unreleased/1480-entity-label-and-sheet-keys.md` is `kind: fix` and reads, in the user's terms: a new entity created while importing keeps the name typed, a spreadsheet connector's entities keep their names through every sync and layout change, and a second spreadsheet whose tab names match an earlier one imports without a key clash. No issue number, path, URL or role. — backend
 - [ ] `npm run lint:release-notes` passes on the branch. — backend
-- [ ] Each claim in the note holds per this walk: §1 (name kept), §3 (rename survives), §2 (second spreadsheet, no clash). — manual
+- [ ] Each claim in the note holds per this walk: §1 (name kept), §3 (names kept through sync and recommit), §2 (second spreadsheet, no clash). — manual
 
 ---
 
@@ -471,7 +472,7 @@ Also corrected from the walk: §5's quoted alert now includes the error code in 
 
 - [ ] §1 — a typed label and a tab name become the new entity's label, everywhere it's shown.
 - [ ] §2 — proposed keys are valid, stepped against the organization's keys, unique.
-- [ ] §3 — a rename survives recommit (and sync).
+- [ ] §3 — names survive a recommit and a sync.
 - [ ] §4 — "+ Create new entity" names the connector holding a key.
 - [ ] §5 — a clash at Commit is a 409 naming the connector, nothing written; troubleshooting entry found.
 - [ ] §6 — Edit Layout Plan waits for keys, labels recommit-made entities, refuses a clash, and its load error / Retry / focus / background refresh behave.
