@@ -9,6 +9,6 @@
 import type { ReleaseNoteSummary } from "./release-notes.util.js";
 
 export const LATEST_RELEASE_NOTE: ReleaseNoteSummary | undefined = {
-  version: "1.7.0",
-  date: "2026-12-13",
+  version: "1.8.0",
+  date: "2026-12-31",
 };
