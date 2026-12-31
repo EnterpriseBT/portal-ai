@@ -211,8 +211,17 @@ const CASES = [
     ])],
   ["paths: docs, CI, scripts and infra don't", () =>
     !requiresEntry(["docs/X.md", ".github/workflows/a.yml", "scripts/a.mjs", "infra/cloudformation/a.yml", "CLAUDE.md"])],
-  ["paths: the release-prep PR (data file + deleted entries) doesn't", () =>
-    !requiresEntry([DATA_FILE, `${UNRELEASED_DIR}/1-a.md`])],
+  ["paths: the release-prep PR (generated files + deleted entries) doesn't", () =>
+    !requiresEntry([DATA_FILE, LATEST_FILE, `${UNRELEASED_DIR}/1-a.md`])],
+  ["check: the release-prep PR passes with no entry of its own", () =>
+    checkBranch({
+      changes: [
+        { status: "M", path: DATA_FILE },
+        { status: "M", path: LATEST_FILE },
+        { status: "D", path: `${UNRELEASED_DIR}/1-a.md` },
+      ],
+      entries: [],
+    }).length === 0],
   ["paths: an empty diff doesn't", () => !requiresEntry([])],
   ["paths: isShippedSource excludes a lookalike root", () => !isShippedSource("apps/website/src/a.ts")],
   // checkBranch

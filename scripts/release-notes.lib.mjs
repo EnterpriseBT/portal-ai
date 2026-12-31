@@ -148,11 +148,16 @@ export function isShippedSource(file) {
 
 /**
  * Whether a branch's changed paths need a release-note entry. The compiled
- * data file is exempt, so the release-prep PR (data file + deleted entries)
- * doesn't need a note about itself.
+ * files are exempt, so the release-prep PR (the generated files + deleted
+ * entries) doesn't need a note about itself.
  */
 export function requiresEntry(changedPaths) {
-  return changedPaths.some((f) => f !== DATA_FILE && isShippedSource(f));
+  return changedPaths.some(isNoteWorthy);
+}
+
+/** Shipped source other than the files `compile` generates. */
+function isNoteWorthy(file) {
+  return file !== DATA_FILE && file !== LATEST_FILE && isShippedSource(file);
 }
 
 export function isEntryPath(file) {
@@ -204,7 +209,7 @@ export function checkBranch({ changes, entries }) {
     (c) => c.status === "A" && isEntryPath(c.path)
   );
   if (requiresEntry(changed) && !addedEntry) {
-    const shipped = changed.filter((f) => f !== DATA_FILE && isShippedSource(f));
+    const shipped = changed.filter(isNoteWorthy);
     failures.push(
       [
         `This branch changes shipped source (${shipped.length} file(s), e.g. ${shipped[0]})`,
