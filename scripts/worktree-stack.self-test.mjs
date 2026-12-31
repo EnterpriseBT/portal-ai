@@ -165,6 +165,32 @@ const CASES = {
     assert.equal(files["packages/e2e/.env"].E2E_BASE_URL, "http://localhost:3020");
   },
 
+  "a local OAuth callback moves to the slot's API; any other is left alone": () => {
+    const callbacks = (google, microsoft) => {
+      const main = {
+        ...MAIN_ENVS,
+        oauthRedirectUris: {
+          GOOGLE_OAUTH_REDIRECT_URI: google,
+          MICROSOFT_OAUTH_REDIRECT_URI: microsoft,
+        },
+      };
+      const { keys } = envFilesFor(slotConfig(2), main).find((f) => f.file === "apps/api/.env");
+      return Object.fromEntries(Object.entries(keys).filter(([key]) => key.includes("OAUTH")));
+    };
+    assert.deepEqual(
+      callbacks(
+        "http://localhost:3001/api/connectors/google-sheets/callback",
+        "http://127.0.0.1:3001/api/connectors/microsoft-excel/callback"
+      ),
+      {
+        GOOGLE_OAUTH_REDIRECT_URI: "http://localhost:3021/api/connectors/google-sheets/callback",
+        MICROSOFT_OAUTH_REDIRECT_URI: "http://127.0.0.1:3021/api/connectors/microsoft-excel/callback",
+      }
+    );
+    assert.deepEqual(callbacks("https://me.ngrok.app/api/callback", ""), {});
+    assert.deepEqual(callbacks(undefined, "not a url"), {});
+  },
+
   "writing an env file sets its keys, keeps other lines, and settles": (dir) => {
     const source = path.join(dir, "main.env");
     const target = path.join(dir, "sub", ".env");

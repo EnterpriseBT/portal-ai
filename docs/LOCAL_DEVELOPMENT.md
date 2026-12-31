@@ -34,7 +34,8 @@ For a browser walk, use `npm run worktree:up -- --e2e`: it also signs in the tes
 | Redis | 0 | 8 | 7 + *n* |
 
 - **Shared by every stack:** the `s3mock-dev` upload store, and the `mailpit-dev` inbox, where all their mail arrives.
-- **Main checkout only:** the ngrok tunnel, `stripe listen`, and the Google and Microsoft sign-ins, since each needs a fixed registered address.
+- **Main checkout only:** the ngrok tunnel and `stripe listen`, since each needs a fixed registered address.
+- **Google and Microsoft connector sign-ins:** `worktree:up` points both callbacks at the slot's own API, if the main checkout's are local addresses (an ngrok one is copied unchanged). Each provider accepts only registered addresses, so once per slot you use, add `http://localhost:30<slot>1/api/connectors/google-sheets/callback` to the local Google OAuth client and `http://localhost:30<slot>1/api/connectors/microsoft-excel/callback` to the local Microsoft app registration. A worktree set up before #1487 needs `worktree:up` run again.
 - **How many at once:** an idle stack uses about 1.6 GB. Three ran together in a 23 GB container beside an editor; check `free -m` before adding more.
 - **Editing an env file:** change any line `worktree:up` doesn't set. A change to the main checkout's file isn't copied again; to pick it up, make the same edit in the worktree.
 
