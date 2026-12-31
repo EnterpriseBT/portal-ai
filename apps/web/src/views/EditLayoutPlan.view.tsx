@@ -29,6 +29,7 @@ import type {
 import { sdk, queryKeys } from "../api/sdk";
 import { useToast } from "../utils/toast.context";
 import { toServerError } from "../utils/api.util";
+import type { ApiError, ServerError } from "../utils/api.util";
 import { FormAlert } from "../components/FormAlert.component";
 import { OrphanedRegionsNoticeUI } from "../components/OrphanedRegionsNotice.component";
 import { jobLockReason } from "../utils/running-job-label.util";
@@ -87,6 +88,28 @@ function withEntityLabel(
     ...draft,
     targetEntityLabel: entityLabel,
     proposedLabel: draft.proposedLabel ?? entityLabel,
+  };
+}
+
+/**
+ * #1480: the import's advice for a key another connector holds ("Pick another
+ * entity for this region, or create a new one") can't be followed here: each
+ * region's entity is locked and saved regions can't be deleted. So this view
+ * words the refusal from its details, pointing outside the editor.
+ */
+function toCommitServerError(
+  error: ApiError | null | undefined
+): ServerError | null {
+  if (error?.code !== "CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR") {
+    return toServerError(error);
+  }
+  const { key, conflictingConnectorName } = error.details ?? {};
+  if (typeof conflictingConnectorName !== "string") return toServerError(error);
+  const subject =
+    typeof key === "string" ? `The key "${key}"` : "This region's key";
+  return {
+    code: error.code,
+    message: `${subject} is already used by the connector "${conflictingConnectorName}", so this layout plan can't be committed. Free the key on that connector, or re-import this spreadsheet as a new connector.`,
   };
 }
 
@@ -1004,7 +1027,7 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     refetchInstance,
   ]);
   const commitError = useMemo(
-    () => toServerError(commitMutationError),
+    () => toCommitServerError(commitMutationError),
     [commitMutationError]
   );
 

@@ -774,6 +774,7 @@ export class LayoutPlanCommitService {
       ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
       keyInUseMessage(clash.key, clash.connectorName),
       {
+        key: clash.key,
         conflictingConnectorInstanceId: clash.connectorInstanceId,
         conflictingConnectorName: clash.connectorName,
       }

@@ -594,7 +594,9 @@ connectorInstanceLayoutPlansRouter.patch(
  *             `details.drift` carries the full `DriftReport`.
  *           - `CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR` — a region's
  *             entity key belongs to another connector in the organization;
- *             the message names it (#1480).
+ *             the message names it, and `details` carries `key`,
+ *             `conflictingConnectorInstanceId` and
+ *             `conflictingConnectorName` (#1480).
  *         content:
  *           application/json:
  *             schema:

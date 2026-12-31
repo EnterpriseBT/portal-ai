@@ -127,7 +127,7 @@ const mutation = {
   mutateAsync: jest.fn(),
   mutate: jest.fn(),
   isPending: false,
-  error: null,
+  error: null as unknown,
   reset: jest.fn(),
 };
 
@@ -192,6 +192,7 @@ const { render, screen, fireEvent, within, waitFor } =
   await import("@testing-library/react");
 const { ThemeProvider } = await import("@portalai/core/ui");
 const { EditLayoutPlanView } = await import("../views/EditLayoutPlan.view");
+const { ApiError } = await import("../utils/api.util");
 
 const renderPage = (queryClient: QueryClient = new QueryClient()) =>
   render(
@@ -694,5 +695,45 @@ describe("EditLayoutPlanView (container) — the recommit's entity labels (#1480
       connectorInstanceId: "ci_1",
       entityLabels: {},
     });
+  });
+});
+
+describe("EditLayoutPlanView (container) — a recommit refused for a key another connector holds (#1480)", () => {
+  afterEach(() => {
+    commitMutation.error = null;
+  });
+
+  it("says how to clear the clash from outside this view, not to pick another entity", async () => {
+    commitMutation.error = new ApiError(
+      'The key "q3_sales" is already used by the connector "q3_forecast". Pick another entity for this region, or create a new one.',
+      "CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR",
+      409,
+      {
+        key: "q3_sales",
+        conflictingConnectorInstanceId: "ci_2",
+        conflictingConnectorName: "q3_forecast",
+      }
+    );
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      'The key "q3_sales" is already used by the connector "q3_forecast", so this layout plan can\'t be committed. Free the key on that connector, or re-import this spreadsheet as a new connector. (CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR)'
+    );
+    expect(alert).not.toHaveTextContent(/Pick another entity/);
+  });
+
+  it("names no key when the refusal's details carry none", async () => {
+    commitMutation.error = new ApiError(
+      "The key is already used.",
+      "CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR",
+      409,
+      { conflictingConnectorName: "q3_forecast" }
+    );
+    renderPage();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This region's key is already used by the connector \"q3_forecast\", so this layout plan can't be committed. Free the key on that connector, or re-import this spreadsheet as a new connector."
+    );
   });
 });

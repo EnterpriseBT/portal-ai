@@ -374,6 +374,7 @@ export class ConnectorEntitiesRepository extends Repository<
         ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
         keyInUseMessage(data.key, connectorName),
         {
+          key: data.key,
           conflictingConnectorInstanceId: existing.connectorInstanceId,
           conflictingConnectorName: connectorName,
         }

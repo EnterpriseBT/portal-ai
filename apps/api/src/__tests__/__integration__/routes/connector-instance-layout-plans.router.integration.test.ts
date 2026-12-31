@@ -1163,6 +1163,12 @@ describe("Connector Instance Layout Plans Router", () => {
           ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR
         );
         expect(res.body.message).toContain('"Sales 2024"');
+        // Edit Layout Plan words its own message from these details.
+        expect(res.body.details).toEqual({
+          key: "deals",
+          conflictingConnectorInstanceId: other.id,
+          conflictingConnectorName: "Sales 2024",
+        });
         expect(await recommitJobCount()).toBe(0);
       });
 
