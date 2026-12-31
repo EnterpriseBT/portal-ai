@@ -166,6 +166,19 @@ export function assertLocalServer(key, url) {
   }
 }
 
+/** `keys` whose URL is on this machine, moved to `port`. Any other value, an
+ *  ngrok address or none, is left out, so the copied line stays as it is. */
+function localUrlsOnPort(keys, port) {
+  return Object.fromEntries(
+    Object.entries(keys).flatMap(([key, value]) => {
+      const url = URL.parse(value ?? "");
+      if (!url || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return [];
+      url.port = String(port);
+      return [[key, url.href]];
+    })
+  );
+}
+
 /** Each env file a slot's stack reads and the keys the slot owns in it. A file
  *  with `copy: false` holds only those keys. */
 export function envFilesFor(cfg, main) {
@@ -181,6 +194,7 @@ export function envFilesFor(cfg, main) {
         CORS_ORIGIN: `${url(cfg.webPort)},${url(cfg.apiPort)}`,
         WEB_APP_URL: url(cfg.webPort),
         PUBLIC_API_BASE_URL: url(cfg.apiPort),
+        ...localUrlsOnPort(main.oauthRedirectUris ?? {}, cfg.apiPort),
         DATABASE_URL: databaseUrl,
         REDIS_URL: redisUrl,
         DEV_TUNNEL: "off",

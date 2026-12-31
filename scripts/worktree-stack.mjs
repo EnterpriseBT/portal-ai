@@ -99,6 +99,10 @@ function mainUrls() {
     databaseUrl: env.DATABASE_URL,
     testDatabaseUrl: DEFAULT_TEST_DATABASE_URL,
     redisUrl: env.REDIS_URL,
+    oauthRedirectUris: {
+      GOOGLE_OAUTH_REDIRECT_URI: env.GOOGLE_OAUTH_REDIRECT_URI,
+      MICROSOFT_OAUTH_REDIRECT_URI: env.MICROSOFT_OAUTH_REDIRECT_URI,
+    },
   };
 }
 
