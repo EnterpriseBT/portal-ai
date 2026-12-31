@@ -30,12 +30,14 @@ import { GoogleSheetsRegionDrawingStep } from "./GoogleSheetsRegionDrawingStep.c
 import { GoogleSheetsReviewStep } from "./GoogleSheetsReviewStep.component";
 import {
   GOOGLE_SHEETS_WORKFLOW_STEPS,
+  selectSheetResponseToWorkbook,
   useGoogleSheetsWorkflow,
 } from "./utils/google-sheets-workflow.util";
 import type { GoogleSheetsWorkflowCallbacks } from "./utils/google-sheets-workflow.util";
 import { useOAuthPopupAuthorize } from "../../utils/oauth-popup.util";
 import { apiOrigin } from "../../utils/api-origin.util";
 import {
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   overallConfidenceFromPlan,
@@ -50,6 +52,7 @@ import {
 
 import { sdk, queryKeys } from "../../api/sdk";
 import { useBindingEditorResolvers } from "../_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../_shared/spreadsheet/use-entity-key-availability.util";
 import { DiscardImportDialogUI } from "../_shared/spreadsheet/DiscardImportDialog.component";
 import { useConfirmDiscard } from "../_shared/spreadsheet/use-confirm-discard.util";
 import { sse } from "../../api/sse.api";
@@ -117,6 +120,18 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
 
   // Staged entities created via "+ Create new entity" in the editor.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
+  // #1480: the sheet options' keys are derived against the name the
+  // connector commits with and the organization's keys in use, looked up
+  // before the workbook is handed back so the picker never shows a key that
+  // is already taken. Only the current pick's lookup is applied.
+  const {
+    validateEntityKey,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  } = useEntityKeyAvailability();
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
   /** The picked spreadsheet's name, shown while its contents load. */
   const [pickedLabel, setPickedLabel] = useState<string | null>(null);
   const handleCreateEntity = useCallback(
@@ -134,6 +149,7 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
 
   const loadSheet: GoogleSheetsWorkflowCallbacks["loadSheet"] = useCallback(
     async ({ connectorInstanceId, spreadsheetId }) => {
+      const applySheetKeys = startSheetKeyPick();
       const res = await selectSheetMutate({
         connectorInstanceId,
         spreadsheetId,
@@ -143,9 +159,13 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
       // the user-recognizable spreadsheet name on the connector card
       // (rather than the opaque spreadsheetId fallback).
       spreadsheetTitleRef.current = res.title;
+      await applySheetKeys(
+        selectSheetResponseToWorkbook(res, spreadsheetId),
+        generatedConnectorName(res.title, "Google Sheets")
+      );
       return res;
     },
-    [selectSheetMutate]
+    [selectSheetMutate, startSheetKeyPick]
   );
 
   const runInterpret: GoogleSheetsWorkflowCallbacks["runInterpret"] =
@@ -181,6 +201,10 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
           "Google Sheets"
         ),
         plan,
+        entityLabels: entityLabelsForRegions(
+          plan.regions,
+          entityOptionsRef.current
+        ),
         connectorInstanceId: ciId,
       });
       // Fire-and-forget cache invalidation: when the worker terminates,
@@ -247,9 +271,10 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
     spreadsheetTitleRef.current = "Google Sheets";
     setPickedLabel(null);
     setStagedEntities([]);
+    resetSheetKeyContext();
     workflow.reset();
     onClose();
-  }, [workflow, onClose]);
+  }, [workflow, onClose, resetSheetKeyContext]);
 
   // #795: Escape, the close button and Cancel ask before dropping drawn
   // regions; one Escape used to discard the whole import.
@@ -315,7 +340,6 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
   const {
     regionsWithResolvedLabels,
     columnDefinitionSearch,
-    connectorEntitySearch,
     resolveColumnDefinitionType,
     resolveColumnDefinitionDescription,
     resolveColumnLabel,
@@ -323,28 +347,18 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
 
-  const validateEntityKey = useCallback(
-    async (
-      key: string
-    ): Promise<{ ok: true } | { ok: false; ownedBy?: string }> => {
-      const results = await connectorEntitySearch.onSearch(key);
-      const exact = results.find((r) => String(r.value) === key);
-      if (!exact) return { ok: true };
-      const metaMap = connectorEntitySearch.metaMap ?? {};
-      const ownedBy = metaMap[String(exact.value)]?.connectorInstanceName;
-      return { ok: false, ownedBy };
-    },
-    [connectorEntitySearch]
-  );
-
   const entityOptions = useMemo(
     () =>
       mergeStagedEntityOptions(
-        entityOptionsFromWorkbook(workflow.workbook),
+        entityOptionsFromWorkbook(workflow.workbook, sheetKeyContext),
         stagedEntities
       ),
-    [workflow.workbook, stagedEntities]
+    [workflow.workbook, sheetKeyContext, stagedEntities]
   );
+
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   // ── Render ─────────────────────────────────────────────────────────
 

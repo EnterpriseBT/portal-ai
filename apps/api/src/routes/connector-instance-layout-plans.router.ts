@@ -537,11 +537,23 @@ connectorInstanceLayoutPlansRouter.patch(
  *         application/json:
  *           schema:
  *             type: object
- *             required: [workbook]
+ *             description: >
+ *               Exactly one of `uploadSessionId` (file-upload) or
+ *               `connectorInstanceId` (google-sheets, microsoft-excel).
  *             properties:
- *               workbook:
+ *               uploadSessionId:
+ *                 type: string
+ *               connectorInstanceId:
+ *                 type: string
+ *               entityLabels:
  *                 type: object
- *                 additionalProperties: true
+ *                 additionalProperties:
+ *                   type: string
+ *                 description: >
+ *                   #1480: the label each entity this commit creates gets, by
+ *                   its key; each key must be one a region of the stored plan
+ *                   targets. A target with no entry is created with its key
+ *                   as its label, and an existing entity keeps its label.
  *     responses:
  *       403:
  *         description: The caller lacks permission on this object or it isn't theirs (#685)
@@ -558,8 +570,9 @@ connectorInstanceLayoutPlansRouter.patch(
  *                   $ref: '#/components/schemas/LayoutPlanCommitResult'
  *       400:
  *         description: >
- *           Invalid workbook payload, or a workbook source (uploadSessionId /
- *           connectorInstanceId) that isn't this connector instance's own
+ *           Invalid body, a workbook source (uploadSessionId /
+ *           connectorInstanceId) that isn't this connector instance's own, or
+ *           an `entityLabels` key no region of the plan targets
  *           (LAYOUT_PLAN_INVALID_PAYLOAD)
  *         content:
  *           application/json:
@@ -579,6 +592,11 @@ connectorInstanceLayoutPlansRouter.patch(
  *           - `LAYOUT_PLAN_DRIFT_IDENTITY_CHANGED` / `LAYOUT_PLAN_DRIFT_BLOCKER`
  *             / `LAYOUT_PLAN_DRIFT_HALT` — replay detected drift;
  *             `details.drift` carries the full `DriftReport`.
+ *           - `CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR` — a region's
+ *             entity key belongs to another connector in the organization;
+ *             the message names it, and `details` carries `key`,
+ *             `conflictingConnectorInstanceId` and
+ *             `conflictingConnectorName` (#1480).
  *         content:
  *           application/json:
  *             schema:
@@ -641,7 +659,10 @@ connectorInstanceLayoutPlansRouter.post(
         userId,
         connectorInstanceId,
         planId,
-        workbookSource
+        workbookSource,
+        // #1480: labels for the entities this recommit creates; an existing
+        // entity keeps its own.
+        parsed.data.entityLabels
       );
       // #802: refuse up front, not as a failed job, when committing would
       // drop a field mapping a curated view uses. (The commit re-checks.)
@@ -652,6 +673,14 @@ connectorInstanceLayoutPlansRouter.post(
           connectorInstanceId,
           tx
         )
+      );
+      // #1480: a target key another connector's entity holds is refused here,
+      // naming that connector, rather than as a failed job. This connector's
+      // own keys are its to recommit.
+      await LayoutPlanCommitService.assertTargetKeysAvailable(
+        prepared.plan,
+        organizationId,
+        connectorInstanceId
       );
       // #769: refused while any job holds the connector or one of its
       // entities.

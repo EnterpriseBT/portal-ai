@@ -46,6 +46,7 @@ import { SystemUtilities } from "../utils/system.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { db } from "../db/client.js";
 import { WIDE_TABLE_CHUNK_SIZE } from "../db/repositories/wide-table.repository.js";
+import { keyInUseMessage } from "../db/repositories/connector-entities.repository.js";
 import {
   columnDefinitions,
   connectorEntities,
@@ -110,7 +111,11 @@ export class LayoutPlanCommitService {
     planId: string,
     organizationId: string,
     userId: string,
-    body: { workbook: Workbook | WorkbookData },
+    body: {
+      workbook: Workbook | WorkbookData;
+      /** #1480: a new entity's label, by key; absent keys use the key. */
+      entityLabels?: Record<string, string>;
+    },
     syncOptions: CommitSyncOptions = {}
   ): Promise<LayoutPlanCommitResult> {
     // ── 1. Verify ownership + load plan row ────────────────────────────
@@ -320,7 +325,13 @@ export class LayoutPlanCommitService {
             organizationId,
             connectorInstanceId,
             key: targetId,
-            label: targetId,
+            // #1480: used only on insert; an existing entity keeps its label.
+            // Own properties only: a key such as `constructor` would
+            // otherwise read Object.prototype's.
+            label:
+              body.entityLabels && Object.hasOwn(body.entityLabels, targetId)
+                ? body.entityLabels[targetId]!
+                : targetId,
             created: Date.now(),
             createdBy: userId,
             updated: null,
@@ -732,6 +743,42 @@ export class LayoutPlanCommitService {
         `Column definition ${refusal.id} not found`
       );
     }
+  }
+
+  /**
+   * #1480: refuse with `409 CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR`,
+   * naming that connector, when a plan target's key belongs to another
+   * connector's entity in the organization. The enqueue route runs it before
+   * preparing, so nothing is written and a Sheets or Excel import doesn't
+   * navigate away into a failed job. `upsertByKey` re-checks in the commit
+   * transaction, which with the unique index stays authoritative.
+   */
+  static async assertTargetKeysAvailable(
+    plan: LayoutPlan,
+    organizationId: string,
+    ownConnectorInstanceId: string | null
+  ): Promise<void> {
+    const keys = [
+      ...new Set(plan.regions.map((r) => r.targetEntityDefinitionId)),
+    ];
+    const inUse = await DbService.repository.connectorEntities.findKeysInUse(
+      organizationId,
+      keys
+    );
+    const clash = inUse.find(
+      (r) => r.connectorInstanceId !== ownConnectorInstanceId
+    );
+    if (!clash) return;
+    throw new ApiError(
+      409,
+      ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
+      keyInUseMessage(clash.key, clash.connectorName),
+      {
+        key: clash.key,
+        conflictingConnectorInstanceId: clash.connectorInstanceId,
+        conflictingConnectorName: clash.connectorName,
+      }
+    );
   }
 
   /**

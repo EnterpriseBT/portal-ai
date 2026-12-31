@@ -37,6 +37,7 @@ import type {
   LayoutPlanInterpretDraftResponsePayload,
 } from "@portalai/core/contracts";
 import {
+  entityLabelTargetIssues,
   LayoutPlanSchema,
   planTextLimitIssues,
 } from "@portalai/core/contracts";
@@ -267,6 +268,7 @@ export class LayoutPlanDraftService {
         isExistingInstance,
         plan,
         workbookSource,
+        ...(body.entityLabels ? { entityLabels: body.entityLabels } : {}),
       },
     };
   }
@@ -290,6 +292,7 @@ export class LayoutPlanDraftService {
       connectorInstanceId,
       planId,
       workbookSource,
+      entityLabels,
     } = metadata;
 
     const workbook = await LayoutPlanDraftService.resolveWorkbookBySource(
@@ -314,7 +317,7 @@ export class LayoutPlanDraftService {
       planId,
       organizationId,
       userId,
-      { workbook },
+      { workbook, entityLabels },
       { onProgress, syncedAt: runStartedAt }
     );
 
@@ -479,7 +482,9 @@ export class LayoutPlanDraftService {
     userId: string,
     connectorInstanceId: string,
     planId: string,
-    workbookSource: LayoutPlanCommitWorkbookSource
+    workbookSource: LayoutPlanCommitWorkbookSource,
+    /** #1480: the request's new-entity labels, checked against the plan. */
+    entityLabels?: Record<string, string>
   ): Promise<PreparedRecommit> {
     const instance =
       await DbService.repository.connectorInstances.findById(
@@ -530,6 +535,19 @@ export class LayoutPlanDraftService {
         { issues: limitIssues }
       );
     }
+    // #1480: as on the draft commit, a label must name a key the plan
+    // targets; here that's the stored plan, which the request doesn't carry.
+    const labelIssues = entityLabels
+      ? entityLabelTargetIssues(entityLabels, planRow.plan as LayoutPlan)
+      : [];
+    if (labelIssues.length > 0) {
+      throw new ApiError(
+        400,
+        ApiCode.LAYOUT_PLAN_INVALID_PAYLOAD,
+        `Invalid commit request body: ${labelIssues.map((i) => i.message).join("; ")}`,
+        { issues: labelIssues }
+      );
+    }
     return {
       connectorInstanceId,
       planId,
@@ -541,6 +559,7 @@ export class LayoutPlanDraftService {
         connectorInstanceId,
         planId,
         workbookSource,
+        ...(entityLabels ? { entityLabels } : {}),
       },
     };
   }
@@ -561,6 +580,7 @@ export class LayoutPlanDraftService {
       connectorInstanceId,
       planId,
       workbookSource,
+      entityLabels,
     } = metadata;
 
     const workbook = await LayoutPlanDraftService.resolveWorkbookBySource(
@@ -578,7 +598,7 @@ export class LayoutPlanDraftService {
       planId,
       organizationId,
       userId,
-      { workbook },
+      { workbook, entityLabels },
       { onProgress, syncedAt: runStartedAt }
     );
 

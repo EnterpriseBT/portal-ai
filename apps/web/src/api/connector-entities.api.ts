@@ -7,6 +7,8 @@ import type {
   ConnectorEntityCreateResponsePayload,
   ConnectorEntityGetResponsePayload,
   ConnectorEntityImpactResponsePayload,
+  ConnectorEntityKeysInUseRequestBody,
+  ConnectorEntityKeysInUseResponsePayload,
   ConnectorEntityListRequestQuery,
   ConnectorEntityListResponsePayload,
   ConnectorEntityListWithInstanceResponsePayload,
@@ -29,6 +31,9 @@ import { queryKeys } from "./keys";
 import type { QueryOptions, SearchHookOptions, SearchResult } from "./types";
 
 const CONNECTOR_ENTITIES_URL = "/api/connector-entities";
+// A fixed collection path, not an object's: a refusal here has no object to
+// re-fetch (#688/#711).
+const KEYS_IN_USE_URL = `${CONNECTOR_ENTITIES_URL}/keys-in-use`;
 
 const defaultMapItem = (entity: ConnectorEntity): SelectOption => ({
   value: entity.id,
@@ -118,6 +123,17 @@ export const connectorEntities = {
       onPermissionDenied: {
         invalidate: () => [queryKeys.connectorEntities.root],
       },
+    }),
+
+  // #1480: which entity keys the organization already uses, with the owning
+  // connector's name. A read, but a POST: up to 500 keys don't fit a URL.
+  keysInUse: () =>
+    useAuthMutation<
+      ConnectorEntityKeysInUseResponsePayload,
+      ConnectorEntityKeysInUseRequestBody
+    >({
+      url: KEYS_IN_USE_URL,
+      method: "POST",
     }),
 
   // Cascades over the entity's records in one transaction: the long bound.

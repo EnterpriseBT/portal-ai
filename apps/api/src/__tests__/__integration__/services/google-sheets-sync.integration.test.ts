@@ -530,7 +530,8 @@ describe("googleSheetsAdapter.syncInstance", () => {
         sheetLastRow: 2,
         sheetLastCol: 2,
         recordsAxis: "row",
-        targetEntityLabel: "people",
+        // The entity's stored label: a sync keeps it (#1480).
+        targetEntityLabel: "People",
       },
     ]);
     expect(result).not.toHaveProperty("replayWarningsOmitted");
@@ -566,7 +567,7 @@ describe("googleSheetsAdapter.syncInstance", () => {
       expect.objectContaining({
         kind: "records-emptied",
         regionId: "r1",
-        targetEntityLabel: "people",
+        targetEntityLabel: "People",
         recordsRemoved: 2,
       }),
     ]);

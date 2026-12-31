@@ -317,7 +317,7 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
       return otherOrg.id;
     }
 
-    it("updates the existing row when the same connector upserts the same key", async () => {
+    it("#1480: keeps the stored label when the same connector upserts the same key", async () => {
       const first = await repo.upsertByKey(
         makeEntity({ key: "contacts", label: "v1" }),
         db
@@ -332,23 +332,109 @@ describe("ConnectorEntitiesRepository Integration Tests", () => {
         db
       );
       expect(second.id).toBe(first.id);
-      expect(second.label).toBe("v2");
+      expect(second.label).toBe("v1");
+      expect(second.updatedBy).toBe("test-system");
     });
 
     it("throws CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR when another connector in the same org owns the key", async () => {
       const otherInstanceId = await seedOtherConnectorInstance();
       await repo.upsertByKey(makeEntity({ key: "shared" }), db);
-      await expect(
-        repo.upsertByKey(
+      const err = await repo
+        .upsertByKey(
           makeEntity({
             key: "shared",
             connectorInstanceId: otherInstanceId,
           }),
           db
         )
-      ).rejects.toMatchObject({
-        status: 400,
+        .then(
+          () => undefined,
+          (e: unknown) => e as Record<string, unknown>
+        );
+      // #1480: a conflict, named by the owning connector's name, not its id.
+      expect(err).toMatchObject({
+        status: 409,
         code: ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
+        details: {
+          key: "shared",
+          conflictingConnectorInstanceId: connectorInstanceId,
+          conflictingConnectorName: "Test Instance",
+        },
+      });
+      expect(err!.message).toContain('"Test Instance"');
+      expect(err!.message).not.toContain(connectorInstanceId);
+    });
+
+    describe("findKeysInUse (#1480)", () => {
+      it("returns exact matches with the owning connector's name", async () => {
+        await repo.upsertByKey(makeEntity({ key: "sheet1" }), db);
+        const rows = await repo.findKeysInUse(
+          orgId,
+          ["sheet1", "free_key"],
+          {},
+          db
+        );
+        expect(rows).toEqual([
+          {
+            key: "sheet1",
+            connectorInstanceId,
+            connectorName: "Test Instance",
+          },
+        ]);
+      });
+
+      it("returns numbered variants only when asked, and only <key>_<digits>", async () => {
+        for (const key of [
+          "sheet1",
+          "sheet1_2",
+          "sheet1_12",
+          "sheet1_x",
+          "sheet10",
+        ]) {
+          await repo.upsertByKey(makeEntity({ key }), db);
+        }
+        const exact = await repo.findKeysInUse(orgId, ["sheet1"], {}, db);
+        expect(exact.map((r) => r.key)).toEqual(["sheet1"]);
+        const numbered = await repo.findKeysInUse(
+          orgId,
+          ["sheet1"],
+          { includeNumbered: true },
+          db
+        );
+        expect(numbered.map((r) => r.key).sort()).toEqual([
+          "sheet1",
+          "sheet1_12",
+          "sheet1_2",
+        ]);
+      });
+
+      it("matches a stem holding `_` or `%` literally", async () => {
+        for (const key of ["q1_sales_2", "q1xsales_3", "q1_sales_x", "q1_2"]) {
+          await repo.upsertByKey(makeEntity({ key }), db);
+        }
+        const underscored = await repo.findKeysInUse(
+          orgId,
+          ["q1_sales"],
+          { includeNumbered: true },
+          db
+        );
+        expect(underscored.map((r) => r.key)).toEqual(["q1_sales_2"]);
+        const percent = await repo.findKeysInUse(
+          orgId,
+          ["q%"],
+          { includeNumbered: true },
+          db
+        );
+        expect(percent).toEqual([]);
+      });
+
+      it("ignores soft-deleted entities and other organizations", async () => {
+        const gone = await repo.upsertByKey(makeEntity({ key: "gone" }), db);
+        await repo.softDelete(gone.id, "test-system", db);
+        const otherOrgId = await seedOtherOrg();
+        const rows = await repo.findKeysInUse(otherOrgId, ["gone"], {}, db);
+        expect(rows).toEqual([]);
+        expect(await repo.findKeysInUse(orgId, ["gone"], {}, db)).toEqual([]);
       });
     });
 

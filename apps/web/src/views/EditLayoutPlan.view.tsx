@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,6 +29,7 @@ import type {
 import { sdk, queryKeys } from "../api/sdk";
 import { useToast } from "../utils/toast.context";
 import { toServerError } from "../utils/api.util";
+import type { ApiError, ServerError } from "../utils/api.util";
 import { FormAlert } from "../components/FormAlert.component";
 import { OrphanedRegionsNoticeUI } from "../components/OrphanedRegionsNotice.component";
 import { jobLockReason } from "../utils/running-job-label.util";
@@ -30,6 +37,7 @@ import { useRunningJobSubscriptions } from "../utils/use-running-job-subscriptio
 import { RegionEditorUI } from "../modules/RegionEditor";
 import { patchBinding } from "../workflows/_shared/spreadsheet/use-spreadsheet-workflow.util";
 import { useBindingEditorResolvers } from "../workflows/_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../workflows/_shared/spreadsheet/use-entity-key-availability.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
 import type {
   CellBounds,
@@ -45,6 +53,7 @@ import {
 } from "../modules/RegionEditor/utils/identity-panel-wiring.util";
 import {
   draftsToRegions,
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   orphanToDraft,
@@ -79,6 +88,28 @@ function withEntityLabel(
     ...draft,
     targetEntityLabel: entityLabel,
     proposedLabel: draft.proposedLabel ?? entityLabel,
+  };
+}
+
+/**
+ * #1480: the import's advice for a key another connector holds ("Pick another
+ * entity for this region, or create a new one") can't be followed here: each
+ * region's entity is locked and saved regions can't be deleted. So this view
+ * words the refusal from its details, pointing outside the editor.
+ */
+function toCommitServerError(
+  error: ApiError | null | undefined
+): ServerError | null {
+  if (error?.code !== "CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR") {
+    return toServerError(error);
+  }
+  const { key, conflictingConnectorName } = error.details ?? {};
+  if (typeof conflictingConnectorName !== "string") return toServerError(error);
+  const subject =
+    typeof key === "string" ? `The key "${key}"` : "This region's key";
+  return {
+    code: error.code,
+    message: `${subject} is already used by the connector "${conflictingConnectorName}", so this layout plan can't be committed. Free the key on that connector, or re-import this spreadsheet as a new connector.`,
   };
 }
 
@@ -195,6 +226,12 @@ export interface EditLayoutPlanViewUIProps {
    * entirely and return to the connector detail page instead.
    */
   onLeaveView: () => void;
+  /**
+   * Re-runs the queries behind a `loadError` (#1480). While they run, the
+   * view shows its loading screen; a reload that fails again puts focus back
+   * on Retry if Retry had it and nothing else has taken it since.
+   */
+  onRetry?: () => void;
   onNavigate: (href: string) => void;
   /**
    * Runs the AI interpret pipeline against the current rectangles +
@@ -252,6 +289,7 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   onCommit,
   onBack,
   onLeaveView,
+  onRetry,
   onNavigate,
   onInterpret,
   isInterpreting,
@@ -270,6 +308,35 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   React.useEffect(() => {
     if (!hasOrphans) setOrphanInterpretAttempted(false);
   }, [hasOrphans]);
+  // #1480: a reload swaps the error screen for the loading screen, which
+  // unmounts Retry. When the error screen comes back, focus returns to Retry
+  // only if Retry had it when it went (pressed, or simply focused through a
+  // refetch the user didn't start: a window refocus, an invalidation) and
+  // nothing else has taken it since. A first load error leaves focus alone.
+  // The flag waits for the error screen itself: one of two reloading queries
+  // can fail while the other is still loading.
+  const retryButtonRef = useRef<HTMLButtonElement | null>(null);
+  const retryHadFocusRef = useRef(false);
+  const setRetryButton = useCallback((node: HTMLButtonElement | null) => {
+    if (node === null && document.activeElement === retryButtonRef.current) {
+      retryHadFocusRef.current = true;
+    }
+    retryButtonRef.current = node;
+  }, []);
+  useEffect(() => {
+    if (loading) return;
+    const retryHadFocus = retryHadFocusRef.current;
+    retryHadFocusRef.current = false;
+    if (!loadError || !retryHadFocus) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      retryButtonRef.current?.focus();
+    }
+  }, [loadError, loading]);
+  const handleRetryClick = () => {
+    retryHadFocusRef.current = true;
+    onRetry?.();
+  };
   const handleInterpretClick = () => {
     if (hasOrphans) {
       setOrphanInterpretAttempted(true);
@@ -315,11 +382,20 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
         <Stack spacing={4}>
           {header}
           <FormAlert serverError={loadError} />
-          <Box>
+          <Stack direction="row" spacing={1}>
+            {onRetry ? (
+              <Button
+                ref={setRetryButton}
+                onClick={handleRetryClick}
+                variant="contained"
+              >
+                Retry
+              </Button>
+            ) : null}
             <Button onClick={onLeaveView} variant="outlined">
               Back
             </Button>
-          </Box>
+          </Stack>
         </Stack>
       </Box>
     );
@@ -620,8 +696,8 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
   // editor's entity-picker has a matching option for every region the
   // user is editing — otherwise `regionDraftsToHints` reads the
   // `targetEntityDefinitionId` from the draft and the picker can't
-  // find it in `entityOptionsFromWorkbook(workbook)` (sheet-derived
-  // ids), so the field renders empty and the region looks "new".
+  // find it in `entityOptionsFromWorkbook(workbook)` (keys derived from
+  // the tab names), so the field renders empty and the region looks "new".
   React.useEffect(() => {
     if (!editContext?.editable || !editContext.workbookPreview) return;
     if (hydratedFromContextId === editContext.planId) return;
@@ -687,10 +763,11 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     for (const entry of editContext.entityCatalog) {
       if (seen.has(entry.id)) continue;
       seen.add(entry.id);
+      // #1480: an existing entity, so it wins over a tab option with its key.
       seeded.push({
         value: entry.id,
         label: entry.label,
-        source: "staged" as const,
+        source: "db" as const,
       });
     }
     for (const region of editContext.plan.regions) {
@@ -826,6 +903,9 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     }
   }, [editContext, regions, connectorInstanceId, interpretMutate, toast]);
 
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
+
   const handleCommit = useCallback(async () => {
     if (!editContext?.editable || !editContext.workbookPreview) return;
     // The commit endpoint's body schema requires exactly one of
@@ -834,13 +914,13 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     // which chunked-cache prefix to read the workbook from. Without
     // this the 400 LAYOUT_PLAN_INVALID_PAYLOAD fires before the job
     // is even enqueued.
-    const body =
+    const source =
       editContext.connectorDefinitionSlug === "file-upload"
         ? editContext.uploadSessionId
           ? { uploadSessionId: editContext.uploadSessionId }
           : null
         : { connectorInstanceId };
-    if (!body) {
+    if (!source) {
       // file-upload connector with no recoverable upload session —
       // the edit-context branch should have rendered the
       // SOURCE_REMOVED notice and not even mounted the editor, but
@@ -874,7 +954,15 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       return;
     }
     try {
-      await recommitMutate(body);
+      await recommitMutate({
+        ...source,
+        // #1480: an entity this recommit creates gets the label the user
+        // sees for it; an existing entity keeps its own.
+        entityLabels: entityLabelsForRegions(
+          nextRegions,
+          entityOptionsRef.current
+        ),
+      });
       await queryClient.invalidateQueries({
         queryKey: queryKeys.connectorInstances.root,
       });
@@ -914,28 +1002,75 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
     });
   }, [navigate, connectorInstanceId]);
 
+  // #1480: the connector instance names the workbook the tab keys derive
+  // against, so the editor waits on it as on the edit context.
+  // A query's error counts only while it has no data: a failed background
+  // refetch (a job's invalidation, window focus) keeps the data, and the open
+  // editor with it.
+  const editContextLoadError = editContextQuery.data
+    ? null
+    : editContextQuery.error;
+  const instanceLoadError = instanceQuery.data ? null : instanceQuery.error;
   const loadError = useMemo(
-    () => toServerError(editContextQuery.error),
-    [editContextQuery.error]
+    () => toServerError(editContextLoadError ?? instanceLoadError),
+    [editContextLoadError, instanceLoadError]
   );
+  const { refetch: refetchEditContext } = editContextQuery;
+  const { refetch: refetchInstance } = instanceQuery;
+  const handleRetry = useCallback(() => {
+    if (editContextLoadError) void refetchEditContext();
+    if (instanceLoadError) void refetchInstance();
+  }, [
+    editContextLoadError,
+    instanceLoadError,
+    refetchEditContext,
+    refetchInstance,
+  ]);
   const commitError = useMemo(
-    () => toServerError(commitMutationError),
+    () => toCommitServerError(commitMutationError),
     [commitMutationError]
   );
 
-  // Slice 3c — merge sheet-derived options with the user's staged
-  // extras. `entityOptionsFromWorkbook(null)` returns `[]`, so the
-  // memo is stable while the edit-context is still loading.
+  // Slice 3c — merge sheet-derived options with the connector's entities
+  // and the user's staged extras; just those while the edit-context loads.
+  // #1480: the tab options' keys are derived against the connector's name and
+  // the organization's keys in use, leaving out this connector's own, so a
+  // tab never proposes a key another connector holds. The editor waits for
+  // that lookup, as the import workflows hold the workbook back for it, so a
+  // region is never bound to an option the lookup then changes.
+  const { sheetKeyContext, startSheetKeyPick } = useEntityKeyAvailability();
+  const editWorkbook = useMemo(
+    () =>
+      editContext?.editable && editContext.workbookPreview
+        ? previewToEditorWorkbook(editContext.workbookPreview)
+        : null,
+    [editContext]
+  );
+  useEffect(() => {
+    if (!editWorkbook || !connectorInstanceName) return;
+    void startSheetKeyPick()(editWorkbook, connectorInstanceName, {
+      ownConnectorInstanceId: connectorInstanceId,
+    });
+  }, [
+    editWorkbook,
+    connectorInstanceName,
+    connectorInstanceId,
+    startSheetKeyPick,
+  ]);
+
+  const sheetKeysPending =
+    !!editWorkbook && sheetKeyContext.workbookName === undefined;
+
   const entityOptions = useMemo(() => {
-    if (!editContext?.editable || !editContext.workbookPreview) {
-      return stagedEntities;
-    }
-    const workbook = previewToEditorWorkbook(editContext.workbookPreview);
+    if (!editWorkbook) return stagedEntities;
     return mergeStagedEntityOptions(
-      entityOptionsFromWorkbook(workbook),
+      entityOptionsFromWorkbook(editWorkbook, sheetKeyContext),
       stagedEntities
     );
-  }, [editContext, stagedEntities]);
+  }, [editWorkbook, sheetKeyContext, stagedEntities]);
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   // Slice 3c — per-rectangle slice loader. Dispatches by the connector
   // definition slug; file-upload also needs the `uploadSessionId` the
@@ -997,8 +1132,13 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
   return (
     <EditLayoutPlanViewUI
       editContext={editContext}
-      loading={editContextQuery.isLoading || instanceQuery.isLoading}
+      loading={
+        editContextQuery.isLoading ||
+        instanceQuery.isLoading ||
+        (!loadError && sheetKeysPending)
+      }
       loadError={loadError}
+      onRetry={handleRetry}
       commitError={commitError}
       isCommitting={isCommitting}
       canWrite={canWrite}

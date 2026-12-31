@@ -17,6 +17,8 @@ import {
   type ConnectorEntityDeleteResponsePayload,
   type ConnectorEntityImpactResponsePayload,
   type ConnectorEntityListRequestQuery,
+  ConnectorEntityKeysInUseRequestBodySchema,
+  type ConnectorEntityKeysInUseResponsePayload,
 } from "@portalai/core/contracts";
 import { createLogger } from "../utils/logger.util.js";
 import { HttpService, ApiError } from "../services/http.service.js";
@@ -29,6 +31,7 @@ import { connectorEntities } from "../db/schema/index.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { ObjectAccessService } from "../services/object-access.service.js";
 import { ParentAccessService } from "../services/parent-access.service.js";
+import { ConnectorInstanceAccessService } from "../services/connector-instance-access.service.js";
 import { AuditService } from "../services/audit.service.js";
 import { auditContextFromRequest } from "../utils/audit-context.util.js";
 import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
@@ -508,6 +511,114 @@ connectorEntityRouter.get(
                 : "Failed to fetch running jobs"
             )
       );
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/connector-entities/keys-in-use:
+ *   post:
+ *     tags:
+ *       - Connector Entities
+ *     summary: Which entity keys are already in use in the organization
+ *     description: |
+ *       #1480: for each requested key a live entity in the caller's
+ *       organization holds, the key and its connector's id and name. With
+ *       `includeNumbered`, also any `<key>_<n>` in use. Used by the
+ *       spreadsheet import to propose free entity keys before Commit. Returns
+ *       names only, never entity ids or records. Requires permission to
+ *       create connectors.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [keys]
+ *             properties:
+ *               keys:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 500
+ *                 items:
+ *                   type: string
+ *                   pattern: '^[a-z][a-z0-9_]*$'
+ *                   maxLength: 58
+ *               includeNumbered:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: The keys in use, with their connector
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   type: object
+ *                   properties:
+ *                     inUse:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           key:
+ *                             type: string
+ *                           connectorInstanceId:
+ *                             type: string
+ *                           connectorName:
+ *                             type: string
+ *       400:
+ *         description: Invalid request body (CONNECTOR_ENTITY_INVALID_PAYLOAD)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       403:
+ *         description: The caller may not create connectors (PERMISSION_DENIED)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+connectorEntityRouter.post(
+  "/keys-in-use",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ConnectorEntityKeysInUseRequestBodySchema.safeParse(
+        req.body
+      );
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.CONNECTOR_ENTITY_INVALID_PAYLOAD,
+            "Invalid keys-in-use payload",
+            parsed.error
+          )
+        );
+      }
+      const caller = req.application!.metadata;
+      // Names only, so anyone who may create a connector (and so needs a
+      // free key for its entities) may ask.
+      await ConnectorInstanceAccessService.assertCanCreate(caller);
+
+      const inUse = await DbService.repository.connectorEntities.findKeysInUse(
+        caller.organizationId,
+        [...new Set(parsed.data.keys)],
+        { includeNumbered: parsed.data.includeNumbered }
+      );
+      return HttpService.success<ConnectorEntityKeysInUseResponsePayload>(res, {
+        inUse,
+      });
+    } catch (error) {
+      return next(error);
     }
   }
 );

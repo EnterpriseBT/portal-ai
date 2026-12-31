@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,6 +37,7 @@ import {
 import type { FileUploadWorkflowCallbacks } from "./utils/file-upload-workflow.util";
 import type { UploadPhase } from "./utils/file-upload-fixtures.util";
 import {
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   overallConfidenceFromPlan,
@@ -42,6 +49,7 @@ import { lockPlanIdentityToRowPosition } from "./utils/lock-identity.util";
 
 import { sdk, queryKeys } from "../../api/sdk";
 import { useBindingEditorResolvers } from "../_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../_shared/spreadsheet/use-entity-key-availability.util";
 import { putToS3 } from "../../api/file-uploads.api";
 import { sse } from "../../api/sse.api";
 import { awaitJobCompletion } from "../../utils/job-stream.util";
@@ -475,6 +483,18 @@ export const FileUploadConnectorWorkflow: React.FC<
   // affordance. Sheet-derived options always win on key collisions; see
   // `mergeStagedEntityOptions`.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
+  // #1480: the sheet options' keys are derived against the name the
+  // connector commits with and the organization's keys in use, looked up
+  // before the workbook is handed back so the picker never shows a key that
+  // is already taken. Only the current pick's lookup is applied.
+  const {
+    validateEntityKey,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  } = useEntityKeyAvailability();
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
 
   const handleCreateEntity = useCallback(
     (key: string, label: string): string => {
@@ -491,6 +511,7 @@ export const FileUploadConnectorWorkflow: React.FC<
     async (files, options) => {
       if (files.length === 0) throw new Error("No file selected");
       filesRef.current = files;
+      const applySheetKeys = startSheetKeyPick();
 
       // 1) Mint presigned PUT URLs — one row per file in status "pending".
       const presignPayload = await presignMutate({
@@ -558,6 +579,9 @@ export const FileUploadConnectorWorkflow: React.FC<
         parseResult.sheets,
         sourceLabel
       );
+      await applySheetKeys(converted, deriveConnectorInstanceName(files), {
+        signal: options?.signal,
+      });
       workbookRef.current = converted;
       uploadSessionIdRef.current = parseResult.uploadSessionId;
       return {
@@ -565,7 +589,7 @@ export const FileUploadConnectorWorkflow: React.FC<
         uploadSessionId: parseResult.uploadSessionId,
       };
     },
-    [presignMutate, confirmMutate, parseMutate, connectSse]
+    [presignMutate, confirmMutate, parseMutate, connectSse, startSheetKeyPick]
   );
 
   const runInterpret: FileUploadWorkflowCallbacks["runInterpret"] = useCallback(
@@ -610,6 +634,10 @@ export const FileUploadConnectorWorkflow: React.FC<
             connectorDefinitionId,
             name: deriveConnectorInstanceName(filesRef.current),
             plan,
+            entityLabels: entityLabelsForRegions(
+              plan.regions,
+              entityOptionsRef.current
+            ),
             uploadSessionId,
           }),
         connect: connectSse,
@@ -676,48 +704,33 @@ export const FileUploadConnectorWorkflow: React.FC<
     uploadSessionIdRef.current = null;
     filesRef.current = [];
     setStagedEntities([]);
+    resetSheetKeyContext();
     workflow.reset();
     onClose();
-  }, [workflow, onClose]);
+  }, [workflow, onClose, resetSheetKeyContext]);
 
   const entityOptions = useMemo(
     () =>
       mergeStagedEntityOptions(
-        entityOptionsFromWorkbook(workflow.workbook),
+        entityOptionsFromWorkbook(workflow.workbook, sheetKeyContext),
         stagedEntities
       ),
-    [workflow.workbook, stagedEntities]
+    [workflow.workbook, sheetKeyContext, stagedEntities]
   );
+
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   const {
     regionsWithResolvedLabels,
     columnDefinitionSearch,
-    connectorEntitySearch,
     resolveColumnDefinitionType,
     resolveColumnDefinitionDescription,
     resolveColumnLabel,
     resolveReferenceOptions,
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
-
-  // C2 pre-check: before staging a newly-created entity, make sure no
-  // other connector in this org already owns the chosen key. Reuses the
-  // connectorEntity search SDK (org-scoped by auth) so callers don't
-  // need to re-fetch at commit time.
-  const validateEntityKey = useCallback(
-    async (
-      key: string
-    ): Promise<{ ok: true } | { ok: false; ownedBy?: string }> => {
-      const results = await connectorEntitySearch.onSearch(key);
-      // Search is key|label ilike; filter to exact key match.
-      const exact = results.find((r) => String(r.value) === key);
-      if (!exact) return { ok: true };
-      const metaMap = connectorEntitySearch.metaMap ?? {};
-      const ownedBy = metaMap[String(exact.value)]?.connectorInstanceName;
-      return { ok: false, ownedBy };
-    },
-    [connectorEntitySearch]
-  );
 
   return (
     <FileUploadConnectorWorkflowUI

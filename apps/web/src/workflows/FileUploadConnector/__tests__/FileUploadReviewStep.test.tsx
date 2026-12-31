@@ -48,6 +48,23 @@ describe("FileUploadReviewStepUI — rendering", () => {
     await expectNoAxeViolations(container);
   });
 
+  test("#1480: a key another connector uses is shown naming that connector", () => {
+    render(
+      <FileUploadReviewStepUI
+        {...makeProps({
+          serverError: {
+            message:
+              'The key "sheet1" is already used by the connector "Sales 2024". Pick another entity for this region, or create a new one.',
+            code: "CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR",
+          },
+        })}
+      />
+    );
+    expect(
+      screen.getByText(/already used by the connector "Sales 2024"/)
+    ).toBeInTheDocument();
+  });
+
   test("renders the Review interpretation heading", () => {
     render(<FileUploadReviewStepUI {...makeProps()} />);
     expect(screen.getByText("Review interpretation")).toBeInTheDocument();

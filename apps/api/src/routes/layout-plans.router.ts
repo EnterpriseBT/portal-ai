@@ -165,6 +165,9 @@ layoutPlansRouter.post(
  *       create, the worker rolls back so the client never sees an orphan
  *       connector. The terminal SSE event carries
  *       `LayoutPlanCommitJobResult` (`@portalai/core/models`).
+ *       `entityLabels` (#1480) names each new entity, by key; a target with
+ *       no entry is created with its key as its label, and an existing
+ *       entity keeps its label.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -182,6 +185,8 @@ layoutPlansRouter.post(
  *         description: Invalid body
  *       404:
  *         description: connectorDefinitionId or connectorInstanceId not found
+ *       409:
+ *         description: A plan target's entity key belongs to another connector in the organization (CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR, #1480; the message names that connector), or a job holds the connector
  */
 layoutPlansRouter.post(
   "/commit",
@@ -235,6 +240,13 @@ layoutPlansRouter.post(
       // parse is preparing's 400.
       const planForRefs = LayoutPlanSchema.safeParse(parsed.data.plan);
       if (planForRefs.success) {
+        // #1480: a target key another connector holds is refused here, before
+        // anything is written, naming that connector.
+        await LayoutPlanCommitService.assertTargetKeysAvailable(
+          planForRefs.data,
+          organizationId,
+          existingInstanceId ?? null
+        );
         await LayoutPlanCommitService.assertColumnDefinitionsReadable(
           await PermissionService.loadSet(req.application!.metadata),
           organizationId,

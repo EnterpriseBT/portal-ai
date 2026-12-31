@@ -289,6 +289,22 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
     aliases: ["file has no data", "empty file", "blank file", "upload refused"],
   },
+  // #1480: entity keys are unique in the organization.
+  {
+    symptom: "Commit says an entity key is already used by another connector",
+    cause:
+      "Every entity in your organization has its own key, and the message names the connector whose entity already holds this one. A region whose entity would get that key can't be imported under it, so nothing is imported.",
+    fix: "Go back to Draw regions, then pick another entity for the region, or choose + Create new entity and give it a different key. Then commit again. In Modify Layout Plan each region's entity is locked, so free the key on the other connector instead, by deleting the entity that holds it there (that needs permission to delete the entity, and its records go with it), or re-import the spreadsheet as a new connector.",
+    related: [{ surface: "glossary", title: "Connector Entity" }],
+    aliases: [
+      "key already used",
+      "key in use",
+      "entity key taken",
+      "already used by the connector",
+      "duplicate entity key",
+      "can't commit layout plan",
+    ],
+  },
   {
     symptom: "It says “You don’t have permission to …”",
     cause:

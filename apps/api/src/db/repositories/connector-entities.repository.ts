@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- escape hatches for drizzle ORM and JSONB typings; values are validated upstream. */
 
-import { eq, and, inArray, isNull } from "drizzle-orm";
+import { eq, and, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -17,6 +17,7 @@ import {
 } from "./base.repository.js";
 import { entityTagAssignmentsRepo } from "./entity-tag-assignments.repository.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
+import { escapeLike } from "../../utils/filter-sql.util.js";
 import { ApiError } from "../../services/http.service.js";
 import type {
   ConnectorEntitySelect,
@@ -27,6 +28,14 @@ import type {
 
 export interface ConnectorEntityListOptions extends ListOptions {
   include?: string[];
+}
+
+/**
+ * #1480: the refusal for an entity key another connector in the organization
+ * already uses. User-facing: the web shows it as is.
+ */
+export function keyInUseMessage(key: string, connectorName: string): string {
+  return `The key "${key}" is already used by the connector "${connectorName}". Pick another entity for this region, or create a new one.`;
 }
 
 export class ConnectorEntitiesRepository extends Repository<
@@ -163,6 +172,55 @@ export class ConnectorEntitiesRepository extends Repository<
     return row as ConnectorEntitySelect | undefined;
   }
 
+  /**
+   * #1480: which of `keys` a live entity in the organization holds, with the
+   * owning connector's id and name, and nothing else of the entity. With
+   * `includeNumbered`, also any `<key>_<digits>` in use, so a caller can step
+   * to a free suffix.
+   */
+  async findKeysInUse(
+    organizationId: string,
+    keys: string[],
+    options: { includeNumbered?: boolean } = {},
+    client: DbClient = db
+  ): Promise<
+    { key: string; connectorInstanceId: string; connectorName: string }[]
+  > {
+    if (keys.length === 0) return [];
+    // The stem matches literally (#1039): `_` in a key is LIKE's
+    // single-character wildcard. The filter below keeps only `<key>_<digits>`.
+    const numbered = options.includeNumbered
+      ? keys.map(
+          (k) =>
+            sql`${connectorEntities.key} LIKE ${escapeLike(k) + "\\_%"} ESCAPE '\\'`
+        )
+      : [];
+    const rows = await (client as typeof db)
+      .select({
+        key: connectorEntities.key,
+        connectorInstanceId: connectorEntities.connectorInstanceId,
+        connectorName: connectorInstances.name,
+      })
+      .from(this.table)
+      .innerJoin(
+        connectorInstances,
+        eq(connectorInstances.id, connectorEntities.connectorInstanceId)
+      )
+      .where(
+        and(
+          eq(connectorEntities.organizationId, organizationId),
+          isNull(connectorEntities.deleted),
+          or(inArray(connectorEntities.key, keys), ...numbered)
+        )
+      );
+    const requested = new Set(keys);
+    return rows.filter((r) => {
+      if (requested.has(r.key)) return true;
+      const m = /^(.*)_\d+$/.exec(r.key);
+      return m !== null && requested.has(m[1]!);
+    });
+  }
+
   async findByKey(
     connectorInstanceId: string,
     key: string,
@@ -274,6 +332,10 @@ export class ConnectorEntitiesRepository extends Repository<
    * per organization, so a collision from a *different* connector in the
    * same org is a hard error — throws
    * `CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR`.
+   *
+   * #1480: `label` is written only on insert. Once the entity exists its label
+   * is the user's, renamed only through PATCH, so a recommit or sync that
+   * upserts the same key never resets it.
    */
   async upsertByKey(
     data: ConnectorEntityInsert,
@@ -300,18 +362,28 @@ export class ConnectorEntitiesRepository extends Repository<
     }
 
     if (existing.connectorInstanceId !== data.connectorInstanceId) {
+      // #1480: name the owning connector, which the user knows, not its id.
+      const [owner] = await (client as typeof db)
+        .select({ name: connectorInstances.name })
+        .from(connectorInstances)
+        .where(eq(connectorInstances.id, existing.connectorInstanceId))
+        .limit(1);
+      const connectorName = owner?.name ?? "another connector";
       throw new ApiError(
-        400,
+        409,
         ApiCode.CONNECTOR_ENTITY_KEY_IN_USE_BY_OTHER_CONNECTOR,
-        `Entity key "${data.key}" is already used by connector "${existing.connectorInstanceId}" in this org.`,
-        { conflictingConnectorInstanceId: existing.connectorInstanceId }
+        keyInUseMessage(data.key, connectorName),
+        {
+          key: data.key,
+          conflictingConnectorInstanceId: existing.connectorInstanceId,
+          conflictingConnectorName: connectorName,
+        }
       );
     }
 
     const [updated] = await (client as typeof db)
       .update(this.table)
       .set({
-        label: data.label,
         updated: data.updated ?? Date.now(),
         updatedBy: data.updatedBy,
       } as never)

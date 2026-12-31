@@ -28,6 +28,7 @@ import { MicrosoftExcelRegionDrawingStep } from "./MicrosoftExcelRegionDrawingSt
 import { MicrosoftExcelReviewStep } from "./MicrosoftExcelReviewStep.component";
 import {
   MICROSOFT_EXCEL_WORKFLOW_STEPS,
+  selectWorkbookResponseToWorkbook,
   useMicrosoftExcelWorkflow,
 } from "./utils/microsoft-excel-workflow.util";
 import type { MicrosoftExcelWorkflowCallbacks } from "./utils/microsoft-excel-workflow.util";
@@ -35,6 +36,7 @@ import { toServerErrorFromUnknown } from "../_shared/spreadsheet/use-spreadsheet
 import { useOAuthPopupAuthorize } from "../../utils/oauth-popup.util";
 import { apiOrigin } from "../../utils/api-origin.util";
 import {
+  entityLabelsForRegions,
   entityOptionsFromWorkbook,
   mergeStagedEntityOptions,
   overallConfidenceFromPlan,
@@ -49,6 +51,7 @@ import {
 
 import { sdk, queryKeys } from "../../api/sdk";
 import { useBindingEditorResolvers } from "../_shared/spreadsheet/use-binding-editor-resolvers.util";
+import { useEntityKeyAvailability } from "../_shared/spreadsheet/use-entity-key-availability.util";
 import { DiscardImportDialogUI } from "../_shared/spreadsheet/DiscardImportDialog.component";
 import { useConfirmDiscard } from "../_shared/spreadsheet/use-confirm-discard.util";
 import { sse } from "../../api/sse.api";
@@ -119,6 +122,18 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
 
   // Staged entities created via "+ Create new entity" in the editor.
   const [stagedEntities, setStagedEntities] = useState<EntityOption[]>([]);
+  // #1480: the sheet options' keys are derived against the name the
+  // connector commits with and the organization's keys in use, looked up
+  // before the workbook is handed back so the picker never shows a key that
+  // is already taken. Only the current pick's lookup is applied.
+  const {
+    validateEntityKey,
+    sheetKeyContext,
+    startSheetKeyPick,
+    resetSheetKeyContext,
+  } = useEntityKeyAvailability();
+  // Read by the commit callback, which is built before the options are.
+  const entityOptionsRef = useRef<EntityOption[]>([]);
   const handleCreateEntity = useCallback(
     (key: string, label: string): string => {
       setStagedEntities((prev) => {
@@ -135,6 +150,7 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
   const loadWorkbook: MicrosoftExcelWorkflowCallbacks["loadWorkbook"] =
     useCallback(
       async ({ connectorInstanceId, driveItemId }) => {
+        const applySheetKeys = startSheetKeyPick();
         const res = await selectWorkbookMutate({
           connectorInstanceId,
           driveItemId,
@@ -144,9 +160,13 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
         // the user-recognizable workbook name on the connector card
         // (rather than the opaque driveItemId).
         workbookTitleRef.current = res.title || FALLBACK_TITLE;
+        await applySheetKeys(
+          selectWorkbookResponseToWorkbook(res, driveItemId),
+          generatedConnectorName(workbookTitleRef.current, FALLBACK_TITLE)
+        );
         return res;
       },
-      [selectWorkbookMutate]
+      [selectWorkbookMutate, startSheetKeyPick]
     );
 
   const runInterpret: MicrosoftExcelWorkflowCallbacks["runInterpret"] =
@@ -179,6 +199,10 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
         connectorDefinitionId,
         name: generatedConnectorName(workbookTitleRef.current, FALLBACK_TITLE),
         plan,
+        entityLabels: entityLabelsForRegions(
+          plan.regions,
+          entityOptionsRef.current
+        ),
         connectorInstanceId: ciId,
       });
       // Fire-and-forget cache invalidation: when the worker terminates,
@@ -244,9 +268,10 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
     connectorInstanceIdRef.current = null;
     workbookTitleRef.current = FALLBACK_TITLE;
     setStagedEntities([]);
+    resetSheetKeyContext();
     workflow.reset();
     onClose();
-  }, [workflow, onClose]);
+  }, [workflow, onClose, resetSheetKeyContext]);
 
   // #795: Escape, the close button and Cancel ask before dropping drawn
   // regions; one Escape used to discard the whole import.
@@ -326,7 +351,6 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
   const {
     regionsWithResolvedLabels,
     columnDefinitionSearch,
-    connectorEntitySearch,
     resolveColumnDefinitionType,
     resolveColumnDefinitionDescription,
     resolveColumnLabel,
@@ -334,28 +358,18 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
     resolveReferenceFieldOptions,
   } = useBindingEditorResolvers(workflow.regions);
 
-  const validateEntityKey = useCallback(
-    async (
-      key: string
-    ): Promise<{ ok: true } | { ok: false; ownedBy?: string }> => {
-      const results = await connectorEntitySearch.onSearch(key);
-      const exact = results.find((r) => String(r.value) === key);
-      if (!exact) return { ok: true };
-      const metaMap = connectorEntitySearch.metaMap ?? {};
-      const ownedBy = metaMap[String(exact.value)]?.connectorInstanceName;
-      return { ok: false, ownedBy };
-    },
-    [connectorEntitySearch]
-  );
-
   const entityOptions = useMemo(
     () =>
       mergeStagedEntityOptions(
-        entityOptionsFromWorkbook(workflow.workbook),
+        entityOptionsFromWorkbook(workflow.workbook, sheetKeyContext),
         stagedEntities
       ),
-    [workflow.workbook, stagedEntities]
+    [workflow.workbook, sheetKeyContext, stagedEntities]
   );
+
+  useEffect(() => {
+    entityOptionsRef.current = entityOptions;
+  }, [entityOptions]);
 
   // ── Render ─────────────────────────────────────────────────────────
 

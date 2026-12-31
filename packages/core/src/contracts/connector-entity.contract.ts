@@ -113,6 +113,43 @@ export type ConnectorEntityCreateRequestBody = z.infer<
   typeof ConnectorEntityCreateRequestBodySchema
 >;
 
+/**
+ * #1480: `POST /api/connector-entities/keys-in-use`. Which of these entity
+ * keys another entity in the organization already uses, so the region editor
+ * can propose a free key before Commit. `includeNumbered` also reports any
+ * `<key>_<n>` in use, for stepping to a free suffix.
+ */
+export const CONNECTOR_ENTITY_KEYS_IN_USE_MAX = 500;
+
+export const ConnectorEntityKeysInUseRequestBodySchema = z
+  .object({
+    keys: z
+      .array(keyField().regex(/^[a-z][a-z0-9_]*$/))
+      .min(1)
+      .max(CONNECTOR_ENTITY_KEYS_IN_USE_MAX),
+    includeNumbered: z.boolean().optional(),
+  })
+  .strict();
+
+export type ConnectorEntityKeysInUseRequestBody = z.infer<
+  typeof ConnectorEntityKeysInUseRequestBodySchema
+>;
+
+/** A key in use, and the connector whose entity holds it: names only. */
+export const ConnectorEntityKeyInUseSchema = z.object({
+  key: z.string(),
+  connectorInstanceId: z.string(),
+  connectorName: z.string(),
+});
+
+export const ConnectorEntityKeysInUseResponsePayloadSchema = z.object({
+  inUse: z.array(ConnectorEntityKeyInUseSchema),
+});
+
+export type ConnectorEntityKeysInUseResponsePayload = z.infer<
+  typeof ConnectorEntityKeysInUseResponsePayloadSchema
+>;
+
 export const ConnectorEntityCreateResponsePayloadSchema = z.object({
   connectorEntity: ConnectorEntitySchema,
 });
