@@ -21,6 +21,8 @@ import {
   parseTransformProjection,
   tiebreakTransformWindows,
   rowSafeSelect,
+  isWellFormedLikePattern,
+  isRowSafeFilterSql,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -802,6 +804,13 @@ describe("rowSafeSelect (#1419)", () => {
     `SELECT c_geom FROM parcels WHERE c_geom IS NOT NULL AND c_payload IS NULL`,
     `SELECT c_geom FROM parcels WHERE '2026-01-01' <= c_sold AND c_seen < '2026-01-01'`,
     `SELECT c_geom FROM parcels WHERE c_amount NOT IN (1, 2) AND c_amount NOT BETWEEN 3 AND 4`,
+    // #1469: a LIKE whose pattern can't fail on a value.
+    `SELECT c_geom FROM parcels WHERE c_name LIKE 'a%'`,
+    `SELECT c_geom FROM parcels WHERE c_name NOT LIKE '%a_'`,
+    `SELECT c_geom FROM parcels WHERE c_name ILIKE '%a%'`,
+    `SELECT c_geom FROM parcels WHERE c_name NOT ILIKE 'a\\\\'`,
+    `SELECT c_geom FROM parcels WHERE c_name ~~* 'a' AND c_name !~~ ''`,
+    `SELECT c_geom FROM parcels WHERE c_name LIKE 'a%' OR (c_amount > 1 AND NOT c_name ILIKE 'b')`,
   ])("passes %s", (sql) => {
     expect(check(sql)?.view).toBe("parcels");
   });
@@ -832,8 +841,39 @@ describe("rowSafeSelect (#1419)", () => {
       "a cast constant",
       `SELECT c_geom FROM parcels WHERE c_sold > '2026-01-01'::date`,
     ],
-    ["LIKE", `SELECT c_geom FROM parcels WHERE c_name LIKE 'a%'`],
-    ["ILIKE", `SELECT c_geom FROM parcels WHERE c_name ILIKE 'a%'`],
+    [
+      "a LIKE ending in a lone escape",
+      `SELECT c_geom FROM parcels WHERE c_name LIKE 'a\\'`,
+    ],
+    [
+      "an ILIKE ending in an escaped backslash and a lone escape",
+      `SELECT c_geom FROM parcels WHERE c_name ILIKE 'a\\\\\\'`,
+    ],
+    [
+      "a LIKE with an ESCAPE clause",
+      `SELECT c_geom FROM parcels WHERE c_name LIKE 'a!%' ESCAPE '!'`,
+    ],
+    [
+      "a LIKE with the pattern on the left",
+      `SELECT c_geom FROM parcels WHERE 'abc' LIKE c_name`,
+    ],
+    [
+      "a LIKE with a column as the pattern",
+      `SELECT c_geom FROM parcels WHERE c_name LIKE c_name`,
+    ],
+    [
+      "a LIKE with a cast pattern",
+      `SELECT c_geom FROM parcels WHERE c_name LIKE 'a%'::text`,
+    ],
+    [
+      "a LIKE with a NULL pattern",
+      `SELECT c_geom FROM parcels WHERE c_name LIKE NULL`,
+    ],
+    [
+      "a LIKE on a number column",
+      `SELECT c_geom FROM parcels WHERE c_amount LIKE '1%'`,
+    ],
+    ["SIMILAR TO", `SELECT c_geom FROM parcels WHERE c_name SIMILAR TO 'a%'`],
     ["a regular expression", `SELECT c_geom FROM parcels WHERE c_name ~ 'a'`],
     [
       "a column against a column",
@@ -926,5 +966,45 @@ describe("rowSafeSelect (#1419)", () => {
         `SELECT q.* FROM (SELECT c_geom AS geom FROM parcels) q`
       )!.columns.get("geom")
     ).toBe("geometry(Geometry, 4326)");
+  });
+});
+
+describe("isWellFormedLikePattern (#1469)", () => {
+  it.each(["", "a%", "a\\\\", "\\%", "\\\\\\\\"])("accepts %j", (pattern) => {
+    expect(isWellFormedLikePattern(pattern)).toBe(true);
+  });
+
+  it.each(["\\", "a\\", "a\\\\\\", "%_\\"])("refuses %j", (pattern) => {
+    expect(isWellFormedLikePattern(pattern)).toBe(false);
+  });
+});
+
+describe("isRowSafeFilterSql (#1469)", () => {
+  const COLUMNS = new Map([
+    ["name", "text"],
+    ["amount", "numeric"],
+    ["location", "geometry(Geometry, 4326)"],
+  ]);
+
+  it("accepts a filter of comparisons and well-formed LIKEs", () => {
+    expect(
+      isRowSafeFilterSql(
+        "name = 'x' OR (name ILIKE '%a%' AND amount > 1)",
+        COLUMNS
+      )
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "a spatial function",
+      "ST_DWithin(location, ST_SetSRID(ST_MakePoint(0, 0), 4326), 1)",
+    ],
+    ["arithmetic", "amount / 2 > 1"],
+    ["a LIKE ending in a lone escape", "name ILIKE 'a\\'"],
+    ["a column the entity doesn't have", "other = 'x'"],
+    ["text that doesn't parse", "name = ("],
+  ])("refuses %s", (_label, fragment) => {
+    expect(isRowSafeFilterSql(fragment, COLUMNS)).toBe(false);
   });
 });
