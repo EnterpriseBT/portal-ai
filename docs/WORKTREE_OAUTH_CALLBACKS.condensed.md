@@ -44,11 +44,41 @@ Run `npm run lint:worktree-stack`.
 
 Slot 5: web on http://localhost:3050, API on :3051.
 
-1. In the worktree, run `npm run worktree:up`. In its `apps/api/.env`, both redirect URIs name `localhost:3051`. The main checkout's file still names 3001. — backend
-2. Run `worktree:up` again. It doesn't report writing `apps/api/.env`. — backend
-3. Slot 5's two callbacks are registered in the Google and Microsoft consoles (done by the user, 2026-12-31). — manual
-4. Start the stack, open Connectors → Add connector → Google Sheets, and sign in. You return to the slot's stack and the flow continues to choosing a spreadsheet. — manual
-5. The same with Microsoft Excel. — manual
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**`npm run regression-proof -- --base origin/main` verdict: no proof** ("The branch has no new or changed tests"). It looks only at jest tests inside `apps/` and `packages/`; this fix's test is the repo-level `scripts/worktree-stack.self-test.mjs`.
+
+**Same check by hand:** the branch's self-test beside `scripts/worktree-stack.lib.mjs` from the merge base `47215cd3`, in a scratch folder. It fails there on the assertion (exit 1):
+
+```
+✕ a local OAuth callback moves to the slot's API; any other is left alone
+  Expected values to be strictly deep-equal:
++ actual - expected
+
++ {}
+- {
+-   GOOGLE_OAUTH_REDIRECT_URI: 'http://localhost:3021/api/connectors/google-sheets/callback',
+-   MICROSOFT_OAUTH_REDIRECT_URI: 'http://127.0.0.1:3021/api/connectors/microsoft-excel/callback'
+- }
+
+worktree-stack self-test: 1 of 25 case(s) failed
+```
+
+On the fix (`npm run lint:worktree-stack`, exit 0):
+
+```
+worktree-stack self-test: 25 case(s) passed
+```
+
+### Walkthrough
+
+- [ ] In the worktree, run `npm run worktree:up`. In its `apps/api/.env`, both redirect URIs name `localhost:3051`. The main checkout's file still names 3001. — backend
+- [ ] Run `worktree:up` again. It doesn't report writing `apps/api/.env`. — backend
+- [ ] Slot 5's two callbacks are registered in the Google and Microsoft consoles (done by the user, 2026-12-31). — manual
+- [ ] Start the stack, open Connectors → Add connector → Google Sheets, and sign in. You return to the slot's stack and the flow continues to choosing a spreadsheet. — manual
+- [ ] The same with Microsoft Excel. — manual
 
 ## Out of scope
 
