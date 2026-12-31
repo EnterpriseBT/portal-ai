@@ -84,6 +84,17 @@ Evidence only, not a confirmation: the boxes above stay for the human. `/smoke-w
 
 **26 verified SAFE · 8 could-not-automate · 2 mismatch.** No probe produced an unsafe result; both mismatches are the rows above. The could-not-automate probes were the Edit Layout Plan and recommit probes (a file-upload connector can't open the editor or replay a recommit; they now use the sheets connector and are tagged `— manual`), the file-upload re-pick race (a second file can't be picked while the first lookup is in flight; the `use-entity-key-availability` unit tests cover the hook's race), the pre-deploy queued draft job (needs a job pushed through BullMQ), and the manual Google tab rename.
 
+
+## Manual walk record
+
+Evidence only, not a confirmation. Walked on 2026-12-31 against slot 2, each result checked against its database.
+
+| Probe | Observed | Result |
+|---|---|---|
+| §7 Renaming a tab between pick and commit | committed with the key shown at pick time (`scrabble_sheet1`, label Sheet1, connector `b18888df`) | safe |
+| §4 Member denied connector create (policy `adv-no-connector-create`, Deny · write · connector_instance) | keys-in-use 403 `PERMISSION_DENIED`, no key or connector in the body; a draft commit of the member's own upload 403 before any key check, nothing enqueued; a recommit on the owner's connector 404 (unreadable to the member), nothing enqueued. Role and policy removed afterwards | safe |
+| §6 Recommit after a rename | N/A (see the probe) | — |
+
 ## Sign-off
 - [ ] Every probe walked; findings resolved or waived-with-reason
 - [ ] <date + name> — confirmed against my own running stack

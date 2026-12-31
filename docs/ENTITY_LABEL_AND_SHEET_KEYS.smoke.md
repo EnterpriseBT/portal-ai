@@ -466,6 +466,29 @@ Evidence only, not a confirmation: the boxes above stay for the human. `/smoke-w
 
 Also corrected from the walk: §5's quoted alert now includes the error code in parentheses (the step itself verified), and §8 no longer assumes a pre-branch snapshot exists (the slot DB held no connectors before the walk).
 
+
+## Manual walk record
+
+Evidence only, not a confirmation: the boxes above stay for the human. Walked by the human with the agent on 2026-12-30 and 2026-12-31 against slot 2 (web :3020, API :3021), e2e-fixture org, a real Google account; each result checked against slot 2's database (connector, entities, jobs). Steps first walked before 01:40 UTC on 2026-12-31 left no trace in the database, so §5 and adversarial §7 were walked again and checked.
+
+| Step | Observed | Result |
+|---|---|---|
+| §7 Google Sheets | Sheet1 tab: label **Sheet1**, key `smoke_sheet1`, commit succeeded | verified |
+| §7 Microsoft Excel | not walked | waived by the human (no Microsoft account walk) |
+| §7 re-pick | spreadsheet B's tabs and B-based keys, nothing from A | verified |
+| Preflight sheets connector | tabs Leads, Pipeline → keys `leads`, `pipeline`, commit succeeded (connector `2c5a7963`, 01:42 UTC) | verified |
+| §3a | recommit sent empty `entityLabels`; Leads and Pipeline kept | verified |
+| §3b | after Sync now, Leads and Pipeline kept | verified |
+| §4 | "+ Create new entity" with key `q3_sales` named `q3_forecast` | verified |
+| §5 two-tab race | tab B stayed on Review with the 409 naming tab A's connector; one commit, nothing from tab B in the database | verified |
+| §6a / §6b UI | loading held until keys-in-use finished; the picker showed Leads, disabled | verified |
+| §6b editor 409 | plan pointed at `q3_sales`; Commit showed the 409 naming `q3_forecast`; no job, entities unchanged; plan restored | verified. Found: the import's advice ("Pick another entity…") can't be followed in Edit Layout Plan; fixed in `292a1c4b` (the view's own wording). A drawn region there can't be deleted: filed #1488, predates this branch |
+| §6b backend (`recommit_made`, 400, 409 via API) | not walked: superseded by the editor 409 above and the integration tests | — |
+| §6c / §6d | first error doesn't take focus; a failed Retry returns focus to Retry; focus moved to Back stays; unblock + Retry opens the editor; a failed background refresh keeps the editor open | verified |
+| §8 | not walked | waived by the human: the branch has no migration or seed change |
+| §9 | product sign-off on the stories stands; no story file changed since | verified |
+| §10 | wording confirmed. The rename-then-sync claim had no in-app path (no syncing connector type allows writes; a REST walk confirmed Edit is disabled), so the note and §3 now say names are kept through sync and layout change (`b61f5fe2`) | verified after correction |
+
 ---
 
 ## Sign-off
