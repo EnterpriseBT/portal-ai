@@ -56,7 +56,7 @@ npm run release-notes:compile -- --version vX.Y.Z
 git diff --stat                          # the data file, and the deleted entries
 ```
 
-- The compile writes the version's record into `packages/core/src/content/release-notes.data.ts` (generated — fix copy there in this PR, never in a later one) and deletes the entries. When every entry was `kind: none` it writes no record: users see no notice for this release, and the PR still clears the entries.
+- The compile writes the version's record into `packages/core/src/content/release-notes.data.ts` (generated — fix copy there in this PR, never in a later one), and its version and date alone into `release-notes-latest.data.ts`, which the release notice reads so the notes' text stays out of the web entry chunk (#1502). It deletes the entries. When every entry was `kind: none` it writes no record: users see no notice for this release, and the PR still clears the entries.
 - Show the user the compiled record (features / updates / bug fixes) and edit it with them until they're happy.
 - Run `npm run lint:release-notes` and the core content tests (`cd packages/core && npm run test:unit -- --testPathPattern='content/'`).
 - Commit `chore(release): compile release notes for vX.Y.Z`, push, and open the PR (no `Closes`). Its body lists the version's notes and the merge-gate checklist; code-review may be waived as "generated release notes; copy reviewed by <user>".
