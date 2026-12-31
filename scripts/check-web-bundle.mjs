@@ -65,6 +65,10 @@ export const SIGNATURES = {
   // entry chunk. The marker opens the "Connector Definition" definition; if
   // that copy changes, repoint it at another definition's opening words.
   helpText: { markers: ["A blueprint describing a type of data source"] },
+  // The release notes' text (#1502): it loads with Help → Version history. The
+  // entry chunk's release notice reads only LATEST_RELEASE_NOTE. The marker
+  // opens one of v1.4.0's notes, and shipped notes never change.
+  releaseNotes: { markers: ["The dashboard is rebuilt as a workbench"] },
 };
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────

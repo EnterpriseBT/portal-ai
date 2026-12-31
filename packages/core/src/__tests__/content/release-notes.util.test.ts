@@ -4,10 +4,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  LATEST_RELEASE_NOTE,
   RELEASE_NOTES,
   compareReleaseVersions,
   findReleaseNote,
-  latestReleaseNote,
   parseReleaseVersion,
   releaseVersionSlug,
   type ReleaseNoteRecord,
@@ -86,12 +86,7 @@ describe("releaseVersionSlug", () => {
   });
 });
 
-describe("latestReleaseNote / findReleaseNote", () => {
-  it("returns the newest record", () => {
-    expect(latestReleaseNote(FIXTURE)?.version).toBe("1.10.0");
-    expect(latestReleaseNote([])).toBeUndefined();
-  });
-
+describe("findReleaseNote", () => {
   it("finds a record by version, with or without the v prefix", () => {
     expect(findReleaseNote("v1.9.0", FIXTURE)?.version).toBe("1.9.0");
     expect(findReleaseNote("1.9.1", FIXTURE)).toBeUndefined();
@@ -102,6 +97,13 @@ describe("latestReleaseNote / findReleaseNote", () => {
 describe("RELEASE_NOTES", () => {
   it("holds the compiled-record invariants", () => {
     expectValidRecords(RELEASE_NOTES);
+  });
+
+  it("#1502: LATEST_RELEASE_NOTE is the newest record's version and date, and nothing else", () => {
+    const newest = RELEASE_NOTES[0];
+    expect(LATEST_RELEASE_NOTE).toEqual(
+      newest ? { version: newest.version, date: newest.date } : undefined
+    );
   });
 
   it("the invariants check catches an out-of-order list", () => {
@@ -130,6 +132,27 @@ describe("the compiled data file", () => {
       RELEASE_NOTES: ReleaseNoteRecord[];
     };
     expect(loaded.RELEASE_NOTES).toEqual(FIXTURE);
+  });
+
+  it("#1502: the newest-release module round-trips, and is undefined with no notes", async () => {
+    const lib = (await import(libUrl)) as {
+      renderLatestFile: (records: ReleaseNoteRecord[]) => string;
+    };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "release-notes-"));
+    const load = async (name: string, records: ReleaseNoteRecord[]) => {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, lib.renderLatestFile(records));
+      return (
+        (await import(pathToFileURL(file).href)) as {
+          LATEST_RELEASE_NOTE: unknown;
+        }
+      ).LATEST_RELEASE_NOTE;
+    };
+    expect(await load("latest-a.ts", FIXTURE)).toEqual({
+      version: "1.10.0",
+      date: "2027-02-01",
+    });
+    expect(await load("latest-b.ts", [])).toBeUndefined();
   });
 
   it("the committed data file matches the renderer's shape", async () => {

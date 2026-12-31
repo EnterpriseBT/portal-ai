@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   DATA_FILE,
+  LATEST_FILE,
   UNRELEASED_DIR,
   checkBranch,
   compareVersions,
@@ -39,6 +40,7 @@ import {
   readDataFile,
   readEntries,
   renderDataFile,
+  renderLatestFile,
   requiresEntry,
   validateEntry,
 } from "./release-notes.lib.mjs";
@@ -94,14 +96,14 @@ function runCompile(args) {
   }
   if (result.record) {
     // The repo's own prettier, so `format:check` passes on the generated file.
-    execFileSync(path.join(ROOT, "node_modules/.bin/prettier"), ["--write", DATA_FILE], {
+    execFileSync(path.join(ROOT, "node_modules/.bin/prettier"), ["--write", DATA_FILE, LATEST_FILE], {
       cwd: ROOT,
       stdio: "inherit",
     });
     const r = result.record;
     console.log(
       `✓ ${version}: ${r.features.length} feature(s), ${r.updates.length} update(s), ` +
-        `${r.fixes.length} fix(es) written to ${DATA_FILE}`
+        `${r.fixes.length} fix(es) written to ${DATA_FILE} and ${LATEST_FILE}`
     );
   } else {
     console.log(`✓ no user-visible changes in ${version}; no notes written`);
@@ -139,8 +141,16 @@ function tmpRepo(entries, records = []) {
   }
   fs.mkdirSync(path.dirname(path.join(root, DATA_FILE)), { recursive: true });
   fs.writeFileSync(path.join(root, DATA_FILE), renderDataFile(records));
+  fs.writeFileSync(path.join(root, LATEST_FILE), renderLatestFile(records));
   return root;
 }
+
+/** The newest-release module's value, read the way the data file is. */
+const readLatest = (root) => {
+  const src = fs.readFileSync(path.join(root, LATEST_FILE), "utf8");
+  const literal = src.slice(src.lastIndexOf("= ") + 2).trim().replace(/;\s*$/, "");
+  return literal === "undefined" ? undefined : JSON.parse(literal);
+};
 
 const throws = (fn) => {
   try {
@@ -277,14 +287,17 @@ const CASES = [
     const { record, removed } = compile({ root, version: "v1.4.0", date: "2026-12-10" });
     const data = readDataFile(fs.readFileSync(path.join(root, DATA_FILE), "utf8"));
     const left = fs.readdirSync(path.join(root, UNRELEASED_DIR));
+    const latest = readLatest(root);
     return record.version === "1.4.0" && removed.length === 2 &&
-      data.map((d) => d.version).join() === "1.4.0,1.3.1" && left.join() === "README.md";
+      data.map((d) => d.version).join() === "1.4.0,1.3.1" && left.join() === "README.md" &&
+      latest.version === "1.4.0" && latest.date === "2026-12-10" &&
+      Object.keys(latest).join() === "version,date";
   }],
   ["compile: all-none writes no record but still clears entries", () => {
     const root = tmpRepo({ "1-a.md": entry("none") });
     const { record } = compile({ root, version: "v1.4.0", date: "2026-12-10" });
     const data = readDataFile(fs.readFileSync(path.join(root, DATA_FILE), "utf8"));
-    return record === null && data.length === 0 &&
+    return record === null && data.length === 0 && readLatest(root) === undefined &&
       fs.readdirSync(path.join(root, UNRELEASED_DIR)).join() === "README.md";
   }],
   ["compile: refuses a version not newer than the newest", () => {
@@ -302,7 +315,9 @@ const CASES = [
     const root = tmpRepo({ "9-late.md": entry("fix", "Maps load again.") }, [RECORD_140]);
     const { record } = compile({ root, version: "v1.4.0", date: "2026-12-12", amend: true });
     const data = readDataFile(fs.readFileSync(path.join(root, DATA_FILE), "utf8"));
+    const latest = readLatest(root);
     return record.date === "2026-12-10" && data.length === 1 &&
+      latest.version === "1.4.0" && latest.date === "2026-12-10" &&
       data[0].features.join() === GOOD && data[0].fixes.join() === "Maps load again." &&
       fs.readdirSync(path.join(root, UNRELEASED_DIR)).join() === "README.md";
   }],

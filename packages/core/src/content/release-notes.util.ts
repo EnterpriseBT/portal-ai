@@ -20,7 +20,16 @@ export interface ReleaseNoteRecord {
   fixes: string[];
 }
 
+/** A release's version and date, without its notes. */
+export type ReleaseNoteSummary = Pick<ReleaseNoteRecord, "version" | "date">;
+
 export { RELEASE_NOTES } from "./release-notes.data.js";
+/**
+ * The newest release with notes, version and date only (#1502). Read this,
+ * not `RELEASE_NOTES[0]`, where the notes' text isn't needed: it keeps the
+ * text out of the web entry chunk.
+ */
+export { LATEST_RELEASE_NOTE } from "./release-notes-latest.data.js";
 
 import { RELEASE_NOTES } from "./release-notes.data.js";
 
@@ -44,13 +53,6 @@ export function compareReleaseVersions(a: string, b: string): number {
     if (pa[i] !== pb[i]) return pa[i] - pb[i];
   }
   return 0;
-}
-
-/** The newest release with notes, if any. */
-export function latestReleaseNote(
-  records: readonly ReleaseNoteRecord[] = RELEASE_NOTES
-): ReleaseNoteRecord | undefined {
-  return records[0];
 }
 
 /** The record for `version` ("v1.4.0" or "1.4.0"), if it has notes. */

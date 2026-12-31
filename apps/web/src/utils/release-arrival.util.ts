@@ -2,16 +2,16 @@ import { useCallback, useState } from "react";
 
 import {
   compareReleaseVersions,
-  latestReleaseNote,
+  LATEST_RELEASE_NOTE,
   parseReleaseVersion,
-  type ReleaseNoteRecord,
+  type ReleaseNoteSummary,
 } from "@portalai/core/content";
 
 import { sdk, queryKeys } from "../api/sdk";
 
 export interface ReleaseArrivalInput {
   /** The newest release this build has notes for. */
-  latest: ReleaseNoteRecord | undefined;
+  latest: ReleaseNoteSummary | undefined;
   /** The user's mark: the newest release whose notes they've seen. */
   seenVersion: string | null;
   /** When the user's row was created (ms); stands in for a missing mark. */
@@ -69,7 +69,7 @@ export function useReleaseArrival(): ReleaseArrival {
   const pending =
     isAuthenticated && state
       ? computeReleaseArrival({
-          latest: latestReleaseNote(),
+          latest: LATEST_RELEASE_NOTE,
           seenVersion: state.releaseNotesSeenVersion,
           userCreatedMs: state.created,
         })
