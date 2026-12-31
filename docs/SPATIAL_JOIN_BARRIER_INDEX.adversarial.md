@@ -90,3 +90,16 @@ The change sits under every agent question, records page, map tile and sync, so 
 Section: · Probe: · Expected (safe): · Got: · Repro: · Identifiers (org/job/entity ids):
 
 Until the fix ships, record a finding here and in the branch's local notes. Don't open an issue.
+
+## Manual walk record
+
+Evidence only, not a confirmation: the boxes above stay for the human. Walked by the human with the agent on 2026-12-31 against slot 1, each result checked against slot 1's database.
+
+| Probe | Observed | Result |
+|---|---|---|
+| Delete points during a filtered join | 5 points deleted while the active-points × north-zones join ran (one, P42039, in a north zone); no error; the repeat counted 100,013, one fewer, matching the database | safe |
+| Names asked during a commit that drops rows | walked on the Google Sheets connector `smoke_1470_gsites` (the sites fixture can't be recommitted); every answer listed S1–S4 with no error, and the commit's Job detail had no warning. The answers all came after the commit landed, so the window itself wasn't caught; a 4-row commit is too quick to hit | safe (window not caught) |
+| Map after deletes | P1000–P1009 drawn, then deleted from the records page: none drew at any zoom, tiles as fast as before, no busy error or timeout; database: 0 rows left, 10 records deleted (Outlier was already confirmed absent in smoke §5) | safe |
+| Rollout with an older release | not walked | waived by the human: too little data in prod for the drain window to matter; old tasks erroring until drained is already accepted in the release checklist |
+| Private probes 1 and 2 | walked on 2026-12-30 from the private notes | safe |
+

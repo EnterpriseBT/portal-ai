@@ -209,3 +209,21 @@ The prompts below assume `station_context` reports the columns as `c_name`, `c_k
 **Repro:** <prompt or clicks, and any preconditions>
 **Identifiers:** <org / entity / view / job ids>
 ```
+
+## Manual walk record
+
+Evidence only, not a confirmation: the boxes above stay for the human. Walked by the human with the agent on 2026-12-31 against slot 1 (web :3010, API :3011), e2e-fixture org, station `smoke_1470`; counts checked against slot 1's database.
+
+| Step | Observed | Result |
+|---|---|---|
+| §5 maps | all five maps (every point, stores by `upper(kind)`, depots, zones by band) drew fast across pan and zoom; no point at (−95, 45) | verified |
+| §6 check failing | with the floor raised, the API restarted, logged `portal-sql.spatial-join-lift-disabled` at error level naming the version, no `spatial-join-lift-ok`; health 200 | verified |
+| §6 §3 statements | unfiltered join 200,013 pairs in under 5 s (199,997 live points, 16 on a shared edge, matching the database); filtered join 512 north zones, top Z28_2 at 244, about 10 s behind a cost confirmation; no error | verified |
+| §6 revert | `git diff --stat` empty under `apps/api/src`; `portal-sql.spatial-join-lift-ok` logged again | verified |
+| §7 circular arc | walked by the agent: the batch wrote nothing and Z0_0 kept its shape; the agent reported the failed transform as a success (filed #1489, predates this branch) | verified (refusal) |
+| §8 Storybook | the three stories show the sentence; the sync feedback is amber; light and dark | signed off by the human |
+| §9 security review | both "Agent SQL boundary" rows name `portal-sql.spatial-join-lift-ok`; the SaaS baseline row trimmed to say no more than the note | verified after the trim |
+| §8 fixture | the **sites** fixture is a File Upload connector, which has no Modify Layout Plan; §8 was walked on a Google Sheets connector instead (`smoke_1470_gsites`, S1–S6, connector `9592dabe`), with slot 1's Google redirect pointed at its own API (#1487's workaround) | — |
+| §8 blocked commit | region shrunk to S1–S4 with removals blocked: the commit completed, not failed; Job detail showed the sentence; 6 records remained | verified |
+| §8 clean commit | removals unblocked, same plan recommitted: no sentence in Job detail; 4 records (S1–S4) in the records page, the database and the agent's answer | verified |
+| §8 live sync with rows dropped | not walked | waived by the human (commit path and Storybook cover the note) |
