@@ -56,3 +56,7 @@ Wording rule: probes say what a caller tries and what safe looks like, never why
 
 ## Bug-filing template
 Section: · Probe: · Expected (safe): · Got: · Repro (behaviour only: no internals) · Identifiers (org, view and entity ids):
+
+## Walk record
+
+Evidence only, not a confirmation: the boxes above stay for the human. The agent walked the automatable probes on 2026-12-29 on slot 4: 12 verified, no mismatch. The two manual probes, a delete while a query runs and the map after deletes, were walked by the human on 2026-12-31 on #1470's branch, which carries this fix: no error, the count dropped by exactly the deleted point, and no deleted point drew (`docs/SPATIAL_JOIN_BARRIER_INDEX.adversarial.md`, Manual walk record).
