@@ -1,6 +1,6 @@
 # SPATIAL_JOIN_BARRIER_INDEX — Smoke Suite
 
-Manual smoke test for [#1470](https://github.com/EnterpriseBT/portal-ai/issues/1470): questions that match places across two views, and searches and maps over large views, are fast again; views, questions and maps read live records only; a map shape must have finite coordinates and a supported kind; and a sync or layout plan commit that can't remove every dropped record says so. **Branch under test:** `fix/1470-spatial-join-barrier-index` (local only, no PR yet; it carries #1469's commits).
+Manual smoke test for [#1470](https://github.com/EnterpriseBT/portal-ai/issues/1470): questions that match places across two views, and searches and maps over large views, are fast again; views, questions and maps read live records only; a map shape must have finite coordinates and a supported kind; and a sync or layout plan commit that can't remove every dropped record says so. **Branch under test:** `fix/1470-spatial-join-barrier-index` (PR to follow #1469's PR #1496).
 
 Run **§Preflight** once before any section. After that, each section stands on its own, except §2, §3 and §5, which share the deletions made in §2. Steps tagged `— manual` need a human; steps tagged `— backend` are API log, CLI or database reads outside the browser. Untagged steps are agent-walkable with `/smoke-walk`.
 
@@ -12,7 +12,126 @@ Filing bugs: this fix is unannounced. Until it ships, record a bug in this doc's
 
 - [ ] Proof reviewed — backend
 
-**Not run yet.** The issue is a Bug, so this section is owed. `npm run regression-proof` landed on `main` after this branch was cut, so this branch doesn't have it yet. Run it once the branch is rebased onto `main` (plan → Cross-slice notes: after #1469 merges). The tool compares against the merge-base, and #1469 will be on `main` by then, so the proof will measure this fix alone. Run today against `main`, it would also revert #1469's fix. The branch also adds a migration, so the integration half counts as evidence only.
+**Verdict: proven.** Base `origin/main`, merge base `653b3dcf` (#1469 merged), so this measures #1470's fix alone. Command: `npm run regression-proof -- --base origin/main`, run 2026-12-31.
+
+Caveat: this branch adds a migration and the test database wasn't reset, so the old-source integration run used the fix's schema. Its integration results are evidence only.
+
+Of 838 new or changed tests: 24 caught, 56 caught as evidence only (the schema caveat), 99 errored on the old source and 659 couldn't load there because the old source lacks the functions they import. 1208 other cases in these files passed on both sources.
+
+The caught tests:
+
+| Test | Result |
+|---|---|
+| `apps/api/src/__tests__/__integration__/connectors/rest-api.end-to-end.integration.test.ts` › REST API connector — end-to-end sync does not orphan wide rows on resync — the reap cleans er__ (#327) | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/connectors/rest-api.end-to-end.integration.test.ts` › REST API connector — end-to-end sync a source id another writer added meanwhile ends with its table row carrying the sync's values | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/connectors/rest-api.end-to-end.integration.test.ts` › REST API connector — end-to-end sync a REST sync removes a table row an earlier delete left behind | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) a geometry column holds finite shapes from when it's added | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape with an infinite coordinate | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape with a negative infinite coordinate | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape with a NaN coordinate | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape with a NaN coordinate in a hole | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape with a NaN coordinate in a collection member | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) a geometry column holds only the supported kinds of shape from when it's added | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape that is a curve | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape that is a curved polygon | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) refuses a shape that is a collection holding a triangle | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) converting to json drops the kind check, and converting back restores it | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a shape with a coordinate that isn't a finite number (#1470) converting back from json blanks a value whose number is past the range of a coordinate, and keeps the others | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-live-rows-only.integration.test.ts` › wide-table-live-rows-only migration (#1470) skips the organization check on a table with no entity, with a notice | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/db/wide-table-live-rows-only.integration.test.ts` › wide-table-live-rows-only migration (#1470) shapes with a coordinate that isn't a finite number blanks a shape of a kind a wide table doesn't hold and holds the column to the supported kinds, as ensureTable does | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/queues/dissolve-precompute.processor.integration.test.ts` › dissolve-precompute processor (#472) a pipeline over a filtered view dissolves only the rows it shows, each band reading the pipeline whole | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/queues/wide-table-search-index-sweep.integration.test.ts` › wide-table search-index sweep (#649) rows a previous release left (#1470) within the retention period after the release, removes the row of a record deleted since the release | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/queues/wide-table-search-index-sweep.integration.test.ts` › wide-table search-index sweep (#649) rows a previous release left (#1470) removes such a row from an entity with no text column too | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/queues/wide-table-search-index-sweep.integration.test.ts` › wide-table search-index sweep (#649) rows a previous release left (#1470) leaves an entity whose lock is held for the next run, which removes the row | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts` › Connector Entity Router POST /api/connector-entities creating an entity provisions the empty `er__<id>` wide table | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — Write Capability Deletes DELETE /api/connector-entities/:id/records (bulk) clears both entity_records and the wide table, and is an idempotent no-op on re-delete | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — Clear-all enqueue (#453) processor end-to-end: tombstones both tables, parents untouched, reports the count | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) import of a source id another writer added meanwhile → 201, the table row is that record's | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — a deleted record's key (#1442) creates a new record under the key | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — a deleted record's key (#1442) imports a row under the key as a new record | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) fills every record a key matches and adds none | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) keeps each record's identity and provenance, and writes its data | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) keeps a key that matches nothing once across batches and writes nothing for it | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) keeps the last value of a key repeated in one batch | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) matches a number column as numbers | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) fills a record once when two keys in a batch are the same number | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) keeps another pass's tables when one pass drops its own | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) refuses a key a number column can't compare | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) drops a key whose column isn't on the target, and still counts matches | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) caps the unmatched sample at ten, in order | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) drops the job's match and unmatched tables | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-fill-by-column.integration.test.ts` › bulk transform fill by column (#1441) rebuilds the tables on a retry, emptying the unmatched keys | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-sql-gate.integration.test.ts` › BulkTransformService reads the org's periods like sql_query (#1370) refuses another org's set key | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/deleted-source-id-rewrite.integration.test.ts` › a write to a deleted record's key (#1442) a keyed transform adds a new record for the key | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/deleted-source-id-rewrite.integration.test.ts` › a write to a deleted record's key (#1442) a keyed transform adds a new record for the key when the deleted record's wide row was left behind | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/deleted-source-id-rewrite.integration.test.ts` › a write to a deleted record's key (#1442) REST sync's record and wide-row writes add a new record for the key | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/deleted-source-id-rewrite.integration.test.ts` › a write to a deleted record's key (#1442) REST sync's record and wide-row writes add a new record for the key when the deleted record's wide row was left behind | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/deleted-source-id-rewrite.integration.test.ts` › a write to a deleted record's key (#1442) rewriting a live key still fills its one record | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/portal-sql.service.integration.test.ts` › PortalSqlService integration tests resolveViewsForSession (view machinery) the view reads the entity's own table with no condition | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/portal-sql.service.integration.test.ts` › PortalSqlService integration tests resolveViewsForSession (view machinery) reads the wide table alone, with no JOIN to entity_records and no deleted filter | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/portal-sql.service.integration.test.ts` › PortalSqlService integration tests runSqlQuery the view's org filter is structural — rows from another org are invisible | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/portal-sql.service.integration.test.ts` › PortalSqlService integration tests queryViewRowsByColumn (#658) excludes soft-deleted rows and rows of another org | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/record-batch-write.integration.test.ts` › RecordBatchWriteService (#1304) deleteMany soft-deletes the records with one stamp and deletes their wide rows | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` › WideTableReconcilerService integration tests ensureTable creates the metadata columns, with no deleted column (#1470) | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` › WideTableReconcilerService integration tests ensureTable is idempotent | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` › WideTableReconcilerService integration tests ensureTable holds every row to the entity's organization | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` › WideTableReconcilerService integration tests refuses a row with another organization | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` › WideTableReconcilerService integration tests dropTable removes the table and all metadata rows | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` › WideTableReconcilerService integration tests ensureTable adds the source_id unique index | caught (evidence only: schema caveat) |
+| `apps/api/src/__tests__/db/repositories/wide-table-reap-cascade.test.ts` › reap delete — call sites use the right variant (#441 / #456 / #1470) adapters/rest-api/rest-api.adapter.ts reaps records and their wide rows in one transaction | caught |
+| `apps/api/src/__tests__/db/repositories/wide-table-reap-cascade.test.ts` › reap delete — call sites use the right variant (#441 / #456 / #1470) adapters/google-sheets/google-sheets.adapter.ts reaps records and their wide rows in one transaction | caught |
+| `apps/api/src/__tests__/db/repositories/wide-table-reap-cascade.test.ts` › reap delete — call sites use the right variant (#441 / #456 / #1470) adapters/microsoft-excel/microsoft-excel.adapter.ts reaps records and their wide rows in one transaction | caught |
+| `apps/api/src/__tests__/db/repositories/wide-table-reap-cascade.test.ts` › reap delete — call sites use the right variant (#441 / #456 / #1470) services/layout-plan-draft.service.ts reaps records and their wide rows in one transaction | caught |
+| `apps/api/src/__tests__/db/repositories/wide-table-reap-cascade.test.ts` › reap delete — call sites use the right variant (#441 / #456 / #1470) services/record-batch-write.service.ts uses the strict id-list delete | caught |
+| `apps/api/src/__tests__/db/repositories/wide-table-reap-cascade.test.ts` › reap delete — call sites use the right variant (#441 / #456 / #1470) no caller still references the removed mark methods | caught |
+| `apps/api/src/__tests__/prompts/system.prompt.test.ts` › buildSystemPrompt — geospatial SQL guidance (#316) steers spatial matches to the raw columns, and says a geography distance is slow | caught |
+| `apps/api/src/__tests__/prompts/system.prompt.test.ts` › buildSystemPrompt — geospatial SQL guidance (#316) says a degree cutoff before a distance in meters must be wide enough to keep every match | caught |
+| `apps/api/src/__tests__/queues/processors/entity-record-clear.processor.test.ts` › entityRecordClearProcessor (#453) returns the driver's affected-row count | caught |
+| `apps/api/src/__tests__/record-delete-wide-row.guard.test.ts` › record deletes remove the wide row (#1232, #1470) every file that soft-deletes records by id deletes their wide rows | caught |
+| `apps/api/src/__tests__/tools/entity-record-delete.tool.test.ts` › EntityRecordDeleteTool deletes each entity's wide rows in the same transaction | caught |
+| `apps/api/src/__tests__/tools/entity-record-delete.tool.test.ts` › EntityRecordDeleteTool clears the count cache after the transaction commits | caught |
+| `apps/api/src/__tests__/tools/entity-record-delete.tool.test.ts` › EntityRecordDeleteTool single-item regression — soft-deletes the record | caught |
+| `apps/api/src/__tests__/tools/entity-record-delete.tool.test.ts` › EntityRecordDeleteTool bulk delete — 3 items soft-deleted via softDeleteMany | caught |
+| `apps/web/src/__tests__/ConnectorInstanceSyncFeedback.test.tsx` › ConnectorInstanceSyncFeedbackUI — removals still to go (#1470) renders the success as a warning that says the rest go on the next sync, with no axe violations | caught |
+| `apps/web/src/__tests__/JobDetailView.test.tsx` › JobDetailView sync summary (#1308) says some removed records are still to go after a connector_sync | caught |
+| `apps/web/src/__tests__/JobDetailView.test.tsx` › JobDetailView sync summary (#1308) says some removed records are still to go after a layout_plan_commit | caught |
+| `apps/web/src/__tests__/SyncResultSummary.test.tsx` › SyncResultSummaryUI (#1308) says when some removed records are still to go (#1470), with no axe violations | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields returns error for a geometry with an infinite coordinate | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields returns error for a geometry with a negative infinite coordinate | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields returns error for a geometry with an infinite coordinate deep in a polygon | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields returns error for a geometry with an infinite coordinate in a collection member | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields returns error for a geometry with a coordinate that isn't a number | caught |
+| `apps/web/src/__tests__/use-connector-instance-sync.util.test.tsx` › useConnectorInstanceSync — repeated source ids says removals are still to go only when the result says so | caught |
+
+The tests that errored or couldn't load on the old source, by file:
+
+| File | Result | Tests |
+|---|---|---|
+| `apps/api/src/__tests__/__integration__/adapters/concurrent-sync-reap.integration.test.ts` | errored on old source | 2 |
+| `apps/api/src/__tests__/__integration__/db/repositories/entity-records-reap.integration.test.ts` | errored on old source | 8 |
+| `apps/api/src/__tests__/__integration__/db/repositories/entity-records.repository.integration.test.ts` | errored on old source | 6 |
+| `apps/api/src/__tests__/__integration__/db/repositories/wide-table.repository.integration.test.ts` | could not load on old source | 53 |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` | errored on old source | 3 |
+| `apps/api/src/__tests__/__integration__/db/wide-table-live-rows-only.integration.test.ts` | errored on old source | 9 |
+| `apps/api/src/__tests__/__integration__/db/wide-table-source-id-partial.integration.test.ts` | errored on old source | 4 |
+| `apps/api/src/__tests__/__integration__/queues/wide-table-search-index-sweep.integration.test.ts` | errored on old source | 6 |
+| `apps/api/src/__tests__/__integration__/routes/layout-plans.router.integration.test.ts` | errored on old source | 1 |
+| `apps/api/src/__tests__/__integration__/services/bulk-transform-sql-gate.integration.test.ts` | errored on old source | 11 |
+| `apps/api/src/__tests__/__integration__/services/google-sheets-sync.integration.test.ts` | errored on old source | 1 |
+| `apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` | could not load on old source | 78 |
+| `apps/api/src/__tests__/__integration__/services/spatial-predicate-corpus.integration.test.ts` | could not load on old source | 87 |
+| `apps/api/src/__tests__/__integration__/services/wide-table-reconciler.service.integration.test.ts` | errored on old source | 3 |
+| `apps/api/src/__tests__/adapters/microsoft-excel.adapter.test.ts` | errored on old source | 2 |
+| `apps/api/src/__tests__/adapters/rest-api/rest-api.adapter.test.ts` | errored on old source | 35 |
+| `apps/api/src/__tests__/db/repositories/wide-table-id-chunking.test.ts` | errored on old source | 7 |
+| `apps/api/src/__tests__/queues/processors/entity-record-clear.processor.test.ts` | errored on old source | 1 |
+| `apps/api/src/__tests__/services/portal-sql-parse.util.test.ts` | could not load on old source | 248 |
+| `apps/api/src/__tests__/services/portal.service.test.ts` | could not load on old source | 168 |
+| `apps/api/src/__tests__/services/spatial-predicate-check.service.test.ts` | could not load on old source | 15 |
+| `apps/api/src/__tests__/services/wide-table-projection.util.test.ts` | could not load on old source | 9 |
+| `apps/web/src/__tests__/SyncRemovalsPendingNote.test.tsx` | could not load on old source | 1 |
+
+Each failure's output is kept out of the repo until this fix ships; the test names and results above are the record.
 
 ---
 

@@ -1,6 +1,6 @@
 # SPATIAL_JOIN_BARRIER_INDEX — Adversarial Review
 
-Adversarial probes for [#1470](https://github.com/EnterpriseBT/portal-ai/issues/1470): views, questions and maps read an organization's live records only; questions that match places across two views run fast; map shapes are held to finite coordinates and supported kinds; a sync that can't remove every dropped record says so. **Branch under test:** `fix/1470-spatial-join-barrier-index` (local only, no PR yet; it carries #1469's commits).
+Adversarial probes for [#1470](https://github.com/EnterpriseBT/portal-ai/issues/1470): views, questions and maps read an organization's live records only; questions that match places across two views run fast; map shapes are held to finite coordinates and supported kinds; a sync that can't remove every dropped record says so. **Branch under test:** `fix/1470-spatial-join-barrier-index` (PR to follow #1469's PR #1496).
 
 The change sits under every agent question, records page, map tile and sync, so these categories are engaged: boundary (large and empty views), malformed input (map shapes, unusual spatial questions), concurrency (deletes during questions and syncs, a rollout with an older release), auth and tenant boundaries, and lifecycle (delete, restore, re-import, clear, purge). It also carries the items #1469's walk deferred to a large point entity: the map tiles after deletes, and two private probes.
 
