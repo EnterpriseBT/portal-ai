@@ -558,7 +558,8 @@ export class WideTableReconcilerService {
         ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
       WHERE c.conrelid = to_regclass(${quotedTable})
         AND c.contype = 'c'
-        AND (c.conname LIKE ${"%\\_finite"} OR c.conname LIKE ${"%\\_kind"})
+        AND (c.conname LIKE ${"%\\_finite"} ESCAPE '\\'
+          OR c.conname LIKE ${"%\\_kind"} ESCAPE '\\')
         AND a.attname = ${physicalColumn}
     `)) as unknown as Array<{ name: string }>;
     return rows
