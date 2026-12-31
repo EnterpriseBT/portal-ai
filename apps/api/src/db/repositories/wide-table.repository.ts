@@ -449,7 +449,7 @@ export class WideTableRepository {
   /**
    * #1442: delete the wide rows under these keys whose record is deleted,
    * before a write inserts a row under one of them. Every record delete
-   * removes its wide row in the same transaction (#1470) and migration 0175
+   * removes its wide row in the same transaction (#1470) and migration 0176
    * removed the older ones, so this normally removes nothing; it keeps a
    * new record under a deleted record's key from failing the write with a
    * duplicate key should such a row ever exist. One indexed DELETE per

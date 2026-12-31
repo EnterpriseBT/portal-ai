@@ -230,7 +230,7 @@ function physicalIdentifier(name: string): string {
  * The line through every coordinate twice has a segment from each one, so a
  * NaN or infinite coordinate makes the length NaN or infinite, and Postgres
  * orders NaN above every number. Scaling first keeps every finite coordinate
- * small enough that no length overflows. Migration 0175 writes the same
+ * small enough that no length overflows. Migration 0176 writes the same
  * expression.
  */
 function finiteGeometrySql(expr: string): string {
@@ -243,7 +243,7 @@ function finiteGeometrySql(expr: string): string {
  * NULL): a point, line or polygon, a multi form of one, or a collection of
  * those, nested or not. Those are the kinds the API's spatial check covers
  * ({@link SUPPORTED_SHAPE_KINDS}); a spatial condition can fail on another.
- * `portalai_supported_shape` is created by migration 0175.
+ * `portalai_supported_shape` is created by migration 0176.
  */
 function supportedShapeSql(expr: string): string {
   return `portalai_supported_shape(${expr})`;

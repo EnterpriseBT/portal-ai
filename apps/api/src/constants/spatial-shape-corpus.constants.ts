@@ -19,7 +19,7 @@ export interface SpatialShape {
 /**
  * The kinds of shape a wide table holds (`GeometryType`, with a collection's
  * members held to the same kinds), and so the kinds the corpus covers: a
- * geometry column's `_kind` CHECK refuses any other (#1470). Migration 0175's
+ * geometry column's `_kind` CHECK refuses any other (#1470). Migration 0176's
  * `portalai_supported_shape` holds the same list, pinned by the corpus test.
  */
 export const SUPPORTED_SHAPE_KINDS = [

@@ -22,7 +22,7 @@ Filing bugs: this fix is unannounced. Until it ships, record a bug in this doc's
 
 - [ ] In the worktree `/workspace/.claude/worktrees/1470-spatial-join-barrier-index` (branch `fix/1470-spatial-join-barrier-index`, slot 1), run `npm run worktree:up -- --e2e`. It installs, builds and signs in the e2e users. Web: http://localhost:3010. API: http://localhost:3011.
 - [ ] `npm run build --workspace=packages/core`. The job result model changed, and `npm run dev` doesn't rebuild core.
-- [ ] **Migration `0175_wide-table-live-rows-only`.** The slot 1 dev database `portal_ai_w1` doesn't have it yet, and `npm run dev` seeds but doesn't migrate. Run `cd apps/api && npm run db:migrate && cd ../..`. It reads `DATABASE_URL` from `apps/api/.env`, which `worktree:up` points at `portal_ai_w1`. Expected: `0175` applies with no error. (`npm run worktree:up` again does the same.)
+- [ ] **Migration `0176_wide-table-live-rows-only`.** The slot 1 dev database `portal_ai_w1` doesn't have it yet, and `npm run dev` seeds but doesn't migrate. Run `cd apps/api && npm run db:migrate && cd ../..`. It reads `DATABASE_URL` from `apps/api/.env`, which `worktree:up` points at `portal_ai_w1`. Expected: `0176` applies with no error. (`npm run worktree:up` again does the same.)
 - [ ] `npm run dev:agent` boots cleanly and logs to `/tmp/portalai-dev-w1.log`.
 - [ ] `— backend` The API log has `portal-sql.reader-role-ok` and `portal-sql.spatial-join-lift-ok` with a `geos` version (`grep spatial-join-lift /tmp/portalai-dev-w1.log`). Expected: local GEOS is 3.13.0 or later. Write the version here: `geos: ______`.
 - [ ] Sign in as the e2e owner. Expected: you land on the `e2e-fixture` org's dashboard.

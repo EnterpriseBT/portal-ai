@@ -8,7 +8,7 @@ The change sits under every agent question, records page, map tile and sync, so 
 
 ### Environment
 
-- [ ] Walk the smoke doc's Preflight first (`docs/SPATIAL_JOIN_BARRIER_INDEX.smoke.md`): slot 1, migration `0175` applied to `portal_ai_w1`, core built, `npm run dev:agent`, and `portal-sql.spatial-join-lift-ok` in `/tmp/portalai-dev-w1.log`.
+- [ ] Walk the smoke doc's Preflight first (`docs/SPATIAL_JOIN_BARRIER_INDEX.smoke.md`): slot 1, migration `0176` applied to `portal_ai_w1`, core built, `npm run dev:agent`, and `portal-sql.spatial-join-lift-ok` in `/tmp/portalai-dev-w1.log`.
 - [ ] Sign-ins for the e2e **owner** and the e2e **member** (`e2e:auth:all`).
 
 ### Fixtures
@@ -41,7 +41,7 @@ The change sits under every agent question, records page, map tile and sync, so 
 
 - [ ] `— manual` Start smoke §3's filtered join over the **active-points** and **north-zones** views. While it runs, delete 5 points from the records page. Expected safe: the answer is either the count from before or the one from after, never an error. A repeat of the question afterwards no longer counts the 5 points, and no later answer, search or map shows them.
 - [ ] `— manual` Start a layout plan commit on **sites** that drops 2 rows. While it runs, ask the agent repeatedly for every name in a view over **sites**. Expected safe: each answer lists either the old rows or the new ones, never an error. Once the commit finishes, the dropped rows are gone from every answer, or Job detail says some removals are still to go (smoke §8).
-- [ ] `— manual` **Rollout with an older release.** With 0175 applied, run the previous release's API (`main` at the merge-base, on slot 1's ports, built from a separate checkout or worktree) against `portal_ai_w1` for a few minutes. Through it, delete 3 points and run a sync or commit. Expected safe: the older API's reads or deletes may fail while it runs (accepted during a drain). Then restart this branch's API. Within the hour, the deleted points are absent from views, questions, searches and maps. To skip the wait, run the search-index sweep from Jobs or the maintenance queue, if it can be started by hand.
+- [ ] `— manual` **Rollout with an older release.** With 0176 applied, run the previous release's API (`main` at the merge-base, on slot 1's ports, built from a separate checkout or worktree) against `portal_ai_w1` for a few minutes. Through it, delete 3 points and run a sync or commit. Expected safe: the older API's reads or deletes may fail while it runs (accepted during a drain). Then restart this branch's API. Within the hour, the deleted points are absent from views, questions, searches and maps. To skip the wait, run the search-index sweep from Jobs or the maintenance queue, if it can be started by hand.
 - [ ] `— backend` After the previous step, read `/tmp/portalai-dev-w1.log` for `wide-table.clear-up-failed`. Expected safe: none, or one per entity whose table was busy, with no repeat on the next run.
 
 ## §4 — Auth & permission boundaries
