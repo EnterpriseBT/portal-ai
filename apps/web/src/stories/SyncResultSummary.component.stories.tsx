@@ -34,3 +34,8 @@ type Story = StoryObj<typeof meta>;
 export const LimitAndRepeatedIds: Story = {};
 
 export const RepeatedIdsOnly: Story = { args: { truncations: [] } };
+
+/** #1470: a sync or layout plan commit whose removals stopped partway. */
+export const RemovalsPending: Story = {
+  args: { truncations: [], repeatedSourceIds: [], removalsPending: true },
+};

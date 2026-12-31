@@ -21,6 +21,7 @@ import {
   type SessionOptions,
   type SessionPrincipal,
   stationScope,
+  barriersSafeToLift,
 } from "../../services/portal-sql.service.js";
 import { PinDefinerService } from "../../services/pin-definer.service.js";
 import { PortalSqlReaderRoleService } from "../../services/portal-sql-reader-role.service.js";
@@ -226,6 +227,8 @@ async function runDissolve(
   const rawPipelineSql = pipeline.sql;
   // Set only once the SQL gate below has passed (#667).
   let pipelineSql = "";
+  // #1470: the validated pipeline, whose lifts each transaction decides.
+  let validatedSql = "";
 
   // #643: dissolve the caller's own view scope, not the org-wide data. The
   // scope hash keys the rows so a viewer is only ever served coverage computed
@@ -247,6 +250,7 @@ async function runDissolve(
     assertRelationsAllowed(validated.relations, build);
     // #667: every embed below runs exactly the validated text, fenced.
     pipelineSql = fenceSql(validated.cleaned);
+    validatedSql = validated.cleaned;
   } catch (err) {
     if (err instanceof ApiError && err.code === ApiCode.PORTAL_SQL_FORBIDDEN) {
       logger.warn(
@@ -280,11 +284,15 @@ async function runDissolve(
   // `RESET ROLE` the owner copies the rows into map_dissolve_geometries. The
   // pipeline is gate-validated above, so it can't issue its own RESET ROLE.
   const STAGE = "_dissolve_rows";
-  const openStagedSession = (tx: Tx) =>
+  // #1470: decided in each transaction, against the tables as they are then.
+  const liftBarriersOf = (tx: Tx) =>
+    barriersSafeToLift(build, validatedSql, tx, { geometryColumn: "geom" });
+  const openStagedSession = async (tx: Tx) =>
     openSqlSession(tx, build, {
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
       timeZone,
       organizationId,
+      liftBarriersOf: await liftBarriersOf(tx),
       readOnly: false,
       beforeRole: async (t) => {
         await t.execute(
@@ -309,6 +317,7 @@ async function runDissolve(
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
       timeZone,
       organizationId,
+      liftBarriersOf: await liftBarriersOf(tx),
     });
     const countExpr = colorByColumn
       ? `count(DISTINCT (${quoteIdent(colorByColumn)})::text)`
@@ -359,11 +368,13 @@ async function runDissolve(
     try {
       const inserted = await db.transaction(async (tx) => {
         await openStagedSession(tx);
-        // Under the reader role: evaluate the pipeline into the stage.
+        // Under the reader role: evaluate the pipeline into the stage. The
+        // pipeline is read whole first (#1470), so this query's own
+        // conditions never run on a row a lifted view hides.
         await tx.execute(
           sql.raw(
             `INSERT INTO ${STAGE} (value, fc, g)
-             WITH src AS (${pipelineSql}),
+             WITH src AS MATERIALIZED (${pipelineSql}),
              simplified AS (
                SELECT ${valueExpr} AS value,
                       ST_Multi(ST_CollectionExtract(ST_SimplifyPreserveTopology(src.geom, ${tol}), 3)) AS g
@@ -421,11 +432,13 @@ async function runDissolve(
     try {
       const inserted = await db.transaction(async (tx) => {
         await openStagedSession(tx);
-        // Under the reader role: evaluate the pipeline into the stage.
+        // Under the reader role: evaluate the pipeline into the stage. The
+        // pipeline is read whole first (#1470), so this query's own
+        // conditions never run on a row a lifted view hides.
         await tx.execute(
           sql.raw(
             `INSERT INTO ${STAGE} (value, fc, g)
-             WITH src AS (${pipelineSql}),
+             WITH src AS MATERIALIZED (${pipelineSql}),
              snapped AS (
                SELECT ${valueExpr} AS value,
                       ST_CollectionExtract(ST_MakeValid(ST_SnapToGrid(src.geom, ${snap})), 3) AS g

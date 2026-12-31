@@ -30,6 +30,15 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect:
       "troubleshooting:a-transform-to-another-entity-added-records-instead-of-filling-the-ones-it-has",
   },
+  // #1470: a map shape refused for its coordinates.
+  {
+    query: "geometry can't be stored",
+    expect: "troubleshooting:a-record-s-map-shape-won-t-save",
+  },
+  {
+    query: "coordinates must be finite numbers",
+    expect: "troubleshooting:a-record-s-map-shape-won-t-save",
+  },
   // #1370: the SQL function library, by what a function is for.
   { query: "debt service coverage", expect: "function:dscr" },
   { query: "cap rate", expect: "function:cap-rate" },

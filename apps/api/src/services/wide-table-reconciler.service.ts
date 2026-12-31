@@ -54,6 +54,7 @@ import {
   type WideTableStatementCache,
 } from "./wide-table-statement.cache.js";
 import {
+  untilPurgedClearUpWindowMs,
   wideTableRepo,
   type WideTableRepository,
 } from "../db/repositories/wide-table.repository.js";
@@ -221,8 +222,259 @@ function physicalIdentifier(name: string): string {
   return name.slice(0, PG_IDENTIFIER_MAX_BYTES);
 }
 
+/**
+ * #1470: true when every X and Y coordinate of the shape `expr` is a finite
+ * number (NULL for NULL). A spatial condition can fail on a shape with an
+ * infinite or NaN coordinate, so no wide table holds one.
+ *
+ * The line through every coordinate twice has a segment from each one, so a
+ * NaN or infinite coordinate makes the length NaN or infinite, and Postgres
+ * orders NaN above every number. Scaling first keeps every finite coordinate
+ * small enough that no length overflows. Migration 0176 writes the same
+ * expression.
+ */
+function finiteGeometrySql(expr: string): string {
+  const scaled = `ST_Points(ST_Scale(${expr}, 1e-160, 1e-160))`;
+  return `ST_Length(ST_MakeLine(ARRAY[${scaled}, ${scaled}])) < 'Infinity'::float8`;
+}
+
+/**
+ * #1470: true when `expr` is a shape of a kind a wide table holds (NULL for
+ * NULL): a point, line or polygon, a multi form of one, or a collection of
+ * those, nested or not. Those are the kinds the API's spatial check covers
+ * ({@link SUPPORTED_SHAPE_KINDS}); a spatial condition can fail on another.
+ * `portalai_supported_shape` is created by migration 0176.
+ */
+function supportedShapeSql(expr: string): string {
+  return `portalai_supported_shape(${expr})`;
+}
+
+/** The checks every geometry column carries, by name suffix (#1470). */
+const SHAPE_CHECKS: ReadonlyArray<{
+  suffix: "_finite" | "_kind";
+  expr: (column: string) => string;
+}> = [
+  { suffix: "_finite", expr: finiteGeometrySql },
+  { suffix: "_kind", expr: supportedShapeSql },
+];
+
+/**
+ * A `CHECK` holding a geometry column's shapes (#1470). Same fixed 63-byte
+ * scheme as {@link gistIndexName}: the first 14 hex characters of the same
+ * hash, so a long column name can't be truncated into another's.
+ */
+function shapeCheckName(
+  connectorEntityId: string,
+  columnName: string,
+  suffix: string
+): string {
+  const hash = createHash("md5")
+    .update(physicalIdentifier(columnName))
+    .digest("hex");
+  return `er__${connectorEntityId}__${hash.slice(0, 14)}${suffix}`;
+}
+
+/** Adds one of a geometry column's shape `CHECK`s. `NOT VALID` skips a
+ *  scan: the column is new, or the caller then blanks every shape in it
+ *  that fails the check. New writes are checked either way. */
+function addShapeCheckSql(
+  quotedTable: string,
+  connectorEntityId: string,
+  columnName: string,
+  check: (typeof SHAPE_CHECKS)[number]
+): string {
+  return (
+    `ALTER TABLE ${quotedTable} ADD CONSTRAINT ` +
+    `${quoteIdent(shapeCheckName(connectorEntityId, columnName, check.suffix))} ` +
+    `CHECK (${check.expr(quoteIdent(columnName))}) NOT VALID`
+  );
+}
+
+/** Every shape `CHECK` of a new geometry column, which holds no shape. */
+function addShapeChecksSql(
+  quotedTable: string,
+  connectorEntityId: string,
+  columnName: string
+): string[] {
+  return SHAPE_CHECKS.map((check) =>
+    addShapeCheckSql(quotedTable, connectorEntityId, columnName, check)
+  );
+}
+
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
+}
+
+/** Bounds on a shape-check read (#1470): it reads only the catalog, so
+ *  these are a backstop, never a wait for a table's lock. */
+const SHAPE_GUARD_STATEMENT_TIMEOUT_MS = 2_000;
+const SHAPE_GUARD_LOCK_TIMEOUT_MS = 500;
+
+/** Thrown to roll back {@link ShapeCheckGuard}'s savepoint. */
+class RollbackGuard extends Error {}
+
+/**
+ * The expression Postgres stores for each shape check, by its rendered rule
+ * (#1470). A rule is a pure function of the column name, so each is
+ * derived once per process, on a scratch table holding just that column.
+ */
+const expectedShapeDefinitions = new Map<string, string>();
+
+/**
+ * A check's stored expression tree (`pg_constraint.conbin`), with what
+ * depends on where it was written left out: positions in the statement
+ * text and the column's number in its table. Read from the catalog
+ * directly, it takes no lock on the table, unlike its deparsed text.
+ */
+const checkTree = (tree: string) =>
+  tree.replace(
+    /:(location|varno|varnosyn|varattno|varattnosyn) -?\d+/g,
+    ":$1 _"
+  );
+
+/**
+ * Whether wide tables hold their geometry columns to the shape checks
+ * (#1470), so a spatial condition over them can run without the views'
+ * barriers. A table qualifies when every geometry column carries each of
+ * {@link SHAPE_CHECKS}, under its name, on that column alone, with the
+ * expression Postgres stores for that rule. Read from the catalog in the
+ * caller's transaction, under a savepoint with its own statement and lock
+ * timeouts, on every statement: nothing cached can go stale. A table that
+ * isn't there, or a read that fails, keeps the barriers.
+ */
+export class ShapeCheckGuard {
+  private static unreadableReported = false;
+
+  /** Every table of `connectorEntityIds` holds its geometry columns. */
+  static async tablesHeld(
+    connectorEntityIds: Iterable<string>,
+    client: DbClient
+  ): Promise<boolean> {
+    const ids = [...new Set(connectorEntityIds)];
+    if (ids.length === 0) return true;
+    let held = false;
+    try {
+      await (client as typeof db).transaction(async (tx) => {
+        await tx.execute(
+          sql.raw(
+            `SET LOCAL statement_timeout = ${SHAPE_GUARD_STATEMENT_TIMEOUT_MS}`
+          )
+        );
+        await tx.execute(
+          sql.raw(`SET LOCAL lock_timeout = ${SHAPE_GUARD_LOCK_TIMEOUT_MS}`)
+        );
+        const rows = (await tx.execute(sql`
+          SELECT t.id, c.oid IS NOT NULL AS present, a.attname AS column,
+                 k.conname AS name, k.conbin::text AS def
+          FROM (VALUES ${sql.join(
+            ids.map((id) => sql`(${id}, ${`er__${id}`})`),
+            sql`, `
+          )}) t(id, relname)
+          LEFT JOIN pg_class c
+            ON c.relname = t.relname AND c.relkind = 'r'
+           AND c.relnamespace = current_schema()::regnamespace
+          LEFT JOIN pg_attribute a
+            ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+           AND a.atttypid = 'geometry'::regtype
+          LEFT JOIN pg_constraint k
+            ON k.conrelid = c.oid AND k.contype = 'c'
+           AND k.conkey = ARRAY[a.attnum]::int2[]
+        `)) as unknown as Array<{
+          id: string;
+          present: boolean;
+          column: string | null;
+          name: string | null;
+          def: string | null;
+        }>;
+        if (rows.some((r) => !r.present)) throw new RollbackGuard();
+        const columns = new Map<string, Set<string>>();
+        for (const r of rows) {
+          if (r.column === null) continue;
+          const set = columns.get(r.id) ?? new Set<string>();
+          set.add(r.column);
+          columns.set(r.id, set);
+        }
+        await this.deriveExpected(
+          [...new Set([...columns.values()].flatMap((c) => [...c]))],
+          tx
+        );
+        held = [...columns].every(([id, cols]) =>
+          [...cols].every((column) =>
+            SHAPE_CHECKS.every((check) => {
+              const name = shapeCheckName(id, column, check.suffix);
+              const want = expectedShapeDefinitions.get(
+                check.expr(quoteIdent(column))
+              );
+              const have = rows.find(
+                (r) => r.id === id && r.column === column && r.name === name
+              )?.def;
+              return (
+                want !== undefined && have != null && checkTree(have) === want
+              );
+            })
+          )
+        );
+        throw new RollbackGuard();
+      });
+    } catch (err) {
+      if (!(err instanceof RollbackGuard)) {
+        if (!this.unreadableReported) {
+          this.unreadableReported = true;
+          logger.warn(
+            { event: "wide-table.shape-guard-unreadable", err },
+            "Couldn't read wide tables' shape checks; spatial statements keep their views' barriers until a read succeeds"
+          );
+        }
+        return false;
+      }
+    }
+    this.unreadableReported = false;
+    return held;
+  }
+
+  /** Fills {@link expectedShapeDefinitions} for `columns`, on a scratch
+   *  table in the caller's savepoint (rolled back with it). */
+  private static async deriveExpected(
+    columns: string[],
+    client: DbClient
+  ): Promise<void> {
+    const tx = client as typeof db;
+    const missing = columns.filter((column) =>
+      SHAPE_CHECKS.some(
+        (check) => !expectedShapeDefinitions.has(check.expr(quoteIdent(column)))
+      )
+    );
+    if (missing.length === 0) return;
+    const scratch = quoteIdent("portalai_shape_scratch");
+    await tx.execute(
+      sql.raw(
+        `CREATE TEMP TABLE ${scratch} (${missing
+          .map((column) => `${quoteIdent(column)} geometry(Geometry, 4326)`)
+          .join(", ")})`
+      )
+    );
+    const rules = missing.flatMap((column) =>
+      SHAPE_CHECKS.map((check) => check.expr(quoteIdent(column)))
+    );
+    for (const [n, rule] of rules.entries()) {
+      await tx.execute(
+        sql.raw(
+          `ALTER TABLE ${scratch} ADD CONSTRAINT "c${n}" CHECK (${rule}) NOT VALID`
+        )
+      );
+    }
+    const defs = (await tx.execute(
+      sql.raw(
+        `SELECT conname AS name, conbin::text AS def ` +
+          `FROM pg_constraint WHERE conrelid = 'pg_temp.portalai_shape_scratch'::regclass`
+      )
+    )) as unknown as Array<{ name: string; def: string }>;
+    for (const { name, def } of defs) {
+      const rule = rules[Number(name.slice(1))];
+      if (rule !== undefined)
+        expectedShapeDefinitions.set(rule, checkTree(def));
+    }
+  }
 }
 
 export class WideTableReconcilerService {
@@ -235,7 +487,12 @@ export class WideTableReconcilerService {
     private readonly statementCache: WideTableStatementCache = wideTableStatementCache
   ) {}
 
-  /** Create the empty `er__<entityId>` table if it does not exist. Idempotent. */
+  /**
+   * Create the empty `er__<entityId>` table if it does not exist, bring an
+   * older one to the current shape, and remove rows of records deleted since
+   * this release (#1470), until the retention purge has removed those
+   * records. Idempotent.
+   */
   async ensureTable(
     connectorEntityId: string,
     client: DbClient = db
@@ -252,22 +509,8 @@ export class WideTableReconcilerService {
             `"organization_id" text NOT NULL, ` +
             `"synced_at" bigint NOT NULL, ` +
             `"is_valid" boolean NOT NULL, ` +
-            `"source_id" text NOT NULL, ` +
-            // Mirrors `entity_records.deleted` so the session view can filter
-            // soft-deletes locally instead of joining `entity_records` (#450).
-            // NULL = live; set = the record's soft-delete timestamp. Set atomic
-            // with the record soft-delete; cleared on resurrection.
-            `"deleted" bigint` +
+            `"source_id" text NOT NULL` +
             `)`
-        )
-      );
-      // Existing tables predate the column — `CREATE … IF NOT EXISTS` skips them,
-      // so add it idempotently. The 0084 migration backfills every existing
-      // table at deploy; this is the ongoing guarantee for any table the
-      // migration didn't cover (created between migrate and this code path).
-      await (tx as typeof db).execute(
-        sql.raw(
-          `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS "deleted" bigint`
         )
       );
       await (tx as typeof db).execute(
@@ -277,51 +520,175 @@ export class WideTableReconcilerService {
           )} ON ${tableName} ("organization_id")`
         )
       );
-      // One live row per key, as entity_records' own index (#1442): a
-      // deleted record keeps its wide row (#450), and a new record under its
-      // key must not collide with it. Existing tables got this through
-      // migration 0173; IF NOT EXISTS checks the name only.
+      // One row per key. A deleted record's wide row is deleted with it
+      // (#1470), so every row is live and the index covers them all.
       const sourceIdIndex = quoteIdent(
         `er__${connectorEntityId}__source_id_unique`
       );
-      await this.rebuildFullSourceIdIndex(tableName, sourceIdIndex, tx);
+      await this.healLegacyTombstones(tableName, tx);
+      await this.wideTableRepo_.clearRowsOfDeletedRecords(
+        connectorEntityId,
+        tx,
+        { windowMs: untilPurgedClearUpWindowMs() }
+      );
       await (tx as typeof db).execute(
         sql.raw(
           `CREATE UNIQUE INDEX IF NOT EXISTS ${sourceIdIndex} ` +
-            `ON ${tableName} ("source_id") WHERE "deleted" IS NULL`
+            `ON ${tableName} ("source_id")`
         )
       );
+      await this.ensureOrgCheck(connectorEntityId, tableName, tx);
+      await this.ensureShapeChecks(connectorEntityId, tableName, tx);
     });
   }
 
-  /**
-   * Drop a key index that still covers deleted rows (#1442), so the
-   * `CREATE … IF NOT EXISTS` after it builds the live-rows-only one. Migration
-   * 0173 rebuilt every table it found; a table an older API task created
-   * after it ran (a rolling deploy) still has the full index, and boot's
-   * reconcile of every entity heals it here. Rows whose record is deleted are
-   * marked first, as the migration does, so two live rows never share a key.
-   */
-  private async rebuildFullSourceIdIndex(
+  /** #1470: the shape checks on a column (both, or those with `suffix`),
+   *  found by the column rather than by name, so a renamed column's checks
+   *  are still found. */
+  private async shapeChecksOnColumn(
     quotedTable: string,
-    quotedIndex: string,
+    physicalColumn: string,
+    tx: DbClient,
+    suffix?: string
+  ): Promise<string[]> {
+    const rows = (await (tx as typeof db).execute(sql`
+      SELECT c.conname AS name
+      FROM pg_constraint c
+      JOIN pg_attribute a
+        ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+      WHERE c.conrelid = to_regclass(${quotedTable})
+        AND c.contype = 'c'
+        AND (c.conname LIKE ${"%\\_finite"} ESCAPE '\\'
+          OR c.conname LIKE ${"%\\_kind"} ESCAPE '\\')
+        AND a.attname = ${physicalColumn}
+    `)) as unknown as Array<{ name: string }>;
+    return rows
+      .map((r) => r.name)
+      .filter((name) => !suffix || name.endsWith(suffix));
+  }
+
+  /**
+   * #1470: every geometry column holds finite shapes of the supported kinds
+   * only. A column missing one of its `CHECK`s (on a table an older task
+   * created) first has any shape that would fail it set to NULL.
+   */
+  private async ensureShapeChecks(
+    connectorEntityId: string,
+    quotedTable: string,
+    tx: DbClient
+  ): Promise<void> {
+    const columns = (await (tx as typeof db).execute(sql`
+      SELECT a.attname AS name
+      FROM pg_attribute a
+      WHERE a.attrelid = to_regclass(${quotedTable})
+        AND a.attnum > 0 AND NOT a.attisdropped
+        AND a.atttypid = 'geometry'::regtype
+      ORDER BY a.attnum
+    `)) as unknown as Array<{ name: string }>;
+    for (const { name } of columns) {
+      for (const check of SHAPE_CHECKS) {
+        const existing = await this.shapeChecksOnColumn(
+          quotedTable,
+          name,
+          tx,
+          check.suffix
+        );
+        if (existing.length) continue;
+        await this.addShapeCheckAndBlank(
+          tx,
+          quotedTable,
+          connectorEntityId,
+          name,
+          check
+        );
+      }
+    }
+  }
+
+  /**
+   * #1470: adds one of a geometry column's shape `CHECK`s, then sets any
+   * shape already in the column that fails it to NULL. The `CHECK` comes
+   * first, so a write landing in between is checked too; the UPDATE writes
+   * only NULLs, which pass it.
+   */
+  private async addShapeCheckAndBlank(
+    tx: DbClient,
+    quotedTable: string,
+    connectorEntityId: string,
+    columnName: string,
+    check: (typeof SHAPE_CHECKS)[number]
+  ): Promise<void> {
+    const column = quoteIdent(columnName);
+    await (tx as typeof db).execute(
+      sql.raw(
+        addShapeCheckSql(quotedTable, connectorEntityId, columnName, check)
+      )
+    );
+    await (tx as typeof db).execute(
+      sql.raw(
+        `UPDATE ${quotedTable} SET ${column} = NULL ` +
+          `WHERE NOT (${check.expr(column)})`
+      )
+    );
+  }
+
+  /**
+   * #1470: the table holds its entity's organization's rows only, as a
+   * `CHECK` on `organization_id`, so a read of the table needs no org
+   * condition. The org comes from the entity row, deleted or not; an entity
+   * that doesn't exist has no table to guard, so that refuses.
+   */
+  private async ensureOrgCheck(
+    connectorEntityId: string,
+    quotedTable: string,
+    tx: DbClient
+  ): Promise<void> {
+    const name = `er__${connectorEntityId}__org_check`;
+    const existing = (await (tx as typeof db).execute(sql`
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = to_regclass(${quotedTable}) AND conname = ${name}
+    `)) as unknown as unknown[];
+    if (existing.length > 0) return;
+    const entity = (await (tx as typeof db).execute(sql`
+      SELECT "organization_id" FROM "connector_entities"
+      WHERE "id" = ${connectorEntityId}
+    `)) as unknown as Array<{ organization_id: string }>;
+    const organizationId = entity[0]?.organization_id;
+    if (!organizationId) {
+      throw new Error(
+        `WideTableReconcilerService.ensureTable: no connector entity ${connectorEntityId}`
+      );
+    }
+    await (tx as typeof db).execute(
+      sql.raw(
+        `ALTER TABLE ${quotedTable} ADD CONSTRAINT ${quoteIdent(name)} ` +
+          `CHECK ("organization_id" = '${organizationId.replace(/'/g, "''")}')`
+      )
+    );
+  }
+
+  /**
+   * Bring a table an older API task created (mid-rollout, #1470) to the
+   * current shape: it still has the `deleted` column and rows marked
+   * deleted. Those rows go, then the column, which takes its live-rows key
+   * index with it. A table without the column is untouched.
+   */
+  private async healLegacyTombstones(
+    quotedTable: string,
     tx: DbClient
   ): Promise<void> {
     const rows = (await (tx as typeof db).execute(sql`
-      SELECT x.indpred IS NULL AS full_index
-      FROM pg_index x
-      WHERE x.indexrelid = to_regclass(${quotedIndex})
-    `)) as unknown as Array<{ full_index: boolean }>;
-    if (!rows[0]?.full_index) return;
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = to_regclass(${quotedTable})
+        AND attname = 'deleted' AND NOT attisdropped
+    `)) as unknown as unknown[];
+    if (rows.length === 0) return;
     await (tx as typeof db).execute(
-      sql.raw(
-        `UPDATE ${quotedTable} w SET "deleted" = er."deleted" ` +
-          `FROM "entity_records" er ` +
-          `WHERE er."id" = w."entity_record_id" ` +
-          `AND er."deleted" IS NOT NULL AND w."deleted" IS NULL`
-      )
+      sql.raw(`DELETE FROM ${quotedTable} WHERE "deleted" IS NOT NULL`)
     );
-    await (tx as typeof db).execute(sql.raw(`DROP INDEX ${quotedIndex}`));
+    await (tx as typeof db).execute(
+      sql.raw(`ALTER TABLE ${quotedTable} DROP COLUMN "deleted"`)
+    );
   }
 
   /**
@@ -387,7 +754,7 @@ export class WideTableReconcilerService {
         skipped++;
         continue;
       }
-      await this.reconcileEntity((entity as { id: string }).id);
+      await this.reconcileEntity((entity as { id: string }).id, db);
       reconciled++;
     }
     return { reconciled, skipped };
@@ -519,10 +886,31 @@ export class WideTableReconcilerService {
             `CREATE INDEX IF NOT EXISTS ${gist} ON ${table} USING GIST (${col})`
           )
         );
+        // #1470: a jsonb number can be past the range of a coordinate, so
+        // the rewrite can parse a shape that fails a check: blank it.
+        for (const check of SHAPE_CHECKS) {
+          await this.addShapeCheckAndBlank(
+            tx,
+            table,
+            connectorEntityId,
+            wideColumn.columnName,
+            check
+          );
+        }
         newPgType = "geometry(Geometry, 4326)";
       } else {
-        // geometry → json: drop the GiST index first, then rewrite to GeoJSON.
+        // geometry → json: drop the GiST index and the shape checks (their
+        // expressions take a shape), then rewrite to GeoJSON.
         await this.dropGistIndexesOnColumn(table, wideColumn.columnName, tx);
+        for (const name of await this.shapeChecksOnColumn(
+          table,
+          physicalIdentifier(wideColumn.columnName),
+          tx
+        )) {
+          await (tx as typeof db).execute(
+            sql.raw(`ALTER TABLE ${table} DROP CONSTRAINT ${quoteIdent(name)}`)
+          );
+        }
         await (tx as typeof db).execute(
           sql.raw(
             `ALTER TABLE ${table} ALTER COLUMN ${col} ` +
@@ -675,6 +1063,14 @@ export class WideTableReconcilerService {
             )} ON ${tableName} USING GIST (${quoteIdent(columnName)})`
           )
         );
+        // #1470: the new column is all NULL, so nothing needs blanking.
+        for (const statement of addShapeChecksSql(
+          tableName,
+          connectorEntityId,
+          columnName
+        )) {
+          await (tx as typeof db).execute(sql.raw(statement));
+        }
       }
       // #649: text columns get a trigram GIN index, so substring search and
       // string filters don't sequentially scan the table. In-transaction for

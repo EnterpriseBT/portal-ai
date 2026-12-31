@@ -28,7 +28,7 @@
  * timing assertion that measures the machine instead of the code).
  *
  * It exercises the real primitives that produced the loss —
- * `upsertManyBySourceId` for the writes, `softDeleteBeforeWatermark` for the
+ * `upsertManyBySourceId` for the writes, `reapBeforeWatermark` for the
  * reap, `SyncLockService.withInstanceLock` for the fix — rather than simulating
  * HTTP. The adapters' own pipelines add pagination and mirroring on top, but
  * the write-then-reap-by-watermark shape asserted here is exactly what all
@@ -127,7 +127,9 @@ describe("concurrent sync passes must not reap each other's records (#460)", () 
       write(sourceIds.slice(A_FIRST_FLUSH), watermark),
     writeAll: (watermark: number) => write(sourceIds, watermark),
     reap: (watermark: number) =>
-      repo.softDeleteBeforeWatermark(entityId, watermark, userId, db),
+      repo
+        .reapBeforeWatermark(entityId, watermark, userId, db)
+        .then((r) => r.reaped),
   };
 
   beforeEach(async () => {
@@ -271,7 +273,7 @@ describe("concurrent sync passes must not reap each other's records (#460)", () 
     const refused = await SyncLockService.withInstanceLock(instanceId, () =>
       // A still holds nothing here — take the lock as A, then have B try.
       SyncLockService.withInstanceLock(instanceId, async () => {
-        await repo.softDeleteBeforeWatermark(entityId, now + 5000, userId, db);
+        await repo.reapBeforeWatermark(entityId, now + 5000, userId, db);
       })
     );
 

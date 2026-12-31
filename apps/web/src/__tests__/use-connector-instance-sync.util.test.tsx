@@ -292,4 +292,16 @@ describe("useConnectorInstanceSync — repeated source ids", () => {
       ).toBeNull();
     }
   });
+
+  // #1470: a sync whose removal of dropped records stopped partway.
+  it("says removals are still to go only when the result says so", () => {
+    expect(
+      complete({ recordCounts: counts, mirrorDegraded: true }).removalsPending
+    ).toBe(true);
+    for (const mirrorDegraded of [undefined, false, "true"]) {
+      expect(
+        complete({ recordCounts: counts, mirrorDegraded }).removalsPending
+      ).toBe(false);
+    }
+  });
 });

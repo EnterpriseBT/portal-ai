@@ -17,7 +17,7 @@ import {
 } from "@jest/globals";
 import crypto from "crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import postgres from "postgres";
 
 import type { LayoutPlan } from "@portalai/core/contracts";
@@ -81,6 +81,7 @@ environment.ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
 
 const { googleSheetsAdapter } =
   await import("../../../adapters/google-sheets/google-sheets.adapter.js");
+const { DbService } = await import("../../../services/db.service.js");
 
 const {
   connectorInstances,
@@ -923,6 +924,91 @@ describe("googleSheetsAdapter.syncInstance", () => {
     expect(liveAlice[0]?.id).toBe(originalId); // same id preserved
     expect(liveAlice[0]?.deleted).toBeNull();
     expect(liveAlice[0]?.deletedBy).toBeNull();
+  });
+
+  // #1470: a deleted record the sync is bringing back can be purged between
+  // the sync reading it and writing it. The sync adds it again, as a new
+  // record with its table row, and counts it as created.
+  it("adds a returning record that was purged meanwhile again, with its table row, counted as created", async () => {
+    const { instance, entityId } = await seedCommittedInstance({
+      rows: [
+        { email: "alice@example.com", name: "Alice" },
+        { email: "bob@example.com", name: "Bob" },
+      ],
+    });
+    const [aliceRow] = await db
+      .select()
+      .from(entityRecords)
+      .where(
+        and(
+          eq(entityRecords.connectorEntityId, entityId),
+          eq(entityRecords.sourceId, "alice@example.com")
+        )
+      );
+    const aliceId = aliceRow!.id;
+    await db
+      .update(entityRecords)
+      .set({ deleted: Date.now(), deletedBy: userId })
+      .where(eq(entityRecords.id, aliceId));
+
+    const repo = DbService.repository.entityRecords;
+    const original = repo.bulkResurrect.bind(repo);
+    let purged = false;
+    const spy = jest
+      .spyOn(repo, "bulkResurrect")
+      .mockImplementation(async (payloads, client) => {
+        // Stands in for a purge that committed after the sync read the
+        // record: by the time the sync writes, the record is gone.
+        await (client as Db).execute(
+          sql`DELETE FROM entity_records WHERE id = ${aliceId}`
+        );
+        purged = true;
+        return original(payloads, client);
+      });
+    let out!: Awaited<
+      ReturnType<NonNullable<typeof googleSheetsAdapter.syncInstance>>
+    >;
+    try {
+      fetchMock.mockResolvedValueOnce(
+        mockFetchResponse(
+          mockSheetsApiResponse([
+            { email: "alice@example.com", name: "Alice" },
+            { email: "bob@example.com", name: "Bob" },
+          ])
+        )
+      );
+      out = await googleSheetsAdapter.syncInstance!(instance, userId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(purged).toBe(true);
+    expect(out.recordCounts.created).toBe(1);
+
+    const live = await db
+      .select({ id: entityRecords.id, sourceId: entityRecords.sourceId })
+      .from(entityRecords)
+      .where(
+        and(
+          eq(entityRecords.connectorEntityId, entityId),
+          isNull(entityRecords.deleted)
+        )
+      );
+    expect(live.map((r) => r.sourceId).sort()).toEqual([
+      "alice@example.com",
+      "bob@example.com",
+    ]);
+    const alice = live.find((r) => r.sourceId === "alice@example.com")!;
+    expect(alice.id).not.toBe(aliceId);
+    const wide = (await db.execute(
+      sql.raw(
+        `SELECT "entity_record_id" AS id, "source_id" FROM "er__${entityId}" ORDER BY "source_id"`
+      )
+    )) as unknown as Array<{ id: string; source_id: string }>;
+    expect(wide).toEqual(
+      [...live]
+        .sort((a, b) => a.sourceId.localeCompare(b.sourceId))
+        .map((r) => ({ id: r.id, source_id: r.sourceId }))
+    );
   });
 
   // #1442: a write after a delete adds a new record under the key, so a key

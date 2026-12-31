@@ -43,7 +43,10 @@ import {
 } from "../db/repositories/entity-records.repository.js";
 import { EntityRecordCountCache } from "./entity-record-count.cache.js";
 import { readViewSortValue } from "./portal-sql-view-records.util.js";
-import { pgTypeForColumnDefinitionType } from "./wide-table-reconciler.service.js";
+import {
+  pgTypeForColumnDefinitionType,
+  ShapeCheckGuard,
+} from "./wide-table-reconciler.service.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "./http.service.js";
@@ -89,8 +92,7 @@ import {
   functionTypeError,
   parsePortalSql,
   periodSetError,
-  rowSafeSelect,
-  isRowSafeFilterSql,
+  rowSafeStatement,
   type ViewColumnTypes,
 } from "./portal-sql-parse.util.js";
 import {
@@ -107,6 +109,7 @@ import {
 } from "./portal-sql-order.util.js";
 import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
+import { SpatialPredicateCheckService } from "./spatial-predicate-check.service.js";
 import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
 import {
   applyPlatformSqlScope,
@@ -309,8 +312,8 @@ const UUID_RE =
 /**
  * Wide-table columns that never appear in a session view under their
  * raw name. `entity_record_id` is replaced by the `_record_id` synthetic
- * column; `organization_id` is hidden (the view's WHERE pins it to the
- * caller's org); `synced_at` and `is_valid` are internal bookkeeping.
+ * column; `organization_id` is hidden (the table's check pins it to the
+ * entity's org, #1470); `synced_at` and `is_valid` are internal bookkeeping.
  *
  * `source_id` IS projected — cross-entity JOINs from the LLM rely on
  * the phase-2 denormalisation that copies it onto every wide table.
@@ -527,40 +530,73 @@ export interface SessionViewBuild {
   /** #644: the curated views with a SQL filter, each created under its own
    *  savepoint by {@link openSqlSession}. */
   guardedViews?: ReadonlyArray<GuardedSessionView>;
-  /** #1419: the columns of each view that has a `security_barrier` for its
-   *  row filter, for {@link viewSafeWithoutBarrier}. */
-  barrierViewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+  /** #1470: the columns of every curated view in the session, so a
+   *  statement over any of them can be read by {@link barriersSafeToLift}. */
+  viewColumns?: ReadonlyMap<string, ViewColumnTypes>;
+  /** #1470: each curated view's entity, whose wide table it reads. */
+  viewEntities?: ReadonlyMap<string, string>;
+  /** #1419: the curated views that have a `security_barrier` for their row
+   *  filter. */
+  barrierViews?: ReadonlySet<string>;
 }
 
 /**
- * #1419: the one view `cleanedSql` reads, when nothing in it can fail on a
- * row the view hides and its `geometryColumn` is a real geometry column. Its
- * barrier can then be lifted ({@link OpenSqlSessionOptions.liftBarrierOf}),
- * so a map tile's own `geom && box` uses the spatial index. Null otherwise.
+ * #1419, #1470: the barriered views `cleanedSql` reads, when nothing in it
+ * can fail on a row a view hides. Their barriers can then be lifted
+ * ({@link OpenSqlSessionOptions.liftBarriersOf}), so the statement's own
+ * conditions, and a map tile's `geom && box`, can use the views' indexes.
+ * Empty otherwise, and for SQL that doesn't parse.
  *
- * The geometry check matters because that condition is the server's: over a
- * text column Postgres would parse each value as a shape, and fail on one
- * that isn't.
+ * A statement with a spatial condition (a join of two views on one, or a
+ * WHERE against a point or envelope built from numbers) qualifies only once
+ * {@link SpatialPredicateCheckService} has passed, and only while every wide
+ * table it reads holds its geometry columns to the shape checks
+ * ({@link ShapeCheckGuard}): the condition then returns on every shape those
+ * tables can hold.
+ *
+ * With `geometryColumn`, that output column must be a real geometry column:
+ * the server's condition on it would otherwise parse each value as a shape,
+ * and fail on one that isn't.
  */
-export function viewSafeWithoutBarrier(
+export async function barriersSafeToLift(
   build: SessionViewBuild,
   cleanedSql: string,
-  geometryColumn: string
-): string | null {
-  if (!build.barrierViewColumns?.size) return null;
-  const safe = rowSafeSelect(
-    parsePortalSql(cleanedSql).statement,
-    build.barrierViewColumns
-  );
-  return safe?.columns.get(geometryColumn)?.startsWith("geometry")
-    ? safe.view
-    : null;
+  client: DbClient,
+  opts: { geometryColumn?: string } = {}
+): Promise<string[]> {
+  const barriered = build.barrierViews;
+  if (!barriered?.size || !build.viewColumns) return [];
+  let safe: ReturnType<typeof rowSafeStatement>;
+  try {
+    safe = rowSafeStatement(
+      parsePortalSql(cleanedSql).statement,
+      build.viewColumns
+    );
+  } catch {
+    return [];
+  }
+  if (!safe) return [];
+  if (
+    opts.geometryColumn !== undefined &&
+    !safe.columns.get(opts.geometryColumn)?.startsWith("geometry")
+  ) {
+    return [];
+  }
+  if (safe.spatial) {
+    if (!SpatialPredicateCheckService.joinsAllowed()) return [];
+    const entities = safe.views.map((view) => build.viewEntities?.get(view));
+    if (entities.some((id) => id === undefined)) return [];
+    if (!(await ShapeCheckGuard.tablesHeld(entities as string[], client))) {
+      return [];
+    }
+  }
+  return [...new Set(safe.views)].filter((view) => barriered.has(view));
 }
 
 /**
  * #644: a curated view with a SQL row filter, as the session creates it. A
- * server-built source view (`__src_<n>`: the wide table under the org and
- * soft-delete guard, with no user text) and the curated view over it,
+ * server-built source view (`__src_<n>`: the wide table's columns, with no
+ * user text) and the curated view over it,
  * declared `security_invoker` so its body — the author's fragment included —
  * runs with the reader role's privileges. The reader gets column-level SELECT
  * on the source view's columns (`sourceGrants`) and nothing else, so even a
@@ -635,9 +671,10 @@ function createdJoinSql(connectorEntityId: string): string {
 
 /**
  * #644: DROP + CREATE for a session view read straight off the wide table
- * (owner's privileges) with the given WHERE. `where` must be server-built:
- * the org + soft-delete guard and a rendered FilterGroup, or `FALSE`. A SQL
- * fragment never goes here; it goes through {@link buildGuardedViewStatements}.
+ * (owner's privileges), with the given WHERE if any. `where` must be
+ * server-built: a rendered FilterGroup, or `FALSE`. A SQL fragment never goes
+ * here; it goes through {@link buildGuardedViewStatements}. The table holds
+ * its entity's organization's live rows only (#1470), so there is no guard.
  */
 export function buildTableViewStatements(args: {
   viewId: string;
@@ -646,7 +683,7 @@ export function buildTableViewStatements(args: {
   organizationId: string;
   projectedColumns: ReadonlyArray<string>;
   exposeCreated?: boolean;
-  where: string;
+  where?: string;
 }): string[] {
   assertSessionIds(args.viewId, args.organizationId, args.connectorEntityId);
   const view = quoteIdent(args.viewKey);
@@ -657,23 +694,8 @@ export function buildTableViewStatements(args: {
       `  SELECT ${viewProjections(args.connectorEntityId, args.projectedColumns, exposeCreated, false)}\n` +
       `  FROM ${quoteIdent(`er__${args.connectorEntityId}`)} w` +
       (exposeCreated ? createdJoinSql(args.connectorEntityId) : "") +
-      `\n  WHERE ${args.where}`,
+      (args.where ? `\n  WHERE ${args.where}` : ""),
   ];
-}
-
-/** #1469: column key → Postgres type, for {@link isRowSafeFilterSql}. */
-function columnTypesByKey(
-  columns: ReadonlyArray<WideTableCachedColumn>
-): ViewColumnTypes {
-  return new Map(columns.map((c) => [c.normalizedKey, c.pgType]));
-}
-
-/** #644: the org + soft-delete guard every curated session view starts from. */
-function orgGuardSql(organizationId: string): string {
-  return (
-    `w."organization_id" = ${quoteLiteral(organizationId)}` +
-    ` AND w."deleted" IS NULL`
-  );
 }
 
 /**
@@ -703,10 +725,6 @@ export function buildGuardedViewStatements(args: {
    *  own view under a pinned one). It gets its own view and barrier, since
    *  Postgres orders the conditions inside one WHERE by cost. */
   base?: { name: string; renderedWhere: string };
-  /** #1469: make the source view a barrier, so its org and soft-delete
-   *  guard runs before the filters over it. Default true; false only when
-   *  every filter rendered over it can't fail on a row. */
-  sourceBarrier?: boolean;
 }): GuardedSessionView {
   assertSessionIds(args.viewId, args.organizationId, args.connectorEntityId);
   const exposeCreated = args.exposeCreated ?? false;
@@ -728,11 +746,12 @@ export function buildGuardedViewStatements(args: {
       `DROP VIEW IF EXISTS ${view}`,
       ...(base ? [`DROP VIEW IF EXISTS ${base}`] : []),
       `DROP VIEW IF EXISTS ${source}`,
-      `CREATE TEMP VIEW ${source}` +
-        (args.sourceBarrier === false
-          ? ""
-          : " WITH (security_barrier = true)") +
-        ` AS\n` +
+      // The source hides no row (#1470): the table holds its entity's
+      // organization's live rows only, and a record's delete deletes its
+      // row in the same transaction, so the join to the record table for
+      // creation time leaves out nothing either. The filters over it are
+      // the barriers.
+      `CREATE TEMP VIEW ${source} AS\n` +
         `  SELECT ${[
           ...dataColumns.map((c) => `w.${quoteIdent(c)}`),
           ...(exposeCreated
@@ -740,8 +759,7 @@ export function buildGuardedViewStatements(args: {
             : []),
         ].join(", ")}\n` +
         `  FROM ${quoteIdent(`er__${args.connectorEntityId}`)} w` +
-        (exposeCreated ? createdJoinSql(args.connectorEntityId) : "") +
-        `\n  WHERE ${orgGuardSql(args.organizationId)}`,
+        (exposeCreated ? createdJoinSql(args.connectorEntityId) : ""),
       ...(base
         ? [
             `CREATE TEMP VIEW ${base} WITH (security_invoker = true, security_barrier = true) AS\n` +
@@ -811,9 +829,9 @@ export interface OpenSqlSessionOptions {
   /** #1370: the organization whose data the session reads. Required, so the
    *  platform scope (`applyPlatformSqlScope`) is always the caller's org. */
   organizationId: string;
-  /** #1419: run without this view's `security_barrier`. Only a view that
-   *  {@link viewSafeWithoutBarrier} returned for the SQL about to run. */
-  liftBarrierOf?: string | null;
+  /** #1419, #1470: run without these views' `security_barrier`. Only views
+   *  {@link barriersSafeToLift} returned for the SQL about to run. */
+  liftBarriersOf?: ReadonlyArray<string>;
 }
 
 /**
@@ -825,8 +843,8 @@ export interface OpenSqlSessionOptions {
  * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
  * 3. The platform scope (#1370, {@link applyPlatformSqlScope}), before any
  *    view DDL, so a view's SQL binds the platform functions.
- * 4. The caller's temp-view DDL (`build.views`), less the one barrier
- *    `liftBarrierOf` names (#1419).
+ * 4. The caller's temp-view DDL (`build.views`), less the barriers
+ *    `liftBarriersOf` names (#1419, #1470).
  * 5. `beforeRole`, if given.
  * 6. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
  *    to it. From here Postgres allows reading only those views.
@@ -861,11 +879,10 @@ export async function openSqlSession(
     build.guardedViews ?? [],
     opts.failOnGuardedError ?? false
   );
-  if (opts.liftBarrierOf) {
+  for (const view of opts.liftBarriersOf ?? []) {
+    if (degradedViewKeys.has(view)) continue;
     await tx.execute(
-      sql.raw(
-        `ALTER VIEW pg_temp.${quoteIdent(opts.liftBarrierOf)} RESET (security_barrier)`
-      )
+      sql.raw(`ALTER VIEW pg_temp.${quoteIdent(view)} RESET (security_barrier)`)
     );
   }
   if (opts.beforeRole) await opts.beforeRole(tx);
@@ -1208,7 +1225,12 @@ export class PortalSqlServiceImpl {
         continue;
       }
 
-      const columns = await this.resolveOneViewColumns(view, client);
+      const columns = await this.resolveOneViewColumns(
+        view,
+        organizationId,
+        client
+      );
+      if (!columns) continue;
       usedKeys.add(view.key);
       result.push({ view, columns });
     }
@@ -1276,7 +1298,12 @@ export class PortalSqlServiceImpl {
         `invalid connectorEntityId for source: ${view.connectorEntityId}`
       );
     }
-    const sourceColumns = await this.resolveOneViewColumns(view, client);
+    const sourceColumns = await this.resolveOneViewColumns(
+      view,
+      organizationId,
+      client
+    );
+    if (!sourceColumns) return [];
     const served = { ...view, key: SOURCE_VIEW_KEY };
 
     if (!base) {
@@ -1323,7 +1350,12 @@ export class PortalSqlServiceImpl {
         ? [{ view: served, columns: sourceColumns }]
         : [];
     }
-    const baseColumns = await this.resolveOneViewColumns(b, client);
+    const baseColumns = await this.resolveOneViewColumns(
+      b,
+      organizationId,
+      client
+    );
+    if (!baseColumns) return [];
     const baseKeys = new Set(baseColumns.map((c) => c.normalizedKey));
     for (const key of collectViewFilterFields(view)) {
       if (!baseKeys.has(key)) return [];
@@ -1335,13 +1367,17 @@ export class PortalSqlServiceImpl {
 
   /**
    * #1248: the columns ONE view projects, with no read check: the caller
-   * has decided the view is readable (a viewer-mode candidate).
+   * has decided the view is readable (a viewer-mode candidate). None when
+   * the view or its entity isn't in `organizationId`.
    */
   async projectedColumns(
     view: CuratedViewSelect,
+    organizationId: string,
     client: DbClient = db
   ): Promise<WideTableCachedColumn[]> {
-    return this.resolveOneViewColumns(view, client);
+    return (
+      (await this.resolveOneViewColumns(view, organizationId, client)) ?? []
+    );
   }
 
   /** #1248: an entity's live column names on its wide table, hidden
@@ -1367,8 +1403,32 @@ export class PortalSqlServiceImpl {
    */
   private async resolveOneViewColumns(
     view: CuratedViewSelect,
+    organizationId: string,
     client: DbClient
-  ): Promise<WideTableCachedColumn[]> {
+  ): Promise<WideTableCachedColumn[] | null> {
+    // #1470: a wide table holds its entity's organization's rows with no
+    // org condition on the read, so a view that isn't in the caller's
+    // organization, or whose entity isn't, is absent.
+    const owner =
+      view.organizationId === organizationId
+        ? ((await (client as typeof db).execute(
+            sql`SELECT 1 FROM "connector_entities"
+                WHERE "id" = ${view.connectorEntityId}
+                  AND "organization_id" = ${organizationId}`
+          )) as unknown as unknown[])
+        : [];
+    if (owner.length === 0) {
+      logger.error(
+        {
+          event: "portal-sql.view-entity-org-mismatch",
+          viewId: view.id,
+          organizationId,
+          viewOrganizationId: view.organizationId,
+        },
+        "Curated view or its entity is not in the caller's organization; serving it as absent"
+      );
+      return null;
+    }
     const stmt = await this.deps.statementCache.get(
       view.connectorEntityId,
       client
@@ -1433,7 +1493,12 @@ export class PortalSqlServiceImpl {
         `invalid connectorEntityId for curated view: ${view.connectorEntityId}`
       );
     }
-    const columns = await this.resolveOneViewColumns(view, client);
+    const columns = await this.resolveOneViewColumns(
+      view,
+      organizationId,
+      client
+    );
+    if (!columns) return null;
     return { set, view, columns };
   }
 
@@ -1482,8 +1547,8 @@ export class PortalSqlServiceImpl {
   /**
    * The rows of ONE already-resolved granted view whose `match` column equals
    * a value (#658 — the `resolve_identity` read). Selects only `_record_id`,
-   * `source_id` and the view's readable columns, under the org + soft-delete
-   * guard and the view's own filter, ordered by record id and capped at
+   * `source_id` and the view's readable columns, under the view's own
+   * filter, ordered by record id and capped at
    * `limit` (`truncated` when more exist).
    *
    * Returns `null` when the match column is **not** among the view's readable
@@ -1519,7 +1584,7 @@ export class PortalSqlServiceImpl {
     }
 
     // #644: read as the reader role from the caller's session view of this
-    // curated view, which carries the guard, the row filter and the projection.
+    // curated view, which carries the row filter and the projection.
     const selectList = [
       `w."_record_id" AS "_record_id"`,
       `w."source_id" AS "source_id"`,
@@ -1557,8 +1622,8 @@ export class PortalSqlServiceImpl {
 
   /**
    * The rows of ONE curated view for the detail records table (#599): the
-   * view's projection (∩ field grants) + its `filter`, under the org +
-   * soft-delete guard, offset-paginated. Returns `null` when the caller
+   * view's projection (∩ field grants) + its `filter`, offset-paginated.
+   * Returns `null` when the caller
    * cannot read the view (→ 404). Column names come from the statement cache
    * (safe idents) and every filter literal is escaped by `renderFilterGroup-
    * ToSql`, so the raw SQL carries no un-escaped input.
@@ -1620,8 +1685,8 @@ export class PortalSqlServiceImpl {
     });
 
     // #644: the rows are read as the reader role from the caller's own session
-    // view of this curated view (`__view`), which carries the org +
-    // soft-delete guard, the view's row filter and its projection. Everything
+    // view of this curated view (`__view`), which carries the view's row
+    // filter and its projection. Everything
     // below only narrows or orders what that view returns.
     // #678: rows are keyed by normalizedKey (the table's header). The framing
     // keys start with `_`, which a normalizedKey (^[a-z][a-z0-9_]*$) can't, so
@@ -1888,7 +1953,7 @@ export class PortalSqlServiceImpl {
    * intersected with the caller's `read curated_view:<id>` grants; each
    * emitted temp view is named by the view's `key`, projects the view's
    * effective projection (#829: reading the view conveys it), and ANDs the
-   * view's stored `whereClause` after the org + soft-delete guard. The `_meta_*`
+   * view's stored `whereClause`. The `_meta_*`
    * introspection views rebuild **per granted view**, so a member never
    * learns the name of a view/column they cannot query.
    *
@@ -1983,7 +2048,9 @@ export class PortalSqlServiceImpl {
     const guardedViews: GuardedSessionView[] = [];
     const viewMap = new Map<string, string>();
     const grantedViewIds: string[] = [];
-    const barrierViewColumns = new Map<string, ViewColumnTypes>();
+    const viewColumns = new Map<string, ViewColumnTypes>();
+    const viewEntities = new Map<string, string>();
+    const barrierViews = new Set<string>();
     // Every session view has these three before its data columns.
     const columnTypes = (columns: WideTableCachedColumn[]): ViewColumnTypes =>
       new Map([
@@ -2029,7 +2096,9 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
-        barrierViewColumns.set(view.key, columnTypes(columns));
+        viewColumns.set(view.key, columnTypes(columns));
+        viewEntities.set(view.key, view.connectorEntityId);
+        barrierViews.add(view.key);
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -2050,7 +2119,9 @@ export class PortalSqlServiceImpl {
             fieldMappingId: c.fieldMappingId,
           });
         }
-        barrierViewColumns.set(view.key, columnTypes(columns));
+        viewColumns.set(view.key, columnTypes(columns));
+        viewEntities.set(view.key, view.connectorEntityId);
+        barrierViews.add(view.key);
         viewMap.set(view.key, view.key);
         grantedViewIds.push(view.id);
         continue;
@@ -2068,14 +2139,10 @@ export class PortalSqlServiceImpl {
       }
 
       const tableName = `er__${view.connectorEntityId}`;
-      const whereParts = [
-        `w."organization_id" = ${quoteLiteral(organizationId)}`,
-        `w."deleted" IS NULL`,
-      ];
+      const whereParts: string[] = [];
       // #599: a stored `FilterGroup` is rendered to a safe, escaped inline
-      // WHERE (`renderFilterGroupToSql`) and ANDed inside parens so it cannot
-      // break out of the org/soft-delete guard. A render failure fails closed —
-      // a stored filter must always render.
+      // WHERE (`renderFilterGroupToSql`), each filter ANDed inside parens.
+      // A render failure fails closed — a stored filter must always render.
       const filterWhere = await this.renderViewFilterWhere(
         view,
         client,
@@ -2101,18 +2168,22 @@ export class PortalSqlServiceImpl {
         if (baseWhere) whereParts.push(`(${baseWhere})`);
       }
 
+      // The table holds its entity's organization's live rows only (#1470),
+      // so a view with no filter hides nothing and needs no barrier. A
+      // filter hides rows, and its barrier keeps a caller's condition off
+      // them (#1419); a statement that can't fail on a row lifts it again.
+      const hidesRows = whereParts.length > 0;
       pushTempView(
         views,
         quoteIdent(view.key),
         `  SELECT ${projections.join(", ")}\n` +
-          `  FROM ${quoteIdent(tableName)} w\n` +
-          `  WHERE ${whereParts.join("\n    AND ")}`,
-        // A barrier even without a filter (#1469): the guard hides
-        // soft-deleted rows, and a barrier keeps a caller's condition off
-        // them. A row-safe map tile lifts it again.
-        { barrier: true }
+          `  FROM ${quoteIdent(tableName)} w` +
+          (hidesRows ? `\n  WHERE ${whereParts.join("\n    AND ")}` : ""),
+        { barrier: hidesRows }
       );
-      barrierViewColumns.set(view.key, columnTypes(columns));
+      viewColumns.set(view.key, columnTypes(columns));
+      viewEntities.set(view.key, view.connectorEntityId);
+      if (hidesRows) barrierViews.add(view.key);
       viewMap.set(view.key, view.key);
       grantedViewIds.push(view.id);
     }
@@ -2232,7 +2303,14 @@ export class PortalSqlServiceImpl {
       viewMap.set("_meta_column_catalog", "_meta_column_catalog");
     }
 
-    return { views, viewMap, guardedViews, barrierViewColumns };
+    return {
+      views,
+      viewMap,
+      guardedViews,
+      viewColumns,
+      viewEntities,
+      barrierViews,
+    };
   }
 
   /**
@@ -2432,6 +2510,29 @@ export class PortalSqlServiceImpl {
     opts: { exposeCreated: boolean },
     client: DbClient
   ): Promise<SessionViewBuild> {
+    // #1470: a wide table holds its entity's organization's rows with no org
+    // condition on the read, so an entity outside the caller's organization
+    // is absent, for a draft as for a saved view.
+    const owner = (await (client as typeof db).execute(
+      sql`SELECT 1 FROM "connector_entities"
+          WHERE "id" = ${view.connectorEntityId}
+            AND "organization_id" = ${organizationId}`
+    )) as unknown as unknown[];
+    if (owner.length === 0) {
+      logger.error(
+        {
+          event: "portal-sql.view-entity-org-mismatch",
+          connectorEntityId: view.connectorEntityId,
+          organizationId,
+        },
+        "Entity is not in the caller's organization; serving it as absent"
+      );
+      throw new ApiError(
+        404,
+        ApiCode.CONNECTOR_ENTITY_NOT_FOUND,
+        "Connector entity not found"
+      );
+    }
     const viewMap = new Map([[SINGLE_VIEW, SINGLE_VIEW]]);
     if (view.filterSql) {
       const guarded = await this.buildGuardedView(
@@ -2445,7 +2546,7 @@ export class PortalSqlServiceImpl {
       return { views: [], viewMap, guardedViews: [guarded] };
     }
     // A FilterGroup is rendered from validated, escaped parts (#599), so it
-    // can sit in an ordinary view body next to the guard.
+    // can sit in an ordinary view body.
     const filterWhere = await this.renderViewFilterWhere(
       view,
       client,
@@ -2459,9 +2560,7 @@ export class PortalSqlServiceImpl {
       organizationId,
       projectedColumns: columns.map((c) => c.columnName),
       exposeCreated: opts.exposeCreated,
-      where:
-        orgGuardSql(organizationId) +
-        (filterWhere ? ` AND (${filterWhere})` : ""),
+      ...(filterWhere ? { where: `(${filterWhere})` } : {}),
     });
     return { views, viewMap };
   }
@@ -2568,10 +2667,6 @@ export class PortalSqlServiceImpl {
         ...args,
         filterColumns: keys.map((k) => columnNameByKey.get(k)!),
         renderedWhere: renderViewFilterSql(view.filterSql!, columnNameByKey),
-        sourceBarrier: !isRowSafeFilterSql(
-          view.filterSql!,
-          columnTypesByKey(stmt.columns)
-        ),
       });
     } catch (err) {
       // Created empty (fail closed, never widened) and reported degraded by
@@ -2581,7 +2676,6 @@ export class PortalSqlServiceImpl {
           ...args,
           filterColumns: [],
           renderedWhere: "FALSE",
-          sourceBarrier: false,
         }),
         broken: err instanceof Error ? err.message : String(err),
       };
@@ -2636,23 +2730,16 @@ export class PortalSqlServiceImpl {
         return {
           where: renderViewFilterSql(v.filterSql, columnNameByKey),
           keys,
-          rowSafe: isRowSafeFilterSql(
-            v.filterSql,
-            columnTypesByKey(stmt.columns)
-          ),
         };
       }
-      // A form-built filter is rendered from escaped parts that can't fail
-      // on a row (#1419), so it never needs the source's barrier.
       if (!v.filter) {
-        return { where: "TRUE", keys: [] as string[], rowSafe: true };
+        return { where: "TRUE", keys: [] as string[] };
       }
       const rendered = renderFilterGroupToSql(v.filter, stmt, types);
       if (typeof rendered !== "string") throw new Error(rendered.message);
       return {
         where: rendered,
         keys: [...collectFilterFields(v.filter)],
-        rowSafe: true,
       };
     };
     try {
@@ -2674,7 +2761,6 @@ export class PortalSqlServiceImpl {
       return buildGuardedViewStatements({
         ...args,
         filterColumns,
-        sourceBarrier: !(pinned.rowSafe && own.rowSafe),
         ...(needsBarrier
           ? {
               renderedWhere: pinned.where,
@@ -2688,7 +2774,6 @@ export class PortalSqlServiceImpl {
           ...args,
           filterColumns: [],
           renderedWhere: "FALSE",
-          sourceBarrier: false,
         }),
         broken: err instanceof Error ? err.message : String(err),
       };
@@ -2767,6 +2852,11 @@ export class PortalSqlServiceImpl {
           statementTimeoutMs,
           timeZone,
           organizationId: params.organizationId,
+          // #1470: a reader's search runs on the result's rows, so a re-read
+          // through a view keeps every barrier.
+          liftBarriersOf: params.view
+            ? []
+            : await barriersSafeToLift(build, cleaned, tx),
         });
 
         let rows: Record<string, unknown>[];
@@ -2991,6 +3081,8 @@ export class PortalSqlServiceImpl {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           timeZone,
           organizationId: params.organizationId,
+          // #1470: the views the run lifts, so the plan is the run's.
+          liftBarriersOf: await barriersSafeToLift(build, cleaned, tx),
         });
 
         const res = await tx.execute(

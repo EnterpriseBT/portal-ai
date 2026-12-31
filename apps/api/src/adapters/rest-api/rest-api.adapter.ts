@@ -85,6 +85,7 @@ import { stripNulDeep } from "../../utils/nul-character.util.js";
 import {
   projectToWideRow,
   buildMappingsForProjection,
+  recordsAsWritten,
 } from "../../services/wide-table-projection.util.js";
 import { eq } from "drizzle-orm";
 import { fieldMappings } from "../../db/schema/index.js";
@@ -724,28 +725,22 @@ async function syncOneEndpoint(
       },
       "Sync stopped at a user limit; keyed records past it are kept"
     );
-    const reapedSynthetic =
-      await DbService.repository.entityRecords.softDeleteBeforeWatermark(
+    const truncatedReap =
+      await DbService.repository.entityRecords.reapBeforeWatermark(
         endpoint.entity.id,
         runStartedAt,
         userId,
         undefined,
         { sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN }
       );
-    const truncatedCascade =
-      reapedSynthetic.length > 0
-        ? await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
-            endpoint.entity.id
-          )
-        : { degraded: false };
     return {
       created: counts.created,
       updated: counts.updated,
       unchanged: counts.unchanged,
-      deleted: reapedSynthetic.length,
+      deleted: truncatedReap.reaped.length,
       repeated: counts.repeated,
       fetched: fetchedRows(counts),
-      mirrorDegraded: truncatedCascade.degraded,
+      mirrorDegraded: truncatedReap.degraded,
       geometryRepaired: counts.geometryRepaired,
       geometryRejected: counts.geometryRejected,
       geometryRejectedSample: counts.geometryRejectedSample,
@@ -755,24 +750,20 @@ async function syncOneEndpoint(
   }
 
   // Watermark reap runs once per endpoint, AFTER all pages have synced.
-  const reaped =
-    await DbService.repository.entityRecords.softDeleteBeforeWatermark(
+  // #327: soft-deleting the transactional rows doesn't touch the wide table
+  // (soft-delete is an UPDATE, so the ON DELETE CASCADE never fires), so the
+  // reap deletes the reaped rows' `er__<id>` rows too, in the same
+  // transaction (#1470). Otherwise every re-sync of a synthetic-sourceId
+  // connector orphans them and the wide table grows unbounded. Best-effort
+  // (#441/#456): this used to throw, which reported a sync that had written
+  // all 397,960 of its records as `failed`. A failed reap deletes nothing,
+  // the staleness rides out on `mirrorDegraded`, and the next sync's reap
+  // tries again.
+  const { reaped, degraded: reapDegraded } =
+    await DbService.repository.entityRecords.reapBeforeWatermark(
       endpoint.entity.id,
       runStartedAt,
       userId
-    );
-  // #327: soft-deleting the transactional rows doesn't touch the wide table
-  // (soft-delete is an UPDATE, so the ON DELETE CASCADE never fires). Hard-
-  // delete the reaped rows' `er__<id>` rows too — otherwise every re-sync of a
-  // synthetic-sourceId connector orphans them and the wide table grows
-  // unbounded. Mirrors the Google Sheets / Excel / layout-plan adapters.
-  // Best-effort (#441/#456): this used to throw, which reported a sync that
-  // had written all 397,960 of its records as `failed`. Every other
-  // wide-table write on this path already degrades; this was the one that
-  // did not. The staleness rides out on `mirrorDegraded` instead.
-  const cascade =
-    await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
-      endpoint.entity.id
     );
 
   return {
@@ -782,7 +773,7 @@ async function syncOneEndpoint(
     deleted: reaped.length,
     repeated: counts.repeated,
     fetched: fetchedRows(counts),
-    mirrorDegraded: cascade.degraded,
+    mirrorDegraded: reapDegraded,
     geometryRepaired: counts.geometryRepaired,
     geometryRejected: counts.geometryRejected,
     geometryRejectedSample: counts.geometryRejectedSample,
@@ -1040,12 +1031,21 @@ export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
     }
 
     if (changed.length > 0) {
-      await DbService.transaction(async (tx) => {
-        await DbService.repository.entityRecords.upsertManyBySourceId(
+      const written = await DbService.transaction((tx) =>
+        DbService.repository.entityRecords.upsertManyBySourceId(
           changed as never,
           tx
-        );
-      });
+        )
+      );
+      // #1470: mirror each changed record under the id the write stored it
+      // under, which is another writer's record when one added the source id
+      // meanwhile. The mirror runs after the write commits, so it keeps its
+      // check that each record is still live.
+      const asWritten = recordsAsWritten(
+        mirror.map((m) => m.p),
+        written
+      ).map(([p, recordId]) => ({ recordId, p }));
+      mirror.splice(0, mirror.length, ...asWritten);
     }
 
     if (unchangedIds.length > 0) {

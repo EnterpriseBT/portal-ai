@@ -43,6 +43,9 @@ export interface ConnectorInstanceSyncState {
   truncations: SyncTruncation[] | null;
   /** #1308: API endpoints whose ID field repeated in the completed sync. */
   repeatedSourceIds: RepeatedSourceIds[] | null;
+  /** #1470: the completed sync couldn't remove every record the source no
+   *  longer has; the next sync removes the rest. */
+  removalsPending: boolean;
   /** Error message rendered on POST failure or stream failure (else null). */
   errorMessage: string | null;
   /** Click handler — fires the sync mutation. */
@@ -242,6 +245,8 @@ export const useConnectorInstanceSync = (
     stream.status === "completed"
       ? extractRepeatedSourceIds(stream.result)
       : null;
+  const removalsPending =
+    stream.status === "completed" && stream.result?.mirrorDegraded === true;
   const errorMessage =
     mutationError ?? (stream.status === "failed" ? stream.error : null);
 
@@ -255,6 +260,7 @@ export const useConnectorInstanceSync = (
     replayWarningsOmitted,
     truncations,
     repeatedSourceIds,
+    removalsPending,
     errorMessage,
     onSync,
     onDismissResult,

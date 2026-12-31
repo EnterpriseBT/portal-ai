@@ -132,10 +132,9 @@ export class RecordBatchWriteService {
         tx,
         deletedAt
       );
-      await DbService.repository.wideTable.markDeletedByEntityRecordIds(
+      await DbService.repository.wideTable.deleteByEntityRecordIds(
         connectorEntityId,
         deleted,
-        deletedAt,
         tx
       );
     }

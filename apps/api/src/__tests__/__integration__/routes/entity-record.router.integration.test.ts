@@ -2688,7 +2688,7 @@ describe("Entity Record Router — Write Capability Deletes", () => {
       const liveWideCount = async () => {
         const r = (await (db as unknown as DbClient).execute(
           sql`SELECT count(*)::int AS n
-              FROM ${sql.raw(`"er__${connectorEntityId}"`)} WHERE "deleted" IS NULL`
+              FROM ${sql.raw(`"er__${connectorEntityId}"`)}`
         )) as unknown as Array<{ n: number }>;
         return Number(r[0].n);
       };
@@ -2962,7 +2962,7 @@ describe("Entity Record Router — Clear-all enqueue (#453)", () => {
     expect(liveRecords!.n).toBe(0);
 
     const [liveWide] = await (db as ReturnType<typeof drizzle>).execute(
-      sql`SELECT count(*)::int AS n FROM ${sql.identifier(`er__${seeded.connectorEntityId}`)} WHERE deleted IS NULL`
+      sql`SELECT count(*)::int AS n FROM ${sql.identifier(`er__${seeded.connectorEntityId}`)}`
     );
     expect((liveWide as { n: number }).n).toBe(0);
 
@@ -3146,6 +3146,71 @@ describe("Entity Record Router — geometry writes (#757)", () => {
       .get(recordsUrl(connectorEntityId))
       .set("Authorization", "Bearer test-token");
     expect(list.body.payload.records).toHaveLength(2);
+  });
+
+  // #1470: another writer can add a record under the same source id between
+  // the import reading the entity and writing to it. The import then updates
+  // that record, and its table row carries that record's id.
+  it("import of a source id another writer added meanwhile → 201, the table row is that record's", async () => {
+    const { userId, organizationId, connectorEntityId } =
+      await seedGeometryEntity();
+    const { DbService } = await import("../../../services/db.service.js");
+    const repo = DbService.repository.entityRecords;
+    const original = repo.findBySourceIds.bind(repo);
+    const otherId = generateId();
+    const spy = jest
+      .spyOn(repo, "findBySourceIds")
+      .mockImplementation(async (...args: Parameters<typeof original>) => {
+        const found = await original(...args);
+        await db.insert(entityRecords).values({
+          id: otherId,
+          organizationId,
+          connectorEntityId,
+          data: { name: "Other" },
+          sourceId: "dup-1",
+          checksum: "other",
+          syncedAt: Date.now(),
+          origin: "manual",
+          validationErrors: null,
+          isValid: true,
+          created: Date.now(),
+          createdBy: userId,
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+        return found;
+      });
+    let res;
+    try {
+      res = await request(app)
+        .post(`${recordsUrl(connectorEntityId)}/import`)
+        .set("Authorization", "Bearer test-token")
+        .send({
+          records: [
+            {
+              sourceId: "dup-1",
+              checksum: "c1",
+              data: { name: "Imported" },
+              normalizedData: { name: "Imported", geom: POINT },
+            },
+          ],
+        });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(res.status).toBe(201);
+    const live = await db
+      .select({ id: entityRecords.id })
+      .from(entityRecords)
+      .where(eq(entityRecords.connectorEntityId, connectorEntityId));
+    expect(live.map((r) => r.id)).toEqual([otherId]);
+    const wide = (await db.execute(
+      sql.raw(`SELECT "entity_record_id" AS id FROM "er__${connectorEntityId}"`)
+    )) as unknown as Array<{ id: string }>;
+    expect(wide.map((r) => r.id)).toEqual([otherId]);
   });
 
   it("import with one bad geometry → 400 naming its sourceId, neither row written", async () => {
@@ -3857,9 +3922,9 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
   async function wideRowsKeyed(connectorEntityId: string, key: string) {
     return (await db.execute(
       sql.raw(
-        `SELECT "entity_record_id", "deleted" FROM "er__${connectorEntityId}" WHERE "source_id" = '${key}'`
+        `SELECT "entity_record_id" FROM "er__${connectorEntityId}" WHERE "source_id" = '${key}'`
       )
-    )) as unknown as Array<{ entity_record_id: string; deleted: unknown }>;
+    )) as unknown as Array<{ entity_record_id: string }>;
   }
 
   it("creates a new record under the key", async () => {
@@ -3875,9 +3940,7 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
     expect(live).toHaveLength(1);
     expect(live[0]!.id).not.toBe(t.deletedId);
     const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
-    expect(wide.filter((w) => w.deleted == null)).toEqual([
-      { entity_record_id: live[0]!.id, deleted: null },
-    ]);
+    expect(wide).toEqual([{ entity_record_id: live[0]!.id }]);
   });
 
   it("imports a row under the key as a new record", async () => {
@@ -3902,7 +3965,7 @@ describe("Entity Record Router — a deleted record's key (#1442)", () => {
     expect(live).toHaveLength(1);
     expect(live[0]!.id).not.toBe(t.deletedId);
     const wide = await wideRowsKeyed(t.connectorEntityId, "k-2");
-    expect(wide.filter((w) => w.deleted == null)).toHaveLength(1);
+    expect(wide).toHaveLength(1);
   });
 
   describe("a key repeated in one import (#1449)", () => {

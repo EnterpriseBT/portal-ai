@@ -21,6 +21,7 @@ import type { ReplayWarning } from "@portalai/core/contracts";
 import type { SyncRecordCounts } from "../utils/use-connector-instance-sync.util";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { formatReplayWarning } from "../utils/replay-warning.util";
+import { SyncRemovalsPendingNoteUI } from "./SyncRemovalsPendingNote.component";
 import { SyncRepeatedIdsNoteUI } from "./SyncRepeatedIdsNote.component";
 import { SyncTruncationNoteUI } from "./SyncTruncationNote.component";
 
@@ -73,6 +74,9 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
   /** #1308: API endpoints whose ID field repeated. Rows sharing an ID were
    *  merged, so the success renders as a warning naming them. */
   repeatedSourceIds?: RepeatedSourceIds[] | null;
+  /** #1470: the sync wrote its records but couldn't remove every record the
+   *  source no longer has; the success renders as a warning saying so. */
+  removalsPending?: boolean;
 }
 
 /**
@@ -111,9 +115,12 @@ export const ConnectorInstanceSyncFeedbackUI = ({
   editLayoutPlanLink,
   truncations,
   repeatedSourceIds,
+  removalsPending = false,
 }: ConnectorInstanceSyncFeedbackUIProps) => {
   const isLive = jobStatus !== null && !JobModel.isTerminalStatus(jobStatus);
   const hasRepeats = !!repeatedSourceIds && repeatedSourceIds.length > 0;
+  // Something to read, so not a plain success.
+  const needsReading = hasRepeats || removalsPending;
   const open = isLive || recordCounts !== null || errorMessage !== null;
 
   // Snackbar requires exactly one child; pick the active phase.
@@ -202,11 +209,12 @@ export const ConnectorInstanceSyncFeedbackUI = ({
   } else if (recordCounts) {
     body = (
       <Alert
-        // #1308: merged rows are something to read, so not a plain success.
-        severity={hasRepeats ? "warning" : "success"}
+        // #1308, #1470: merged rows and removals still to go are something
+        // to read, so not a plain success.
+        severity={needsReading ? "warning" : "success"}
         variant="filled"
         onClose={onDismissResult}
-        sx={hasRepeats ? { minWidth: 320, maxWidth: 480 } : { minWidth: 320 }}
+        sx={needsReading ? { minWidth: 320, maxWidth: 480 } : { minWidth: 320 }}
       >
         <Stack spacing={0.5}>
           <Typography variant="body2">
@@ -218,6 +226,7 @@ export const ConnectorInstanceSyncFeedbackUI = ({
           {hasRepeats ? (
             <SyncRepeatedIdsNoteUI repeatedSourceIds={repeatedSourceIds} />
           ) : null}
+          {removalsPending ? <SyncRemovalsPendingNoteUI /> : null}
         </Stack>
       </Alert>
     );

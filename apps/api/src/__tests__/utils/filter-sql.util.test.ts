@@ -2,7 +2,9 @@ import { describe, it, expect } from "@jest/globals";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { FilterOperatorEnum } from "@portalai/core/contracts";
 import type { FilterGroup } from "@portalai/core/contracts";
+import { ColumnDataTypeEnum } from "@portalai/core/models";
 import type { ColumnDataType } from "@portalai/core/models";
 
 import {
@@ -234,4 +236,79 @@ describe("ilikeContains", () => {
   ])("binds %p literally as %p", (term, bound) => {
     expect(render(term).params).toEqual([bound]);
   });
+});
+
+// #1470: a form filter runs over its source with no barrier, so nothing it
+// renders may be able to fail on a row's value: a column may be compared,
+// tested for NULL, pattern-matched or array-contained, and read as text,
+// but never cast to another type, computed on or passed to a function.
+describe("renderFilterGroupToSql applies no failing operation to a column", () => {
+  const COLUMN = `"w"."c_col"`;
+  const colStmt = {
+    columnRefByNormalizedKey: new Map<string, (alias: string) => string>([
+      ["col", (a) => `"${a}"."c_col"`],
+    ]),
+  } as unknown as CachedStatements;
+  const VALUES: unknown[] = [
+    "x",
+    "",
+    "1e400",
+    "not a number",
+    "2024-13-45",
+    "a,b",
+    "'); SELECT 1; --",
+    ["a", "b"],
+    ["1", "2"],
+    0,
+    -1,
+    true,
+    null,
+  ];
+  /** Keywords that may open a parenthesis around a column; anything else
+   *  before `(` is a function call. */
+  const KEYWORDS = new Set(["NOT", "AND", "OR"]);
+
+  function columnUses(
+    rendered: string
+  ): Array<{ before: string; after: string }> {
+    const uses: Array<{ before: string; after: string }> = [];
+    let at = rendered.indexOf(COLUMN);
+    while (at >= 0) {
+      uses.push({
+        before: rendered.slice(0, at),
+        after: rendered.slice(at + COLUMN.length),
+      });
+      at = rendered.indexOf(COLUMN, at + 1);
+    }
+    return uses;
+  }
+
+  for (const dataType of ColumnDataTypeEnum.options) {
+    for (const operator of FilterOperatorEnum.options) {
+      it(`${dataType} ${operator}`, () => {
+        for (const value of VALUES) {
+          const out = renderFilterGroupToSql(
+            {
+              combinator: "and",
+              conditions: [{ field: "col", operator, value }],
+            } as FilterGroup,
+            colStmt,
+            { col: dataType }
+          );
+          if (typeof out !== "string") continue;
+          // An operator a type doesn't take renders TRUE, with no column.
+          const uses = columnUses(out);
+          for (const { before, after } of uses) {
+            const call = /([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*$/.exec(before);
+            expect(call && !KEYWORDS.has(call[1]!.toUpperCase())).toBeFalsy();
+            expect(before).not.toMatch(/[-+*/%^]\s*$/);
+            expect(after).not.toMatch(/^\s*[-+*/%^]/);
+            if (after.startsWith("::")) {
+              expect(after).toMatch(/^::text(?![A-Za-z0-9_[])/);
+            }
+          }
+        }
+      });
+    }
+  }
 });

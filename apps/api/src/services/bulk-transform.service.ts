@@ -39,7 +39,6 @@ import {
   fenceSql,
   isColumnComparison,
   isColumnEquality,
-  isColumnNull,
   parsePortalSql,
   parsePortalSqlExpression,
   parseTransformProjection,
@@ -66,17 +65,16 @@ function assertTransformSql(selectSql: string, sourceTableName: string): void {
  * #671: the source rows a transform job reads, as one WHERE shared by every
  * read and count:
  *
- *   "organization_id" = <org> AND "deleted" IS NULL
+ *   "organization_id" = <org>
  *     [AND (<fenced fragment>)] [AND "entity_record_id" > <cursor>]
  *
  * The fragment is the job's `sourceFilter`; the cursor is the keyset position
  * (server-built from the previous page's last row, never agent input). The
  * exact statement is checked by {@link assertTransformSql}, and its WHERE by
- * {@link assertConjunction}: exactly the org filter, the soft-delete guard,
- * the fragment as ONE conjunct, then the cursor. #1417: a deleted record
- * keeps its wide-table row with `deleted` set; read as source, it would feed
- * every other record's window. So a fragment can only narrow, and can't stand in
- * for or escape around the cursor. The SQL-kind batch read, the tool-kind read
+ * {@link assertConjunction}: exactly the org filter, the fragment as ONE
+ * conjunct, then the cursor. A deleted record has no wide row (#1470), so
+ * its values never feed another record's window (#1417). A fragment can only
+ * narrow, and can't stand in for or escape around the cursor. The SQL-kind batch read, the tool-kind read
  * and both counts all apply the filter the same way, behind the same gate.
  */
 interface SourceScope {
@@ -90,9 +88,7 @@ interface SourceScope {
 const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
 function sourceWhere(scope: SourceScope): string {
-  let where =
-    `WHERE "organization_id" = ${literal(scope.organizationId)} ` +
-    `AND "deleted" IS NULL`;
+  let where = `WHERE "organization_id" = ${literal(scope.organizationId)}`;
   if (scope.whereSqlFragment) {
     where += ` AND (${fenceSql(scope.whereSqlFragment)})`;
   }
@@ -109,7 +105,6 @@ function assertSourceSql(selectSql: string, scope: SourceScope): void {
   );
   const conjuncts = [
     isColumnEquality("organization_id"),
-    isColumnNull("deleted"),
     ...(scope.whereSqlFragment ? [() => true] : []),
     ...(scope.afterEntityRecordId !== undefined
       ? [isColumnComparison("entity_record_id", ">")]
@@ -984,7 +979,7 @@ export class BulkTransformService {
       `JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ` +
       `ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause}`;
 
-    await wideTableRepo.markRowsOfDeletedRecordsForKeys(
+    await wideTableRepo.deleteRowsOfDeletedRecordsForKeys(
       opts.targetConnectorEntityId,
       successes.map((s) => s.sourceKey)
     );
@@ -1217,7 +1212,7 @@ export class BulkTransformService {
             `CREATE UNLOGGED TABLE ${match} AS ` +
               `SELECT "entity_record_id", ${col} AS "k" ` +
               `FROM ${quoteIdent(wideTableRepo.tableName(entry.targetConnectorEntityId))} ` +
-              `WHERE "organization_id" = ${orgLit} AND "deleted" IS NULL AND ${present}`
+              `WHERE "organization_id" = ${orgLit} AND ${present}`
           );
           await conn.unsafe(`CREATE INDEX ON ${match} ("k")`);
           await conn.unsafe(

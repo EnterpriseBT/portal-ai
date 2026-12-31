@@ -3,8 +3,8 @@
  *
  * Each test reconciles a connector entity (the only DDL path) so the
  * `er__<id>` table is created with the expected columns, then exercises
- * the new write surface (`upsertMany`, `markDeletedByEntityRecordIds`,
- * `markDeletedFromRecords`, `selectByEntityRecordIds`) and asserts on what
+ * the new write surface (`upsertMany`, `deleteByEntityRecordIds`,
+ * `selectByEntityRecordIds`, and the watermark reap) and asserts on what
  * landed on disk.
  *
  * `entity_records` rows are inserted by hand because the wide-table FK
@@ -12,15 +12,29 @@
  * requires the parent row to exist before the upsert.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  jest,
+} from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { sql } from "drizzle-orm";
 
 import { WideTableReconcilerService } from "../../../../services/wide-table-reconciler.service.js";
 import { WideTableStatementCache } from "../../../../services/wide-table-statement.cache.js";
-import { WideTableRepository } from "../../../../db/repositories/wide-table.repository.js";
+import {
+  REAP_CLEAR_UP_WINDOW_MS,
+  WideTableRepository,
+  untilPurgedClearUpWindowMs,
+} from "../../../../db/repositories/wide-table.repository.js";
+import { EntityRecordsRepository } from "../../../../db/repositories/entity-records.repository.js";
+import { EntityRecordCountCache } from "../../../../services/entity-record-count.cache.js";
 import type { DbClient } from "../../../../db/repositories/base.repository.js";
+import { withEntityLock } from "../../../../db/advisory-lock.util.js";
 import * as schema from "../../../../db/schema/index.js";
 import {
   generateId,
@@ -28,6 +42,8 @@ import {
   createUser,
   createOrganization,
 } from "../../utils/application.util.js";
+import { asIfReleasedAt } from "../../utils/release-mark.util.js";
+import { environment } from "../../../../environment.js";
 
 describe("WideTableRepository integration tests", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -471,14 +487,20 @@ describe("WideTableRepository integration tests", () => {
     expect(rows[0]!.c_stage).toBe(stageDate.toISOString());
   });
 
-  /** Read the raw `deleted` column for one wide row (selectAll doesn't project it). */
-  async function readDeleted(recordId: string): Promise<number | null> {
+  /** Whether one wide row is on disk (selectAll reads every row). */
+  async function hasWideRow(recordId: string): Promise<boolean> {
     const rows = (await db.execute(
-      sql`SELECT "deleted" FROM ${sql.raw(`"er__${entityId}"`)} WHERE "entity_record_id" = ${recordId}`
-    )) as unknown as Array<{ deleted: number | string | null }>;
-    // postgres-js returns bigint columns as strings.
-    const v = rows[0]?.deleted;
-    return v == null ? null : Number(v);
+      sql`SELECT 1 FROM ${sql.raw(`"er__${entityId}"`)} WHERE "entity_record_id" = ${recordId}`
+    )) as unknown as unknown[];
+    return rows.length > 0;
+  }
+
+  /** Whether the record's `entity_records` row is still on disk. */
+  async function hasRecord(recordId: string): Promise<boolean> {
+    const rows = (await db.execute(
+      sql`SELECT 1 FROM "entity_records" WHERE "id" = ${recordId}`
+    )) as unknown as unknown[];
+    return rows.length > 0;
   }
 
   async function seedTwoWideRows(
@@ -486,7 +508,10 @@ describe("WideTableRepository integration tests", () => {
     r2: string,
     r1Extra: Partial<Record<string, unknown>> = {}
   ) {
-    await insertEntityRecord(r1, "src-1", r1Extra);
+    // A deleted record gets no wide row (#1470), so the record is deleted
+    // after its row is written: the state an older task could leave.
+    const { deleted, ...extra } = r1Extra;
+    await insertEntityRecord(r1, "src-1", extra);
     await insertEntityRecord(r2, "src-2");
     const now = Date.now();
     await repo.upsertMany(entityId, [
@@ -505,48 +530,45 @@ describe("WideTableRepository integration tests", () => {
         source_id: "src-2",
       },
     ]);
+    if (deleted !== undefined) {
+      await db.execute(
+        sql`UPDATE "entity_records" SET "deleted" = ${deleted as number} WHERE "id" = ${r1}`
+      );
+    }
   }
 
-  // ── Case 6 — markDeletedByEntityRecordIds marks (persists) rows (#450) ──
+  // ── Case 6 — deleteByEntityRecordIds removes the wide row (#1470) ──
 
-  it("markDeletedByEntityRecordIds marks the row deleted without removing it", async () => {
+  it("deleteByEntityRecordIds removes the wide row and keeps the record", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
 
-    const ts = Date.now();
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], ts);
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
 
-    // Row persists (both still on disk) — a tombstone, not a hard delete.
-    const rows = (await repo.selectAll(entityId, db)) as Array<
-      Record<string, unknown>
-    >;
-    expect(rows).toHaveLength(2);
-    // r1 carries the deleted timestamp; r2 stays live.
-    expect(await readDeleted(r1)).toBe(ts);
-    expect(await readDeleted(r2)).toBeNull();
+    // A soft-deleted record keeps its entity_records row for retention; only
+    // the wide row (the projection views read) goes.
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r2)).toBe(true);
+    expect(await hasRecord(r1)).toBe(true);
   });
 
-  // ── Case 7 — markDeletedByEntityRecordIds handles missing ids ──
+  // ── Case 7 — deleteByEntityRecordIds handles missing ids ──
 
-  it("markDeletedByEntityRecordIds is a no-op for missing ids", async () => {
+  it("deleteByEntityRecordIds is a no-op for missing ids", async () => {
     await expect(
-      repo.markDeletedByEntityRecordIds(
-        entityId,
-        ["does-not-exist"],
-        Date.now()
-      )
+      repo.deleteByEntityRecordIds(entityId, ["does-not-exist"])
     ).resolves.toBeUndefined();
   });
 
-  // ── Case 6b — upsertMany clears deleted on resurrection (#450) ──
+  // ── Case 6b — upsertMany re-inserts a resurrected record (#1470) ──
 
-  it("upsertMany clears deleted when a marked source_id is re-upserted", async () => {
+  it("upsertMany re-inserts the wide row when a deleted source_id comes back", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], Date.now());
-    expect(await readDeleted(r1)).not.toBeNull();
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
+    expect(await hasWideRow(r1)).toBe(false);
 
     // Resurrection: the same PK is re-upserted (findBySourceIds reuses it).
     await repo.upsertMany(entityId, [
@@ -559,34 +581,745 @@ describe("WideTableRepository integration tests", () => {
       },
     ]);
 
-    expect(await readDeleted(r1)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(true);
   });
 
-  // ── Case 6c — markDeletedFromRecords self-heals orphans (#450) ──
+  // ── Case 6f — a new record under a deleted record's key writes (#1442) ──
 
-  it("markDeletedFromRecords marks wide rows whose record is soft-deleted", async () => {
+  it("upsertMany writes a new record under a deleted record's key", async () => {
     const r1 = generateId();
     const r2 = generateId();
-    // r1's entity_record is soft-deleted, but its wide row is still unmarked
-    // (the orphan state a failed best-effort cascade would leave).
+    // r1's record is deleted with its wide row left behind (a table from
+    // before #1470); a new record r3 arrives under r1's key.
     await seedTwoWideRows(r1, r2, { deleted: Date.now() });
-    expect(await readDeleted(r1)).toBeNull();
+    const r3 = generateId();
+    await insertEntityRecord(r3, "src-1");
 
-    const marked = await repo.markDeletedFromRecords(entityId, db);
+    await repo.upsertMany(entityId, [
+      {
+        entity_record_id: r3,
+        organization_id: orgId,
+        synced_at: Date.now(),
+        is_valid: true,
+        source_id: "src-1",
+      },
+    ]);
 
-    expect(marked).toBe(1);
-    expect(await readDeleted(r1)).not.toBeNull();
-    expect(await readDeleted(r2)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r3)).toBe(true);
   });
 
-  // ── Case 6e — markDeletedByConnectorEntity: bounded delete-all cascade (#451) ──
+  // ── Case 6c — a watermark reap deletes records and wide rows together (#1470) ──
 
-  it("markDeletedByConnectorEntity marks every orphaned wide row, inheriting er.deleted", async () => {
+  /** The record's `deleted` stamp, or null while it's live. */
+  async function deletedAt(recordId: string): Promise<unknown> {
+    const rows = (await db.execute(
+      sql`SELECT "deleted" FROM "entity_records" WHERE "id" = ${recordId}`
+    )) as unknown as Array<{ deleted: unknown }>;
+    return rows[0]?.deleted ?? null;
+  }
+
+  it("a reap deletes the records below the watermark and their wide rows", async () => {
+    const r1 = generateId();
+    const r2 = generateId();
+    await seedTwoWideRows(r1, r2, { syncedAt: Date.now() - 60_000 });
+
+    const out = await new EntityRecordsRepository().reapBeforeWatermark(
+      entityId,
+      Date.now() - 30_000,
+      "test-system",
+      db
+    );
+
+    expect(out).toEqual({ reaped: [r1], degraded: false });
+    expect(await deletedAt(r1)).not.toBeNull();
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await deletedAt(r2)).toBeNull();
+    expect(await hasWideRow(r2)).toBe(true);
+  });
+
+  it("a reap whose wide delete fails deletes nothing: the record stays live and its row stays", async () => {
+    const r1 = generateId();
+    const r2 = generateId();
+    await seedTwoWideRows(r1, r2, { syncedAt: Date.now() - 60_000 });
+    const table = `"er__${entityId}"`;
+    const fn = `refuse_delete_${generateId().replace(/-/g, "")}`;
+    await db.execute(
+      sql.raw(
+        `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER refuse_delete BEFORE DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn}()`
+      )
+    );
+
+    let out: unknown;
+    try {
+      out = await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - 30_000,
+        "test-system",
+        db
+      );
+    } finally {
+      await db.execute(sql.raw(`DROP TRIGGER refuse_delete ON ${table}`));
+      await db.execute(sql.raw(`DROP FUNCTION ${fn}()`));
+    }
+
+    expect(out).toEqual({ reaped: [], degraded: true });
+    expect(await deletedAt(r1)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(true);
+  });
+
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+
+  async function deleteRecord(recordId: string, at: number): Promise<void> {
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${at} WHERE "id" = ${recordId}`
+    );
+  }
+
+  /** The comment on the entity's table, if any. */
+  async function tableComment(): Promise<string | null> {
+    const [{ note }] = (await db.execute(
+      sql`SELECT obj_description(to_regclass(${`"er__${entityId}"`}), 'pg_class') AS note`
+    )) as unknown as Array<{ note: string | null }>;
+    return note;
+  }
+
+  /** `inner` (`db` by default), counting the statements and transactions
+   *  run through it. */
+  function countingClient(inner: DbClient = db): {
+    client: DbClient;
+    statements: () => number;
+    transactions: () => number;
+  } {
+    let statements = 0;
+    let transactions = 0;
+    const target = inner as unknown as Record<string | symbol, unknown>;
+    const client = new Proxy(target, {
+      get(t, prop) {
+        if (prop === "execute") {
+          return (...args: unknown[]) => {
+            statements += 1;
+            return (t.execute as (...a: unknown[]) => unknown).apply(t, args);
+          };
+        }
+        if (prop === "transaction") {
+          return (...args: unknown[]) => {
+            transactions += 1;
+            return (t.transaction as (...a: unknown[]) => unknown).apply(
+              t,
+              args
+            );
+          };
+        }
+        return t[prop];
+      },
+    }) as unknown as DbClient;
+    return {
+      client,
+      statements: () => statements,
+      transactions: () => transactions,
+    };
+  }
+
+  /** Run `fn` with the record retention setting at `days`, restored after. */
+  async function withRetentionDays(
+    days: number,
+    fn: () => Promise<void>
+  ): Promise<void> {
+    const saved = environment.ENTITY_RECORD_RETENTION_DAYS;
+    environment.ENTITY_RECORD_RETENTION_DAYS = days;
+    try {
+      await fn();
+    } finally {
+      environment.ENTITY_RECORD_RETENTION_DAYS = saved;
+    }
+  }
+
+  /** Runs `fn`, counting the statements and transactions of every clear-up
+   *  it runs, and what each did. */
+  async function countingClearUps(fn: () => Promise<void>): Promise<{
+    statements: number;
+    transactions: number;
+    outcomes: string[];
+  }> {
+    const original = WideTableRepository.prototype.clearRowsOfDeletedRecords;
+    let statements = 0;
+    let transactions = 0;
+    const outcomes: string[] = [];
+    const spy = jest
+      .spyOn(WideTableRepository.prototype, "clearRowsOfDeletedRecords")
+      .mockImplementation(async function (
+        this: WideTableRepository,
+        id,
+        client,
+        opts
+      ) {
+        const counting = countingClient(client);
+        try {
+          const outcome = await original.call(this, id, counting.client, opts);
+          outcomes.push(outcome);
+          return outcome;
+        } finally {
+          statements += counting.statements();
+          transactions += counting.transactions();
+        }
+      });
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return { statements, transactions, outcomes };
+  }
+
+  it("within a day of the release, ensureTable removes the row a previous release left for a record deleted since the release", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 20 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + 2 * HOUR);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasRecord(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("within a day of the release, ensureTable removes the row of a record deleted in the hour before the release", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 5 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt - 30 * 60 * 1000);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("ensureTable leaves rows of records deleted well before this release", async () => {
+    const before = generateId();
+    const live = generateId();
+    await seedTwoWideRows(before, live);
+    const appliedAt = Date.now() - 5 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(before, appliedAt - DAY);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(before)).toBe(true);
+  });
+
+  it("more than a day after the release, ensureTable still removes the row a previous release left for a record deleted since the release", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 25 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + 2 * HOUR);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasRecord(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("days after the release, ensureTable removes the row a previous release left for a record deleted days after the release", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 10 * DAY;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, Date.now() - 3 * DAY);
+
+      await reconciler.ensureTable(entityId, db);
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("within the retention period and a day after the release, ensureTable still removes the row a previous release left", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 2 * DAY - 12 * HOUR;
+    await withRetentionDays(2, () =>
+      asIfReleasedAt(db, appliedAt, async () => {
+        await deleteRecord(left, appliedAt + HOUR);
+
+        await reconciler.ensureTable(entityId, db);
+      })
+    );
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasRecord(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("past the retention period and a day after the release, ensureTable's clear-up only reads the release time: no lock and no delete", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 3 * DAY - HOUR;
+    let counted!: Awaited<ReturnType<typeof countingClearUps>>;
+    await withRetentionDays(2, () =>
+      asIfReleasedAt(db, appliedAt, async () => {
+        await deleteRecord(left, appliedAt + HOUR);
+
+        counted = await countingClearUps(() =>
+          reconciler.ensureTable(entityId, db)
+        );
+      })
+    );
+
+    expect(counted).toEqual({
+      statements: 1,
+      transactions: 0,
+      outcomes: ["closed"],
+    });
+    expect(await hasWideRow(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("a clear-up that skips a held lock leaves the row while another transaction holds the entity, and removes it after", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - HOUR;
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    const outcomes: string[] = [];
+    try {
+      const otherDb = drizzle(other) as unknown as DbClient;
+      await asIfReleasedAt(db, appliedAt, async () => {
+        await deleteRecord(left, Date.now());
+        await withEntityLock(otherDb, entityId, async () => {
+          outcomes.push(
+            await repo.clearRowsOfDeletedRecords(entityId, db, {
+              windowMs: untilPurgedClearUpWindowMs(),
+              lock: "skip",
+            })
+          );
+          expect(await hasWideRow(left)).toBe(true);
+        });
+        outcomes.push(
+          await repo.clearRowsOfDeletedRecords(entityId, db, {
+            windowMs: untilPurgedClearUpWindowMs(),
+            lock: "skip",
+          })
+        );
+      });
+    } finally {
+      await other.end();
+    }
+
+    expect(outcomes).toEqual(["busy", "cleared"]);
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("a clear-up over an entity with no table reports that it found no table, not that it cleared one", async () => {
+    await db.execute(
+      sql`DROP TABLE IF EXISTS ${sql.identifier(`er__${entityId}`)}`
+    );
+    const outcomes: string[] = [];
+    await asIfReleasedAt(db, Date.now() - HOUR, async () => {
+      for (const lock of ["wait", "skip"] as const) {
+        outcomes.push(
+          await repo.clearRowsOfDeletedRecords(entityId, db, {
+            windowMs: untilPurgedClearUpWindowMs(),
+            lock,
+          })
+        );
+      }
+    });
+
+    expect(outcomes).toEqual(["no-table", "no-table"]);
+  });
+
+  it("more than a day after the release, a clear-up limited to the day after the release only reads the release time: no lock and no delete", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const counting = countingClient();
+    const appliedAt = Date.now() - 25 * HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + 2 * HOUR);
+
+      await repo.clearRowsOfDeletedRecords(entityId, counting.client, {
+        windowMs: REAP_CLEAR_UP_WINDOW_MS,
+      });
+    });
+
+    expect(counting.statements()).toBe(1);
+    expect(counting.transactions()).toBe(0);
+    expect(await hasWideRow(left)).toBe(true);
+  });
+
+  it("without a recorded release time, a clear-up only reads it and removes nothing", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    await deleteRecord(left, Date.now() - HOUR);
+    const counting = countingClient();
+    await asIfReleasedAt(db, null, async () => {
+      await repo.clearRowsOfDeletedRecords(entityId, counting.client, {
+        windowMs: untilPurgedClearUpWindowMs(),
+      });
+    });
+
+    expect(counting.statements()).toBe(1);
+    expect(counting.transactions()).toBe(0);
+    expect(await hasWideRow(left)).toBe(true);
+  });
+
+  it("within a day of the release, a reap first removes the row a previous release left", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 3 * HOUR;
+    let out!: { reaped: string[]; degraded: boolean };
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, appliedAt + HOUR);
+
+      out = await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - DAY,
+        "test-system",
+        db
+      );
+    });
+
+    expect(out).toEqual({ reaped: [], degraded: false });
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("more than a day after the release, a reap leaves a row a previous release left", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - 2 * DAY;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, Date.now() - HOUR);
+
+      await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - DAY,
+        "test-system",
+        db
+      );
+    });
+
+    expect(await hasWideRow(left)).toBe(true);
+    expect(await hasWideRow(live)).toBe(true);
+  });
+
+  it("a clear-up writes no comment on the entity's table", async () => {
+    const left = generateId();
+    const live = generateId();
+    await seedTwoWideRows(left, live);
+    const appliedAt = Date.now() - HOUR;
+    await asIfReleasedAt(db, appliedAt, async () => {
+      await deleteRecord(left, Date.now());
+
+      await reconciler.ensureTable(entityId, db);
+      await new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now() - DAY,
+        "test-system",
+        db
+      );
+    });
+
+    expect(await hasWideRow(left)).toBe(false);
+    expect(await tableComment()).toBeNull();
+  });
+
+  it("ensureTable waits for a record being brought back and keeps its row", async () => {
+    const back = generateId();
+    const live = generateId();
+    await seedTwoWideRows(back, live);
+    await deleteRecord(back, Date.now());
+
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    let ensured!: Promise<void>;
+    try {
+      const otherDb = drizzle(other) as unknown as DbClient;
+      await asIfReleasedAt(db, Date.now() - HOUR, async () => {
+        await withEntityLock(otherDb, entityId, async (tx) => {
+          await tx.execute(
+            sql`UPDATE "entity_records" SET "deleted" = NULL WHERE "id" = ${back}`
+          );
+          ensured = reconciler.ensureTable(entityId, db);
+          const deadline = Date.now() + 10_000;
+          for (;;) {
+            const [w] = (await tx.execute(
+              sql`SELECT count(*)::int AS c FROM pg_stat_activity
+                  WHERE wait_event = 'advisory' AND pid <> pg_backend_pid()
+                    AND datname = current_database()`
+            )) as unknown as Array<{ c: number }>;
+            if (w.c > 0) break;
+            if (Date.now() > deadline)
+              throw new Error("ensureTable never waited");
+            await new Promise((r) => setTimeout(r, 20));
+          }
+        });
+        await ensured;
+      });
+    } finally {
+      await other.end();
+    }
+
+    expect(await hasRecord(back)).toBe(true);
+    expect(await hasWideRow(back)).toBe(true);
+  });
+
+  it("deleteByConnectorEntity with a since bound removes only rows of records deleted since then", async () => {
+    const recent = generateId();
+    const older = generateId();
+    await seedTwoWideRows(recent, older);
+    const since = Date.now() - 2 * HOUR;
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${since + HOUR} WHERE "id" = ${recent}`
+    );
+    await db.execute(
+      sql`UPDATE "entity_records" SET "deleted" = ${since - HOUR} WHERE "id" = ${older}`
+    );
+
+    await repo.deleteByConnectorEntity(entityId, db, { deletedSince: since });
+
+    expect(await hasWideRow(recent)).toBe(false);
+    expect(await hasWideRow(older)).toBe(true);
+  });
+
+  it("selectMissingWideRowIds names only live records with no row", async () => {
+    const live = generateId();
+    const gone = generateId();
+    await insertEntityRecord(live, "src-live");
+    await insertEntityRecord(gone, "src-gone", { deleted: Date.now() });
+
+    await expect(
+      repo.selectMissingWideRowIds(entityId, [live, gone], db)
+    ).resolves.toEqual([live]);
+  });
+
+  it("upsertMany writes no row for a deleted record, and writes the live ones", async () => {
+    const live = generateId();
+    const gone = generateId();
+    await insertEntityRecord(live, "src-live");
+    await insertEntityRecord(gone, "src-gone", { deleted: Date.now() });
+    const now = Date.now();
+
+    await repo.upsertMany(entityId, [
+      {
+        entity_record_id: live,
+        organization_id: orgId,
+        synced_at: now,
+        is_valid: true,
+        source_id: "src-live",
+      },
+      {
+        entity_record_id: gone,
+        organization_id: orgId,
+        synced_at: now,
+        is_valid: true,
+        source_id: "src-gone",
+      },
+    ]);
+
+    expect(await hasWideRow(live)).toBe(true);
+    expect(await hasWideRow(gone)).toBe(false);
+  });
+
+  /** `n` records below the watermark with their wide rows, oldest first. */
+  async function seedStale(n: number): Promise<string[]> {
+    const ids = Array.from({ length: n }, () => generateId());
+    const base = Date.now() - 600_000;
+    for (const [i, id] of ids.entries()) {
+      await insertEntityRecord(id, `src-${i}`, { syncedAt: base + i });
+    }
+    await repo.upsertMany(
+      entityId,
+      ids.map((id, i) => ({
+        entity_record_id: id,
+        organization_id: orgId,
+        synced_at: base + i,
+        is_valid: true,
+        source_id: `src-${i}`,
+      }))
+    );
+    return ids;
+  }
+
+  /** Runs `fn` while a trigger refuses deleting `recordId`'s wide row. */
+  async function refusingDeleteOf<T>(
+    recordId: string,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const table = `"er__${entityId}"`;
+    const fn_ = `refuse_delete_${generateId().replace(/-/g, "")}`;
+    await db.execute(
+      sql.raw(
+        `CREATE FUNCTION ${fn_}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.entity_record_id = '${recordId}' THEN RAISE EXCEPTION 'refused'; END IF; RETURN OLD; END $$`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER refuse_delete BEFORE DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn_}()`
+      )
+    );
+    try {
+      return await fn();
+    } finally {
+      await db.execute(sql.raw(`DROP TRIGGER refuse_delete ON ${table}`));
+      await db.execute(sql.raw(`DROP FUNCTION ${fn_}()`));
+    }
+  }
+
+  it("a reap that fails in a later chunk keeps the chunks before it, and leaves the rest live with their rows", async () => {
+    const ids = await seedStale(6);
+
+    const out = await refusingDeleteOf(ids[5]!, () =>
+      new EntityRecordsRepository().reapBeforeWatermark(
+        entityId,
+        Date.now(),
+        "test-system",
+        db,
+        { chunkSize: 2 }
+      )
+    );
+
+    expect(out.degraded).toBe(true);
+    expect([...out.reaped].sort()).toEqual(ids.slice(0, 4).sort());
+    for (const id of ids.slice(0, 4)) {
+      expect(await deletedAt(id)).not.toBeNull();
+      expect(await hasWideRow(id)).toBe(false);
+    }
+    for (const id of ids.slice(4)) {
+      expect(await deletedAt(id)).toBeNull();
+      expect(await hasWideRow(id)).toBe(true);
+    }
+  });
+
+  it("a reap forgets the record count after each chunk it commits, never before", async () => {
+    const ids = await seedStale(5);
+    const committedAtInvalidate: number[] = [];
+    const spy = jest
+      .spyOn(EntityRecordCountCache, "invalidate")
+      .mockImplementation(async () => {
+        const rows = (await db.execute(
+          sql`SELECT count(*)::int AS n FROM "entity_records" WHERE "connector_entity_id" = ${entityId} AND "deleted" IS NOT NULL`
+        )) as unknown as Array<{ n: number }>;
+        committedAtInvalidate.push(rows[0]!.n);
+      });
+    try {
+      const out = await refusingDeleteOf(ids[4]!, () =>
+        new EntityRecordsRepository().reapBeforeWatermark(
+          entityId,
+          Date.now(),
+          "test-system",
+          db,
+          { chunkSize: 2 }
+        )
+      );
+      expect(out.reaped).toHaveLength(4);
+    } finally {
+      spy.mockRestore();
+    }
+    // Once per committed chunk, each seeing that chunk's deletes committed.
+    expect(committedAtInvalidate).toEqual([2, 4]);
+  });
+
+  it("a reap and a wide-table write over the same records, run together, both finish without a deadlock", async () => {
+    const n = 400;
+    // Ids ascending while their sync times descend, so an id-ordered and a
+    // time-ordered pass meet head on.
+    const ids = Array.from({ length: n }, () => generateId()).sort();
+    const base = Date.now() - 600_000;
+    const now = Date.now();
+    const typed = db as ReturnType<typeof drizzle>;
+    for (let round = 0; round < 8; round++) {
+      const roundIds = ids
+        .map((id) => `${id.slice(0, -4)}${String(round).padStart(4, "0")}`)
+        .sort();
+      await typed.insert(schema.entityRecords).values(
+        roundIds.map((id, i) => ({
+          id,
+          organizationId: orgId,
+          connectorEntityId: entityId,
+          sourceId: `src-${round}-${i}`,
+          isValid: true,
+          validationErrors: null,
+          normalizedData: {},
+          syncedAt: base + (n - i),
+          data: {},
+          checksum: `c-${round}-${i}`,
+          origin: "sync" as const,
+          created: now,
+          createdBy: "test-system",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        })) as never
+      );
+      const rows = roundIds.map((id, i) => ({
+        entity_record_id: id,
+        organization_id: orgId,
+        synced_at: base + (n - i),
+        is_valid: true,
+        source_id: `src-${round}-${i}`,
+      }));
+      const results = await Promise.allSettled([
+        new EntityRecordsRepository().reapBeforeWatermark(
+          entityId,
+          Date.now(),
+          "test-system",
+          db,
+          { chunkSize: n }
+        ),
+        repo.upsertMany(entityId, rows, db),
+      ]);
+      const outcome = (r: PromiseSettledResult<unknown>) => {
+        if (r.status === "fulfilled") return "ok";
+        const err = r.reason as { code?: string; cause?: { code?: string } };
+        return err.cause?.code ?? err.code ?? String(r.reason);
+      };
+      expect(results.map(outcome)).toEqual(["ok", "ok"]);
+      const reap = (results[0] as PromiseFulfilledResult<{ degraded: boolean }>)
+        .value;
+      expect(reap.degraded).toBe(false);
+      // Whichever ran first, the records end deleted with no wide rows.
+      const left = (await db.execute(
+        sql`SELECT count(*)::int AS n FROM ${sql.raw(`"er__${entityId}"`)}`
+      )) as unknown as Array<{ n: number }>;
+      expect(left[0]!.n).toBe(0);
+    }
+  });
+
+  // ── Case 6e — deleteByConnectorEntity: bounded delete-all cascade (#451) ──
+
+  it("deleteByConnectorEntity removes every wide row whose record is deleted", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
-    // Both records soft-deleted (as softDeleteByConnectorEntityId would leave
-    // them) with distinct timestamps, so the join is proven to inherit per row.
+    // Both records soft-deleted, as softDeleteByConnectorEntityId leaves them.
     await db.execute(
       sql`UPDATE "entity_records" SET "deleted" = 1000 WHERE "id" = ${r1}`
     );
@@ -594,27 +1327,27 @@ describe("WideTableRepository integration tests", () => {
       sql`UPDATE "entity_records" SET "deleted" = 2000 WHERE "id" = ${r2}`
     );
 
-    await repo.markDeletedByConnectorEntity(entityId, db);
+    await repo.deleteByConnectorEntity(entityId, db);
 
-    expect(await readDeleted(r1)).toBe(1000);
-    expect(await readDeleted(r2)).toBe(2000);
+    expect(await hasWideRow(r1)).toBe(false);
+    expect(await hasWideRow(r2)).toBe(false);
+    expect(await hasRecord(r1)).toBe(true);
   });
 
-  it("markDeletedByConnectorEntity is a no-op while the records are live", async () => {
+  it("deleteByConnectorEntity is a no-op while the records are live", async () => {
     const r1 = generateId();
     const r2 = generateId();
     await seedTwoWideRows(r1, r2);
 
-    await repo.markDeletedByConnectorEntity(entityId, db);
+    await repo.deleteByConnectorEntity(entityId, db);
 
-    // Nothing orphaned → both wide rows stay live.
-    expect(await readDeleted(r1)).toBeNull();
-    expect(await readDeleted(r2)).toBeNull();
+    expect(await hasWideRow(r1)).toBe(true);
+    expect(await hasWideRow(r2)).toBe(true);
   });
 
-  // ── Case 6d — retention purge cascade-drains wide tombstones (#450) ──
+  // ── Case 6d — retention purge leaves no wide row behind ──
 
-  it("retention purge cascade-drains wide tombstones past the window", async () => {
+  it("retention purge of a deleted record leaves no wide row", async () => {
     const r1 = generateId();
     // An entity_records tombstone deleted long ago (past any window).
     await insertEntityRecord(r1, "src-1", { deleted: 1000, deletedBy: "test" });
@@ -627,12 +1360,8 @@ describe("WideTableRepository integration tests", () => {
         source_id: "src-1",
       },
     ]);
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], 1000);
-    expect(await readDeleted(r1)).not.toBeNull();
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
 
-    // The #442 purge hard-deletes the entity_records tombstone; the wide
-    // table's ON DELETE CASCADE removes the wide tombstone with it — so wide
-    // tombstones are governed by the same retention window, no separate purge.
     const { entityRecordsRepo } =
       await import("../../../../db/repositories/entity-records.repository.js");
     const purged = await entityRecordsRepo.purgeTombstonedBefore(
@@ -642,11 +1371,8 @@ describe("WideTableRepository integration tests", () => {
       db
     );
     expect(purged).toBeGreaterThanOrEqual(1);
-
-    const rows = (await repo.selectAll(entityId, db)) as Array<
-      Record<string, unknown>
-    >;
-    expect(rows.find((row) => row.entity_record_id === r1)).toBeUndefined();
+    expect(await hasRecord(r1)).toBe(false);
+    expect(await hasWideRow(r1)).toBe(false);
   });
 
   // ── Case 8 — selectByEntityRecordIds returns the requested set ───
@@ -992,16 +1718,15 @@ describe("WideTableRepository integration tests", () => {
         c_amount: 100,
       },
     ]);
-    // Soft-delete the entity_records row AND mark the wide row (#450: the real
-    // delete paths do both, so fetchProjectedRows filters the wide row locally
-    // without joining entity_records).
+    // Soft-delete the entity_records row AND remove the wide row, as the real
+    // delete paths do.
     const { entityRecords: entityRecordsTable } =
       await import("../../../../db/schema/index.js");
     const drizzleSql = (await import("drizzle-orm")).sql;
     await db.execute(
       drizzleSql`UPDATE ${entityRecordsTable} SET deleted = ${now}, deleted_by = 'test' WHERE id = ${r1}`
     );
-    await repo.markDeletedByEntityRecordIds(entityId, [r1], now);
+    await repo.deleteByEntityRecordIds(entityId, [r1]);
 
     const rows = await repo.fetchProjectedRows(entityId, ["amount"], {
       organizationId: orgId,

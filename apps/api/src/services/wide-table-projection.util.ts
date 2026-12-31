@@ -50,6 +50,23 @@ export function projectToWideRow(
 }
 
 /**
+ * #1470: each input record the write returned, with the id it was stored
+ * under. An upsert by source id updates whichever live record holds the
+ * source id, which another writer may have added meanwhile under a different
+ * id; an input the write didn't return gets no wide row.
+ */
+export function recordsAsWritten<T extends { sourceId: string }>(
+  inputs: readonly T[],
+  written: ReadonlyArray<{ id: string; sourceId: string }>
+): Array<[T, string]> {
+  const idBySourceId = new Map(written.map((w) => [w.sourceId, w.id]));
+  return inputs.flatMap((record): Array<[T, string]> => {
+    const id = idBySourceId.get(record.sourceId);
+    return id === undefined ? [] : [[record, id]];
+  });
+}
+
+/**
  * Build the `(normalizedKey → columnName)` map for an entity by
  * reading directly from the statement cache's column listing. The
  * cache already has both keys side by side from its

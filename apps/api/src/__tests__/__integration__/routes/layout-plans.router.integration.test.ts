@@ -1325,6 +1325,27 @@ describe("Layout Plans Draft Router", () => {
       expect(result).not.toHaveProperty("nulStrippedValues");
     });
 
+    // #1470: records the new plan no longer claims are removed after the
+    // commit; when that can't finish, the result says so for the job page.
+    it("reports a removal of stale records that couldn't finish on the commit result", async () => {
+      const { DbService } = await import("../../../services/db.service.js");
+      const reap = jest
+        .spyOn(DbService.repository.entityRecords, "reapBeforeWatermark")
+        .mockResolvedValue({ reaped: [], degraded: true });
+      try {
+        const result = await commitWithSessionCount();
+        expect(reap).toHaveBeenCalled();
+        expect(result.mirrorDegraded).toBe(true);
+      } finally {
+        reap.mockRestore();
+      }
+    });
+
+    it("omits the unfinished-removal flag when the removal finished", async () => {
+      const result = await commitWithSessionCount();
+      expect(result).not.toHaveProperty("mirrorDegraded");
+    });
+
     it("writes entity_records.normalizedData keyed by the same normalizedKey the FieldMapping rows use", async () => {
       // Seed catalog columns whose `key` differs from the spreadsheet's
       // header text. The source-derived default `normalizedKey` should

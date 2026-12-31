@@ -134,6 +134,12 @@ export function buildFilterSqlForEntity(
  * `c_*` columns (never user text); and every bound value passes through
  * `formatLiteral` (single-quote-escaped). Returns a `FilterValidationError`
  * (e.g. unknown column) unchanged.
+ *
+ * Its output must never be able to fail on a row's value (#1419, #1470):
+ * a view with a form filter is read with no barrier, so its conditions can
+ * run on any row of the wide table. An operator that can raise on a value
+ * (a cast, a division, a function that refuses an argument) can't be added
+ * here without giving such views a barrier.
  */
 export function renderFilterGroupToSql(
   expression: FilterGroup,

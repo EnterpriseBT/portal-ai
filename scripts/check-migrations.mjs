@@ -34,6 +34,14 @@
  * the line above. Migrations up to 0133 (history, and the repair itself) are
  * grandfathered.
  *
+ * A third rule (#1470): the journal's `when` stamps strictly increase. The
+ * migrator applies a migration only when its `when` is later than the last
+ * applied one's, so a migration stamped earlier than the one before it is
+ * skipped on every database that already has that one, silently. A branch
+ * whose migration is renumbered behind another at rebase must also restamp
+ * it. Entries up to JOURNAL_BASELINE_MAX_MIGRATION_INDEX are history (three
+ * are out of order) and are grandfathered.
+ *
  * Usage: npm run lint:migrations [-- --self-test]
  */
 
@@ -53,6 +61,9 @@ const BASELINE_MAX_MIGRATION_INDEX = 95;
 
 /** #952: history and the repair (0133) predate the principal-literal rule. */
 const PRINCIPAL_BASELINE_MAX_MIGRATION_INDEX = 133;
+
+/** #1470: history up to 0173 predates the journal-order rule. */
+const JOURNAL_BASELINE_MAX_MIGRATION_INDEX = 173;
 
 /** Destructive DDL patterns, matched case-insensitively per statement-line. */
 const DESTRUCTIVE = [
@@ -136,6 +147,26 @@ export function findPrincipalLiterals(sql) {
   return hits;
 }
 
+/**
+ * Pure rule (#1470): the journal entries past `baselineMaxIndex` whose `when`
+ * isn't later than the entry before them.
+ */
+export function findJournalOrderProblems(entries, baselineMaxIndex = -1) {
+  const problems = [];
+  for (let i = 1; i < entries.length; i++) {
+    const prev = entries[i - 1];
+    const e = entries[i];
+    if (e.idx <= baselineMaxIndex) continue;
+    if (!(e.when > prev.when)) {
+      problems.push({
+        tag: e.tag,
+        text: `when ${e.when} is not later than ${prev.tag}'s ${prev.when}`,
+      });
+    }
+  }
+  return problems;
+}
+
 /** Numeric index from a `NNNN_name.sql` basename, or null. */
 function migrationIndex(basename) {
   const m = /^(\d{4})_/.exec(basename);
@@ -213,13 +244,56 @@ const FIXTURES = [
     sql: `INSERT INTO "t" ("id", "created_by") VALUES ('x', portalai_system_id());`,
     expect: 0,
   },
+  // #1470: the journal-order rule.
+  {
+    rule: "journal",
+    name: "increasing stamps pass",
+    entries: [
+      { idx: 0, tag: "0000_a", when: 1 },
+      { idx: 1, tag: "0001_b", when: 2 },
+      { idx: 2, tag: "0002_c", when: 3 },
+    ],
+    expect: 0,
+  },
+  {
+    rule: "journal",
+    name: "a stamp earlier than the one before it fails",
+    entries: [
+      { idx: 0, tag: "0000_a", when: 1 },
+      { idx: 1, tag: "0001_b", when: 5 },
+      { idx: 2, tag: "0002_c", when: 3 },
+    ],
+    expect: 1,
+  },
+  {
+    rule: "journal",
+    name: "an equal stamp fails",
+    entries: [
+      { idx: 0, tag: "0000_a", when: 4 },
+      { idx: 1, tag: "0001_b", when: 4 },
+    ],
+    expect: 1,
+  },
+  {
+    rule: "journal",
+    name: "an out-of-order stamp at or below the baseline passes",
+    baseline: 1,
+    entries: [
+      { idx: 0, tag: "0000_a", when: 5 },
+      { idx: 1, tag: "0001_b", when: 3 },
+      { idx: 2, tag: "0002_c", when: 6 },
+    ],
+    expect: 0,
+  },
 ];
 
 function runSelfTest() {
   const failures = [];
   for (const f of FIXTURES) {
-    const rule = f.rule === "principal" ? findPrincipalLiterals : findViolations;
-    const got = rule(f.sql).length;
+    const got =
+      f.rule === "journal"
+        ? findJournalOrderProblems(f.entries, f.baseline).length
+        : (f.rule === "principal" ? findPrincipalLiterals : findViolations)(f.sql).length;
     if (got !== f.expect) failures.push(`  ✗ ${f.name}: expected ${f.expect} violation(s), got ${got}`);
   }
   if (failures.length > 0) {
@@ -248,7 +322,20 @@ function runRealTree() {
       }
     }
   }
+  const journal = findJournalOrderProblems(
+    JSON.parse(readFileSync(path.join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8")).entries,
+    JOURNAL_BASELINE_MAX_MIGRATION_INDEX
+  );
   let ok = true;
+  if (journal.length > 0) {
+    ok = false;
+    console.error(
+      `lint:migrations: ${journal.length} journal entr${journal.length === 1 ? "y" : "ies"} out of order:\n` +
+        journal.map((j) => `  ${j.tag}: ${j.text}`).join("\n") +
+        `\n\nThe migrator skips a migration stamped no later than the last one a database applied.\n` +
+        `Renumber the migration after the ones before it, and set its journal \`when\` later than theirs.`
+    );
+  }
   if (principal.length > 0) {
     ok = false;
     console.error(
@@ -271,7 +358,8 @@ function runRealTree() {
   if (!ok) return false;
   console.log(
     `lint:migrations: no unacknowledged destructive DDL in migrations > ${BASELINE_MAX_MIGRATION_INDEX}, ` +
-      `no literal system principal in migrations > ${PRINCIPAL_BASELINE_MAX_MIGRATION_INDEX}`
+      `no literal system principal in migrations > ${PRINCIPAL_BASELINE_MAX_MIGRATION_INDEX}, ` +
+      `journal in order past ${JOURNAL_BASELINE_MAX_MIGRATION_INDEX}`
   );
   return true;
 }

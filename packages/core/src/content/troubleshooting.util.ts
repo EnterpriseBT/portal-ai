@@ -514,6 +514,22 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    // #1470: the records landed, but removing those the source dropped
+    // stopped partway.
+    symptom: "Records the source removed still show after a sync",
+    cause:
+      "A sync or a layout plan commit removes the records the source no longer has after it writes the new ones. If that removal can't finish, the sync still succeeds with the new data, and its summary says some records couldn't be removed yet. Those records stay in views, questions and maps until a later sync removes them.",
+    fix: "Sync the connector again; the next sync removes them. If the summary says the same after several syncs, open Jobs and select the sync to check for an error.",
+    related: [{ surface: "faq", title: "What happens when I sync an entity?" }],
+    aliases: [
+      "deleted rows still showing",
+      "removed records still there",
+      "old records after sync",
+      "records not removed",
+      "couldn't be removed yet",
+    ],
+  },
+  {
     // #1164: a sync stopped at the endpoint's own page or record limit.
     symptom: "An API sync stopped before importing everything",
     cause:
@@ -932,6 +948,20 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "isn't a geometry column",
       "can't geocode addresses",
       "bulk geocode failed",
+    ],
+  },
+  {
+    symptom: "A record's map shape won't save",
+    cause:
+      "A map shape is entered as a GeoJSON geometry. The record form refuses a value that doesn't parse as one, or that has a coordinate that isn't a finite number (such as 1e999), which would otherwise be saved in the wrong place. A transform that writes map shapes is held to the same rule, and a shape it writes must be a point, line or polygon, a multi form of one, or a collection of those: a curved shape is refused, and the transform writes nothing for that batch.",
+    fix: "Enter a GeoJSON geometry whose coordinates are ordinary numbers, or correct the value at its source. For a transform, have it write straight-edged shapes, for example by converting curves to lines first. Editing a record needs permission to edit the entity's records.",
+    related: [{ surface: "glossary", title: "Geometry" }],
+    aliases: [
+      "geometry can't be stored",
+      "coordinates must be finite numbers",
+      "invalid geojson",
+      "shape refused",
+      "curved shape refused",
     ],
   },
   {

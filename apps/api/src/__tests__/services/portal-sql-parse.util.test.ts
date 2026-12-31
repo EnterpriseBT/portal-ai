@@ -20,9 +20,8 @@ import {
   AGGREGATE_WITHOUT_OVER,
   parseTransformProjection,
   tiebreakTransformWindows,
-  rowSafeSelect,
+  rowSafeStatement,
   isWellFormedLikePattern,
-  isRowSafeFilterSql,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -418,6 +417,32 @@ describe("assertConjunction — the WHERE is exactly these conjuncts (#671)", ()
     expect(() => check(f)).toThrow(/single condition/);
   });
 
+  // #1470: with no fragment and no cursor the WHERE is the org filter alone.
+  it("allows a WHERE that is exactly one expected conjunct", () => {
+    expect(() =>
+      assertConjunction(
+        parsePortalSql(`SELECT * FROM t WHERE "organization_id" = 'o'`),
+        [isColumnEquality("organization_id")]
+      )
+    ).not.toThrow();
+  });
+
+  it("refuses a lone WHERE that isn't the expected conjunct", () => {
+    expect(() =>
+      assertConjunction(parsePortalSql(`SELECT * FROM t WHERE c_a > 1`), [
+        isColumnEquality("organization_id"),
+      ])
+    ).toThrow(/single condition/);
+  });
+
+  it("refuses a missing WHERE", () => {
+    expect(() =>
+      assertConjunction(parsePortalSql(`SELECT * FROM t`), [
+        isColumnEquality("organization_id"),
+      ])
+    ).toThrow(/single condition/);
+  });
+
   it("refuses a WHERE whose last conjunct isn't the server's cursor", () => {
     expect(() =>
       assertConjunction(
@@ -774,7 +799,7 @@ describe("tiebreakTransformWindows (#1417)", () => {
 
 // #1419: the shape a map's SQL needs for its tile to run without the view's
 // barrier. It must be impossible for any part of it to fail on a row.
-describe("rowSafeSelect (#1419)", () => {
+describe("rowSafeStatement (#1419)", () => {
   const VIEWS = new Map([
     [
       "parcels",
@@ -791,7 +816,7 @@ describe("rowSafeSelect (#1419)", () => {
     ],
   ]);
   const check = (sql: string) =>
-    rowSafeSelect(parsePortalSql(sql).statement, VIEWS);
+    rowSafeStatement(parsePortalSql(sql).statement, VIEWS);
 
   it.each([
     `SELECT c_geom AS geom FROM parcels`,
@@ -812,7 +837,8 @@ describe("rowSafeSelect (#1419)", () => {
     `SELECT c_geom FROM parcels WHERE c_name ~~* 'a' AND c_name !~~ ''`,
     `SELECT c_geom FROM parcels WHERE c_name LIKE 'a%' OR (c_amount > 1 AND NOT c_name ILIKE 'b')`,
   ])("passes %s", (sql) => {
-    expect(check(sql)?.view).toBe("parcels");
+    expect(check(sql)?.views).toEqual(["parcels"]);
+    expect(check(sql)?.spatial).toBe(false);
   });
 
   it.each([
@@ -969,6 +995,311 @@ describe("rowSafeSelect (#1419)", () => {
   });
 });
 
+// #1470: a join of two session views on one spatial condition, and spatial
+// conditions in a WHERE, checked part by part like the single-view form.
+describe("rowSafeStatement: the join form and spatial conditions (#1470)", () => {
+  const VIEWS = new Map([
+    [
+      "parcels",
+      new Map([
+        ["c_name", "text"],
+        ["c_amount", "numeric"],
+        ["c_geom", "geometry(Geometry, 4326)"],
+      ]),
+    ],
+    [
+      "zones",
+      new Map([
+        ["c_name", "text"],
+        ["c_zone", "text"],
+        ["c_area", "geometry(MultiPolygon,4326)"],
+        ["c_web", "geometry(Point, 3857)"],
+      ]),
+    ],
+  ]);
+  const check = (sql: string) =>
+    rowSafeStatement(parsePortalSql(sql).statement, VIEWS);
+  const JOIN = `FROM parcels p JOIN zones z ON ST_Intersects(p.c_geom, z.c_area)`;
+
+  it.each([
+    ["an ST_Intersects join", `SELECT p.c_name, z.c_zone ${JOIN}`],
+    [
+      "a LEFT JOIN on ST_Contains",
+      `SELECT p.c_name FROM parcels p LEFT JOIN zones z ON ST_Contains(z.c_area, p.c_geom)`,
+    ],
+    [
+      "an ST_Within join",
+      `SELECT p.c_name FROM parcels p INNER JOIN zones z ON st_within(p.c_geom, z.c_area)`,
+    ],
+    [
+      "an ST_DWithin join with an integer distance",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, 100)`,
+    ],
+    [
+      "an ST_DWithin join with a decimal distance",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, 0.5)`,
+    ],
+    [
+      "a bounding-box join",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON p.c_geom && z.c_area`,
+    ],
+    ["a bare column only one side has", `SELECT c_zone, c_amount ${JOIN}`],
+    ["every column of one side", `SELECT p.*, z.c_zone ${JOIN}`],
+    [
+      "a count per group, in count order",
+      `SELECT z.c_zone, count(*) ${JOIN} GROUP BY z.c_zone ORDER BY count(*) DESC`,
+    ],
+    [
+      "an order by an output column",
+      `SELECT z.c_zone AS zone, p.c_name ${JOIN} ORDER BY zone, c_name`,
+    ],
+    [
+      "row-safe conditions on each side",
+      `SELECT p.c_name ${JOIN} WHERE p.c_amount > 5 AND z.c_zone LIKE 'a%'`,
+    ],
+    [
+      "a spatial condition in the WHERE",
+      `SELECT p.c_name ${JOIN} WHERE ST_Within(p.c_geom, ST_MakeEnvelope(-180, -90, 180, 90, 4326))`,
+    ],
+  ])("passes %s", (_label, sql) => {
+    const safe = check(sql);
+    expect(safe?.views).toEqual(["parcels", "zones"]);
+    expect(safe?.spatial).toBe(true);
+  });
+
+  it("reads one view once when it joins itself under two names", () => {
+    const safe = check(
+      `SELECT a.c_name, b.c_name AS other FROM parcels a JOIN parcels b ON ST_Intersects(a.c_geom, b.c_geom)`
+    );
+    expect(safe?.views).toEqual(["parcels"]);
+    expect(safe?.columns.get("other")).toBe("text");
+  });
+
+  it("types a count as bigint", () => {
+    expect(
+      check(`SELECT z.c_zone, count(*) ${JOIN} GROUP BY z.c_zone`)?.columns.get(
+        "count"
+      )
+    ).toBe("bigint");
+  });
+
+  it.each([
+    [
+      "an envelope",
+      `ST_Intersects(c_geom, ST_MakeEnvelope(-1, -1.5, 1, 1.5, 4326))`,
+    ],
+    [
+      "a point",
+      `ST_DWithin(c_geom, ST_SetSRID(ST_MakePoint(1.5, -2), 4326), 1000)`,
+    ],
+    ["a bounding box", `c_geom && ST_MakeEnvelope(0, 0, 1, 1, 4326)`],
+  ])("passes one view with a spatial condition against %s", (_label, cond) => {
+    const safe = check(`SELECT c_name FROM parcels WHERE ${cond}`);
+    expect(safe?.views).toEqual(["parcels"]);
+    expect(safe?.spatial).toBe(true);
+  });
+
+  // #1470: only a constant shape whose kind and coordinates are known from
+  // the statement itself lets the views run without their barriers. A shape
+  // written as text is still valid SQL; it just keeps them.
+  it.each([
+    [
+      "an EWKT shape",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, 'SRID=4326;POINT(1 1)'::geometry)`,
+    ],
+    [
+      "a shape from text",
+      `SELECT c_name FROM parcels WHERE ST_Contains(ST_GeomFromText('POLYGON((0 0,1 0,1 1,0 0))', 4326), c_geom)`,
+    ],
+    [
+      "a shape from text with coordinates past any number",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, ST_GeomFromText('POINT(1e999 0)', 4326))`,
+    ],
+    [
+      "a shape from text in a join's WHERE",
+      `SELECT p.c_name ${JOIN} WHERE ST_Intersects(p.c_geom, ST_GeomFromText('POINT(1 1)', 4326))`,
+    ],
+    [
+      "an EWKT shape in a join's WHERE",
+      `SELECT p.c_name ${JOIN} WHERE ST_Intersects(z.c_area, 'SRID=4326;POINT(1 1)'::geometry)`,
+    ],
+    [
+      "a point past any number",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, ST_SetSRID(ST_MakePoint(1e999, 0), 4326))`,
+    ],
+    [
+      "an envelope past any number",
+      `SELECT c_name FROM parcels WHERE c_geom && ST_MakeEnvelope(0, 0, 1e999, 1, 4326)`,
+    ],
+  ])("keeps the barrier for a constant shape that is %s", (_label, query) => {
+    expect(check(query)).toBeNull();
+  });
+
+  it("passes a join's WHERE against a point or an envelope", () => {
+    expect(
+      check(
+        `SELECT p.c_name ${JOIN} WHERE ST_DWithin(p.c_geom, ST_SetSRID(ST_MakePoint(1, 1), 4326), 0.5) AND z.c_area && ST_MakeEnvelope(0, 0, 1, 1, 4326)`
+      )?.views
+    ).toEqual(["parcels", "zones"]);
+  });
+
+  it("passes a count and an order by an output column on one view", () => {
+    expect(
+      check(`SELECT count(*) FROM parcels WHERE c_amount > 1`)?.views
+    ).toEqual(["parcels"]);
+    expect(
+      check(`SELECT c_name FROM parcels ORDER BY c_name DESC`)?.views
+    ).toEqual(["parcels"]);
+  });
+
+  it.each([
+    [
+      "two sources with the condition in the WHERE",
+      `SELECT p.c_name FROM parcels p, zones z WHERE ST_Intersects(p.c_geom, z.c_area)`,
+    ],
+    [
+      "a RIGHT JOIN",
+      `SELECT p.c_name FROM parcels p RIGHT JOIN zones z ON ST_Intersects(p.c_geom, z.c_area)`,
+    ],
+    [
+      "a FULL JOIN",
+      `SELECT p.c_name FROM parcels p FULL JOIN zones z ON ST_Intersects(p.c_geom, z.c_area)`,
+    ],
+    ["a NATURAL JOIN", `SELECT c_zone FROM parcels NATURAL JOIN zones`],
+    ["a join USING", `SELECT c_zone FROM parcels JOIN zones USING (c_name)`],
+    [
+      "a third view",
+      `SELECT p.c_name ${JOIN} JOIN parcels q ON ST_Intersects(q.c_geom, z.c_area)`,
+    ],
+    [
+      "two conditions in the join",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_Intersects(p.c_geom, z.c_area) AND p.c_amount > 1`,
+    ],
+    [
+      "a join on text",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON p.c_name = z.c_name`,
+    ],
+    [
+      "a join condition on one side only",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_Intersects(p.c_geom, p.c_geom)`,
+    ],
+    ["a name both sides have, unqualified", `SELECT c_name ${JOIN}`],
+    ["a name no side has", `SELECT q.c_name ${JOIN}`],
+    [
+      "one view twice under one name",
+      `SELECT c_amount FROM parcels JOIN parcels ON ST_Intersects(c_geom, c_geom)`,
+    ],
+    [
+      "a named join",
+      `SELECT j.c_zone FROM (parcels p JOIN zones z ON ST_Intersects(p.c_geom, z.c_area)) j`,
+    ],
+    [
+      "a sub-select side",
+      `SELECT p.c_name FROM parcels p JOIN (SELECT c_area FROM zones) z ON ST_Intersects(p.c_geom, z.c_area)`,
+    ],
+    [
+      "a LATERAL side",
+      `SELECT p.c_name FROM parcels p JOIN LATERAL (SELECT c_area FROM zones) z ON ST_Intersects(p.c_geom, z.c_area)`,
+    ],
+    [
+      "a shape in another reference system",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_Intersects(p.c_geom, z.c_web)`,
+    ],
+    [
+      "a text column as a shape",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_Intersects(p.c_geom, z.c_zone)`,
+    ],
+    [
+      "an EWKT shape in another reference system",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, 'SRID=3857;POINT(1 1)'::geometry)`,
+    ],
+    [
+      "a shape with no reference system",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, 'POINT(1 1)'::geometry)`,
+    ],
+    [
+      "a shape from text with no reference system",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, ST_GeomFromText('POINT(1 1)'))`,
+    ],
+    [
+      "an envelope in another reference system",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_geom, ST_MakeEnvelope(0, 0, 1, 1, 3857))`,
+    ],
+    [
+      "a point built from a column",
+      `SELECT c_name FROM parcels WHERE ST_DWithin(c_geom, ST_SetSRID(ST_MakePoint(c_amount, 0), 4326), 1)`,
+    ],
+    [
+      "a negative distance",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, -1)`,
+    ],
+    [
+      "a text distance",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, '10')`,
+    ],
+    [
+      "a cast distance",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, 10::float)`,
+    ],
+    [
+      "a column distance",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, p.c_amount)`,
+    ],
+    [
+      "a distance on a spheroid",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_DWithin(p.c_geom, z.c_area, 10, true)`,
+    ],
+    [
+      "a qualified spatial function",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON public.ST_Intersects(p.c_geom, z.c_area)`,
+    ],
+    [
+      "another spatial function",
+      `SELECT p.c_name FROM parcels p JOIN zones z ON ST_Touches(p.c_geom, z.c_area)`,
+    ],
+    [
+      "a counted column",
+      `SELECT z.c_zone, count(p.c_name) ${JOIN} GROUP BY z.c_zone`,
+    ],
+    [
+      "a distinct count",
+      `SELECT z.c_zone, count(DISTINCT p.c_name) ${JOIN} GROUP BY z.c_zone`,
+    ],
+    [
+      "a filtered count",
+      `SELECT z.c_zone, count(*) FILTER (WHERE p.c_amount > 1) ${JOIN} GROUP BY z.c_zone`,
+    ],
+    ["a sum", `SELECT z.c_zone, sum(p.c_amount) ${JOIN} GROUP BY z.c_zone`],
+    [
+      "a group by an expression",
+      `SELECT count(*) ${JOIN} GROUP BY upper(z.c_zone)`,
+    ],
+    [
+      "HAVING",
+      `SELECT z.c_zone, count(*) ${JOIN} GROUP BY z.c_zone HAVING count(*) > 1`,
+    ],
+    [
+      "an order by an expression",
+      `SELECT z.c_zone ${JOIN} ORDER BY ST_Area(z.c_area)`,
+    ],
+    ["a LIMIT", `SELECT z.c_zone ${JOIN} LIMIT 5`],
+    [
+      "a spatial function in the output",
+      `SELECT ST_Area(z.c_area) AS a ${JOIN}`,
+    ],
+    [
+      "an unsafe condition on a side",
+      `SELECT p.c_name ${JOIN} WHERE 1 / p.c_amount > 0`,
+    ],
+    [
+      "a spatial condition on a text column",
+      `SELECT c_name FROM parcels WHERE ST_Intersects(c_name, ST_MakeEnvelope(0, 0, 1, 1, 4326))`,
+    ],
+  ])("refuses %s", (_label, sql) => {
+    expect(check(sql)).toBeNull();
+  });
+});
+
 describe("isWellFormedLikePattern (#1469)", () => {
   it.each(["", "a%", "a\\\\", "\\%", "\\\\\\\\"])("accepts %j", (pattern) => {
     expect(isWellFormedLikePattern(pattern)).toBe(true);
@@ -976,35 +1307,5 @@ describe("isWellFormedLikePattern (#1469)", () => {
 
   it.each(["\\", "a\\", "a\\\\\\", "%_\\"])("refuses %j", (pattern) => {
     expect(isWellFormedLikePattern(pattern)).toBe(false);
-  });
-});
-
-describe("isRowSafeFilterSql (#1469)", () => {
-  const COLUMNS = new Map([
-    ["name", "text"],
-    ["amount", "numeric"],
-    ["location", "geometry(Geometry, 4326)"],
-  ]);
-
-  it("accepts a filter of comparisons and well-formed LIKEs", () => {
-    expect(
-      isRowSafeFilterSql(
-        "name = 'x' OR (name ILIKE '%a%' AND amount > 1)",
-        COLUMNS
-      )
-    ).toBe(true);
-  });
-
-  it.each([
-    [
-      "a spatial function",
-      "ST_DWithin(location, ST_SetSRID(ST_MakePoint(0, 0), 4326), 1)",
-    ],
-    ["arithmetic", "amount / 2 > 1"],
-    ["a LIKE ending in a lone escape", "name ILIKE 'a\\'"],
-    ["a column the entity doesn't have", "other = 'x'"],
-    ["text that doesn't parse", "name = ("],
-  ])("refuses %s", (_label, fragment) => {
-    expect(isRowSafeFilterSql(fragment, COLUMNS)).toBe(false);
   });
 });

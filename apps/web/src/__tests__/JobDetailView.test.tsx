@@ -561,6 +561,36 @@ describe("JobDetailView", () => {
       expect(screen.queryByText("Sync summary")).not.toBeInTheDocument();
     });
 
+    // #1470: removals of dropped records that stopped partway, for a sync
+    // or a layout plan commit.
+    it.each(["connector_sync", "layout_plan_commit"] as const)(
+      "says some removed records are still to go after a %s",
+      (type) => {
+        show(
+          makeJob({
+            type,
+            result: {
+              connectorInstanceId: "ci-1",
+              planId: "p-1",
+              connectorEntityIds: ["e1"],
+              recordCounts: {
+                created: 2,
+                updated: 0,
+                unchanged: 0,
+                deleted: 0,
+                invalid: 0,
+              },
+              mirrorDegraded: true,
+            },
+          })
+        );
+        expect(screen.getByText("Sync summary")).toBeInTheDocument();
+        expect(
+          screen.getByTestId("sync-removals-pending-note")
+        ).toBeInTheDocument();
+      }
+    );
+
     it("shows no summary for another job type", () => {
       show(makeJob({ type: "system_check", result: syncResult }));
       expect(screen.queryByText("Sync summary")).not.toBeInTheDocument();

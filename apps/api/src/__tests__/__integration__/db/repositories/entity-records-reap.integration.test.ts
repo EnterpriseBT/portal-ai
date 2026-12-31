@@ -35,7 +35,7 @@ import {
   createOrganization,
 } from "../../utils/application.util.js";
 
-describe("softDeleteBeforeWatermark — chunked (#460)", () => {
+describe("reapBeforeWatermark — chunked (#460)", () => {
   let connection: ReturnType<typeof postgres>;
   let db!: DbClient;
   let dbq!: ReturnType<typeof drizzle>;
@@ -169,12 +169,9 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("reaps every row below the watermark and returns their ids", async () => {
     const stale = await seed(30, OLD_WATERMARK);
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db)
+    ).reaped;
 
     expect(reaped.sort()).toEqual(stale.sort());
     expect(await liveCount()).toBe(0);
@@ -184,12 +181,9 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     await seed(10, OLD_WATERMARK);
     await seed(7, WATERMARK); // exactly at the watermark — strict `<`
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db)
+    ).reaped;
 
     expect(reaped).toHaveLength(10);
     // The rows this run just wrote must survive its own reap.
@@ -199,12 +193,9 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("returns [] when there is nothing to reap", async () => {
     await seed(5, WATERMARK);
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db)
+    ).reaped;
 
     expect(reaped).toEqual([]);
     expect(await liveCount()).toBe(5);
@@ -216,13 +207,15 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     // size so the loop runs many times over a small fixture.
     const stale = await seed(47, OLD_WATERMARK);
 
-    const reaped = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db,
-      { chunkSize: 5 } // 10 chunks
-    );
+    const reaped = (
+      await repo.reapBeforeWatermark(
+        entityId,
+        WATERMARK,
+        userId,
+        db,
+        { chunkSize: 5 } // 10 chunks
+      )
+    ).reaped;
 
     expect(reaped).toHaveLength(47);
     expect(new Set(reaped).size).toBe(47); // no duplicates
@@ -233,13 +226,11 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
   it("a chunked run matches an unchunked one on the same fixture", async () => {
     const stale = await seed(23, OLD_WATERMARK);
 
-    const chunked = await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      db,
-      { chunkSize: 4 }
-    );
+    const chunked = (
+      await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db, {
+        chunkSize: 4,
+      })
+    ).reaped;
 
     // Equivalence is the whole safety claim of this slice: callers see no
     // behavioural change, only a different number of statements.
@@ -256,25 +247,21 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     // determines whether the event loop gets to breathe.
     await seed(47, OLD_WATERMARK);
 
+    // #1470: each chunk commits in its own transaction, so counting them
+    // counts the chunks.
     let updates = 0;
     const counting = new Proxy(dbq, {
       get(target, prop, receiver) {
-        if (prop === "update") {
+        if (prop === "transaction") {
           updates += 1;
         }
         return Reflect.get(target, prop, receiver);
       },
     }) as unknown as DbClient;
 
-    await repo.softDeleteBeforeWatermark(
-      entityId,
-      WATERMARK,
-      userId,
-      counting,
-      {
-        chunkSize: 5,
-      }
-    );
+    await repo.reapBeforeWatermark(entityId, WATERMARK, userId, counting, {
+      chunkSize: 5,
+    });
 
     // 47 rows / 5 per chunk = 10 chunks, and the loop needs no extra probe:
     // a short final chunk already proves the candidate set is exhausted.
@@ -282,10 +269,47 @@ describe("softDeleteBeforeWatermark — chunked (#460)", () => {
     expect(updates).toBeLessThanOrEqual(11);
   });
 
+  it("keeps reaping past a chunk where a record was refreshed while it ran (#1470)", async () => {
+    // The oldest stale record is picked first, then refreshed by a write
+    // that commits while the reap waits on it, so its chunk reaps one fewer
+    // than it picked. The reap still goes on to the rest.
+    const [refreshed] = await seed(1, OLD_WATERMARK - 10_000);
+    const rest = await seed(5, OLD_WATERMARK);
+
+    const other = postgres(process.env.DATABASE_URL!, { max: 1 });
+    let reap!: Promise<{ reaped: string[]; degraded: boolean }>;
+    try {
+      await other.begin(async (tx) => {
+        await tx`UPDATE entity_records SET synced_at = ${WATERMARK + 1_000}
+                 WHERE id = ${refreshed}`;
+        reap = repo.reapBeforeWatermark(entityId, WATERMARK, userId, db, {
+          chunkSize: 3,
+        });
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const [w] = await tx`
+            SELECT count(*)::int AS c FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND datname = current_database()
+              AND pid <> pg_backend_pid()`;
+          if (w.c > 0) break;
+          if (Date.now() > deadline) throw new Error("reap never waited");
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        // Returning commits the refresh while the reap's chunk waits on it.
+      });
+    } finally {
+      await other.end();
+    }
+    const result = await reap;
+    expect(result.degraded).toBe(false);
+    expect(result.reaped.sort()).toEqual(rest.sort());
+    expect(await liveCount()).toBe(1);
+  });
+
   it("marks deletedBy on every reaped row, across chunks", async () => {
     await seed(12, OLD_WATERMARK);
 
-    await repo.softDeleteBeforeWatermark(entityId, WATERMARK, userId, db, {
+    await repo.reapBeforeWatermark(entityId, WATERMARK, userId, db, {
       chunkSize: 5,
     });
 

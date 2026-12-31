@@ -127,7 +127,9 @@ export const registerMaintenanceSchedulers = async (): Promise<void> => {
     WIDE_TABLE_SEARCH_INDEX_SWEEP_JOB,
     // Hourly at :45, clear of the purges' :00/:30 starts. Hourly rather than
     // daily so existing tables gain their indexes within an hour of a deploy;
-    // a converged run is two catalog reads.
+    // a converged run is three catalog reads. Each run also clears rows a
+    // previous release left, until the retention purge has removed them
+    // (#1470).
     { pattern: "45 * * * *" },
     { name: WIDE_TABLE_SEARCH_INDEX_SWEEP_JOB }
   );

@@ -1233,6 +1233,13 @@
       "when": 1798581716739,
       "tag": "0175_job-waiting-reason",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1798740368053,
+      "tag": "0176_wide-table-live-rows-only",
+      "breakpoints": true
     }
   ]
 }

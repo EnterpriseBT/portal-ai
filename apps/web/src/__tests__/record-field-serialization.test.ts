@@ -221,6 +221,48 @@ describe("serializeRecordFields", () => {
     expect(errors.geom).toBe('A GeoJSON Point needs a "coordinates" array');
   });
 
+  // #1470: JSON.parse reads 1e999 as Infinity, which would be sent as null.
+  it.each([
+    ["an infinite coordinate", '{"type":"Point","coordinates":[1e999,0]}'],
+    [
+      "a negative infinite coordinate",
+      '{"type":"Point","coordinates":[0,-1e999]}',
+    ],
+    [
+      "an infinite coordinate deep in a polygon",
+      '{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1e999],[0,0]]]}',
+    ],
+    [
+      "an infinite coordinate in a collection member",
+      '{"type":"GeometryCollection","geometries":[{"type":"LineString","coordinates":[[0,0],[1e999,1]]}]}',
+    ],
+    [
+      "a coordinate that isn't a number",
+      '{"type":"Point","coordinates":["1",0]}',
+    ],
+  ])("returns error for a geometry with %s", (_label, geom) => {
+    const { data, errors } = serializeRecordFields([col("geom", "geometry")], {
+      geom,
+    });
+    expect(errors.geom).toBe("GeoJSON coordinates must be finite numbers");
+    expect(data.geom).toBeNull();
+  });
+
+  it("accepts finite coordinates far outside the map's range", () => {
+    const geom = {
+      type: "LineString",
+      coordinates: [
+        [1e300, 0],
+        [-1e300, 5],
+      ],
+    };
+    const { data, errors } = serializeRecordFields([col("geom", "geometry")], {
+      geom: JSON.stringify(geom),
+    });
+    expect(errors).toEqual({});
+    expect(data.geom).toEqual(geom);
+  });
+
   it("accepts a GeometryCollection with geometries", () => {
     const geom = {
       type: "GeometryCollection",

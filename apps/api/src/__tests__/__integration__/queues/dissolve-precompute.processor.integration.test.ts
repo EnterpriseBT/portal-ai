@@ -678,6 +678,68 @@ describe("dissolve-precompute processor (#472)", () => {
     expect(mergedBand0).toBeLessThan(5); // collapsed, not one-per-source
   });
 
+  // #1470: a pipeline over a filtered view runs without the view's barrier
+  // when it can't fail on a row, so each band reads the pipeline whole
+  // before its own conditions run, and the view's filter still decides
+  // which rows it shows.
+  it("a pipeline over a filtered view dissolves only the rows it shows, each band reading the pipeline whole", async () => {
+    await insertParcel(0, "Private");
+    await insertParcel(5, "Federal");
+    await (db as ReturnType<typeof drizzle>)
+      .update(schema.curatedViews)
+      .set({
+        filter: {
+          combinator: "and",
+          conditions: [{ field: "own_type", operator: "eq", value: "Private" }],
+        },
+        filterSql: null,
+        filterSqlKeys: [],
+      } as never)
+      .where(eq(schema.curatedViews.id, parcelsViewId));
+    const pinId = await createPin(
+      'SELECT "c_geom" AS geom, "c_own_type" FROM parcels',
+      "c_own_type"
+    );
+
+    const { db: appDb } = await import("../../../db/client.js");
+    const statements: string[] = [];
+    const original = appDb.transaction.bind(appDb);
+    const spy = jest.spyOn(appDb, "transaction").mockImplementation(((
+      run: (tx: unknown) => unknown,
+      cfg?: never
+    ) =>
+      original(async (tx) => {
+        const exec = tx.execute.bind(tx);
+        (tx as { execute: unknown }).execute = (q: unknown) => {
+          statements.push(JSON.stringify(q));
+          return exec(q as never);
+        };
+        return run(tx);
+      }, cfg)) as never);
+    try {
+      await runProcessor(pinId, orgId, userId);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const values = (await connection.unsafe(
+      `SELECT DISTINCT value FROM map_dissolve_geometries WHERE portal_result_id = $1 ORDER BY 1`,
+      [pinId]
+    )) as unknown as Array<{ value: string }>;
+    expect(values.map((r) => r.value)).toEqual(["Private"]);
+    const bands = statements.filter((q) =>
+      q.includes("INSERT INTO _dissolve_rows")
+    );
+    expect(bands).toHaveLength(DISSOLVE_ZOOM_BANDS.length * 2);
+    for (const band of bands)
+      expect(band).toContain("WITH src AS MATERIALIZED (");
+    const lifts = statements.filter((q) =>
+      q.includes("RESET (security_barrier)")
+    );
+    // One per session: the count, then each band of each pass.
+    expect(lifts).toHaveLength(1 + DISSOLVE_ZOOM_BANDS.length * 2);
+  });
+
   it("keys by the pin, so two pins over the same entity dissolve independently", async () => {
     await insertParcel(0, "Private");
     await insertParcel(5, "Federal");

@@ -64,6 +64,7 @@ import { wideTableReconcilerService } from "./wide-table-reconciler.service.js";
 import {
   projectToWideRow,
   buildMappingsForProjection,
+  recordsAsWritten,
 } from "./wide-table-projection.util.js";
 
 /**
@@ -72,7 +73,7 @@ import {
  * machinery but with two differences:
  *
  *   - `syncedAt` overrides the per-record `synced_at` timestamp so
- *     `softDeleteBeforeWatermark` (Phase D Slice 1) can reap rows that
+ *     `reapBeforeWatermark` (Phase D Slice 1) can reap rows that
  *     pre-date the run. Commit's default is `Date.now()` per-record.
  *   - `skipDriftGate` lets sync proceed against a workbook whose
  *     data has shifted since the plan was committed (header renames,
@@ -1011,7 +1012,7 @@ export class LayoutPlanCommitService {
     /**
      * Run-scoped watermark for `synced_at`. When undefined, defaults to
      * `Date.now()` per record (commit's original behavior). Sync passes
-     * `runStartedAt` so a downstream `softDeleteBeforeWatermark` can
+     * `runStartedAt` so a downstream `reapBeforeWatermark` can
      * reap rows that pre-date the run.
      */
     syncedAtOverride?: number,
@@ -1101,7 +1102,7 @@ export class LayoutPlanCommitService {
      * IDs of unchanged rows. The data hasn't changed so we skip the
      * upsert to avoid churn — but we still need to bump `synced_at` to
      * the run's watermark, otherwise the post-write
-     * `softDeleteBeforeWatermark` reap would treat them as "didn't
+     * `reapBeforeWatermark` would treat them as "didn't
      * appear in this run" and soft-delete them all.
      */
     const unchangedIds: string[] = [];
@@ -1228,17 +1229,18 @@ export class LayoutPlanCommitService {
       const mappings = buildMappingsForProjection(stmt.columns);
 
       if (toUpsert.length > 0) {
-        await DbService.repository.entityRecords.upsertManyBySourceId(
-          toUpsert,
-          locked,
-          reportRowsWritten
-        );
+        const written =
+          await DbService.repository.entityRecords.upsertManyBySourceId(
+            toUpsert,
+            locked,
+            reportRowsWritten
+          );
         await DbService.repository.wideTable.upsertMany(
           connectorEntityId,
-          toUpsert.map((r) =>
+          recordsAsWritten(toUpsert, written).map(([r, id]) =>
             projectToWideRow(
               {
-                id: r.id,
+                id,
                 organizationId: r.organizationId,
                 sourceId: r.sourceId,
                 syncedAt: r.syncedAt,
@@ -1248,7 +1250,9 @@ export class LayoutPlanCommitService {
               mappings
             )
           ),
-          locked
+          locked,
+          // #1470: this transaction just wrote these records.
+          { recordsWrittenInTransaction: true }
         );
       }
 
@@ -1257,18 +1261,55 @@ export class LayoutPlanCommitService {
         // (only fires when a prior sync soft-deleted rows that have
         // reappeared). Bill the whole batch to the progress reporter so
         // the percent doesn't stall mid-write.
-        await DbService.repository.entityRecords.bulkResurrect(
-          toResurrect,
-          locked
+        const resurrected = new Set(
+          await DbService.repository.entityRecords.bulkResurrect(
+            toResurrect,
+            locked
+          )
         );
         reportRowsWritten?.(toResurrect.length);
 
+        // A record removed since it was read can't be brought back, so it is
+        // added again under a new id. Either way it counted as created.
+        const gone = toResurrect.filter((r) => !resurrected.has(r.id));
+        const readded =
+          gone.length > 0
+            ? recordsAsWritten(
+                gone,
+                await DbService.repository.entityRecords.upsertManyBySourceId(
+                  gone.map(
+                    (r) =>
+                      ({
+                        ...r.data,
+                        id: SystemUtilities.id.v4.generate(),
+                        organizationId: r.organizationId,
+                        connectorEntityId,
+                        sourceId: r.sourceId,
+                        origin: "sync",
+                        created: now,
+                        createdBy: userId,
+                        updated: null,
+                        updatedBy: null,
+                        deleted: null,
+                        deletedBy: null,
+                      }) as EntityRecordInsert
+                  ),
+                  locked
+                )
+              )
+            : [];
+
         await DbService.repository.wideTable.upsertMany(
           connectorEntityId,
-          toResurrect.map((r) =>
+          [
+            ...toResurrect
+              .filter((r) => resurrected.has(r.id))
+              .map((r): [(typeof toResurrect)[number], string] => [r, r.id]),
+            ...readded,
+          ].map(([r, id]) =>
             projectToWideRow(
               {
-                id: r.id,
+                id,
                 organizationId: r.organizationId,
                 sourceId: r.sourceId,
                 syncedAt: (r.data.syncedAt ?? syncedAt) as number,
@@ -1278,7 +1319,9 @@ export class LayoutPlanCommitService {
               mappings
             )
           ),
-          locked
+          locked,
+          // #1470: this transaction just wrote these records.
+          { recordsWrittenInTransaction: true }
         );
       }
 
@@ -1296,7 +1339,7 @@ export class LayoutPlanCommitService {
         // Chunked (#436): `unchangedIds` grows with the entity, and an
         // unbounded `IN (…)` built by `sql.join` overflows the V8 stack when
         // Drizzle serialises it. Same remedy as `wideTable.upsertMany` and
-        // `markDeletedByEntityRecordIds`.
+        // `deleteByEntityRecordIds`.
         for (let i = 0; i < unchangedIds.length; i += WIDE_TABLE_CHUNK_SIZE) {
           const chunk = unchangedIds.slice(i, i + WIDE_TABLE_CHUNK_SIZE);
           const idList = sql.join(

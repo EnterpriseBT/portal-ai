@@ -9,7 +9,7 @@
  * `WIDE_TABLE_CHUNK_SIZE`; three sibling builders never got it.
  *
  * On 2026-08-22 a REST sync reaped 317,000 rows and handed them straight to
- * the id-list mark (`markDeletedByEntityRecordIds`, #450 — then a DELETE). It
+ * the id-list delete (`deleteByEntityRecordIds`, a DELETE again since #1470). It
  * raised `RangeError: Maximum call stack size exceeded` *after* the
  * `entity_records` reap had committed, leaving 317,000 wide rows pointing at
  * soft-deleted records — the unbounded growth #327 exists to prevent.
@@ -80,37 +80,32 @@ function repo() {
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `id-${i}`);
 const ENTITY = "11111111-2222-3333-4444-555555555555";
 
-const TS = 1_700_000_000_000;
-
-/** The mark checks the table exists first (#1232); here it always does. */
-function markRepo() {
+/** The delete checks the table exists first (#1232); here it always does. */
+function existingTableRepo() {
   const r = repo();
   r.tableExists = async () => true;
   return r;
 }
 
-describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
+describe("deleteByEntityRecordIds — chunking (#436, #1470)", () => {
   it("does not throw on the 317k array that overflowed the stack in production", async () => {
     const { client, statements } = fakeClient();
     await expect(
-      markRepo().markDeletedByEntityRecordIds(ENTITY, ids(317_000), TS, client)
+      existingTableRepo().deleteByEntityRecordIds(ENTITY, ids(317_000), client)
     ).resolves.toBeUndefined();
     expect(statements.length).toBe(Math.ceil(317_000 / CHUNK));
     // Every statement stayed shallow enough to serialise, and none carried
-    // more than one chunk's worth of ids. The mark UPDATE binds one extra
-    // scalar (the `deletedAt` timestamp), so the ceiling is CHUNK + 1 — the
-    // id list, which is what recursed, never exceeds CHUNK.
+    // more than one chunk's worth of ids.
     expect(Math.max(...statements.map((s) => s.params))).toBeLessThanOrEqual(
-      CHUNK + 1
+      CHUNK
     );
   });
 
   it("issues ceil(n / CHUNK) statements", async () => {
     const { client, statements } = fakeClient();
-    await markRepo().markDeletedByEntityRecordIds(
+    await existingTableRepo().deleteByEntityRecordIds(
       ENTITY,
       ids(50_000),
-      TS,
       client
     );
     expect(statements.length).toBe(100);
@@ -118,10 +113,9 @@ describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
 
   it("issues exactly one statement at the chunk boundary", async () => {
     const { client, statements } = fakeClient();
-    await markRepo().markDeletedByEntityRecordIds(
+    await existingTableRepo().deleteByEntityRecordIds(
       ENTITY,
       ids(CHUNK),
-      TS,
       client
     );
     expect(statements.length).toBe(1);
@@ -129,10 +123,9 @@ describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
 
   it("issues two statements one past the boundary", async () => {
     const { client, statements } = fakeClient();
-    await markRepo().markDeletedByEntityRecordIds(
+    await existingTableRepo().deleteByEntityRecordIds(
       ENTITY,
       ids(CHUNK + 1),
-      TS,
       client
     );
     expect(statements.length).toBe(2);
@@ -140,13 +133,13 @@ describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
 
   it("still issues a single statement for a small list (scope of the change)", async () => {
     const { client, statements } = fakeClient();
-    await markRepo().markDeletedByEntityRecordIds(ENTITY, ids(3), TS, client);
+    await existingTableRepo().deleteByEntityRecordIds(ENTITY, ids(3), client);
     expect(statements.length).toBe(1);
   });
 
   it("issues nothing for an empty list", async () => {
     const { client, statements } = fakeClient();
-    await markRepo().markDeletedByEntityRecordIds(ENTITY, [], TS, client);
+    await existingTableRepo().deleteByEntityRecordIds(ENTITY, [], client);
     expect(statements.length).toBe(0);
   });
 
@@ -154,7 +147,7 @@ describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
     const { client, statements } = fakeClient();
     const r = repo();
     r.tableExists = async () => false;
-    await r.markDeletedByEntityRecordIds(ENTITY, ids(3), TS, client);
+    await r.deleteByEntityRecordIds(ENTITY, ids(3), client);
     expect(statements.length).toBe(0);
   });
 });

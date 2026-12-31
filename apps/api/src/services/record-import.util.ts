@@ -26,6 +26,7 @@ import { wideTableStatementCache } from "./wide-table-statement.cache.js";
 import {
   projectToWideRow,
   buildMappingsForProjection,
+  recordsAsWritten,
 } from "./wide-table-projection.util.js";
 
 const logger = createLogger({ module: "record-import" });
@@ -142,18 +143,21 @@ export async function importRows(
 
     if (toUpsert.length > 0) {
       await DbService.transaction(async (tx) => {
-        await DbService.repository.entityRecords.upsertManyBySourceId(
-          toUpsert as any,
-          tx
-        );
+        const written =
+          await DbService.repository.entityRecords.upsertManyBySourceId(
+            toUpsert as any,
+            tx
+          );
         const stmt = await wideTableStatementCache.get(connectorEntityId, tx);
         const mappingsForProjection = buildMappingsForProjection(stmt.columns);
         await DbService.repository.wideTable.upsertMany(
           connectorEntityId,
-          (toUpsert as any[]).map((r) =>
-            projectToWideRow(r, mappingsForProjection)
+          recordsAsWritten(toUpsert as any[], written).map(([r, id]) =>
+            projectToWideRow({ ...r, id }, mappingsForProjection)
           ),
-          tx
+          tx,
+          // #1470: this transaction just wrote these records.
+          { recordsWrittenInTransaction: true }
         );
       });
     }
