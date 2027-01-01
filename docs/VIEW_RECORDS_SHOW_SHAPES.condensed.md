@@ -48,11 +48,118 @@ Run `npm run test:integration -- --testPathPattern portal-sql-view-session` and 
 
 ## Smoke (manual, against your dev stack)
 
-Slot 2: web on http://localhost:3020. Use an entity with a map-shape column and a view over it that includes the column.
+Slot 2: web on http://localhost:3020.
 
-1. Open the entity's records page, then the view's. For the same records, the shape column reads the same on both ("Point", "Polygon", …), with no hex.
-2. On the view's records page, sort by another column and go to the next page. The shapes still read correctly.
-3. Edit the view, choose a SQL filter such as `location IS NOT NULL` (with the entity's own column key), and run the preview. The shape column reads "Point", not hex.
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**Verdict: proven.** Base `origin/main`, merge base `27d759f0`. Command: `npm run regression-proof -- --base origin/main`
+
+| Test | Result |
+|---|---|
+| `apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` › curated views with a SQL filter in the reader session (#644) the records table and the identity lookup read the session view map shapes the records table returns a shape as GeoJSON | caught |
+| `apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` › curated views with a SQL filter in the reader session (#644) the records table and the identity lookup read the session view map shapes the SQL filter preview returns a shape as GeoJSON | caught |
+| `apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` › curated views with a SQL filter in the reader session (#644) the records table and the identity lookup read the session view map shapes the identity lookup returns a shape as GeoJSON | caught |
+| `apps/web/src/__tests__/FilterSqlPreview.test.tsx` › FilterSqlPreviewUI (#644) shows a map shape by its type, as the records pages do (#1493) | caught |
+
+85 other cases in these files passed on both sources.
+
+`apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` › curated views with a SQL filter in the reader session (#644) the records table and the identity lookup read the session view map shapes the records table returns a shape as GeoJSON, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 21
++ Received  +  3
+
+  Array [
+-   Object {
+-     "coordinates": Array [
+-       5,
+-       0,
+-     ],
+-     "type": "Point",
+-   },
+-   Object {
+-     "coordinates": Array [
+-       0.001,
+-       0,
+-     ],
+-     "type": "Point",
+-   },
+… (13 more lines)
+```
+
+`apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` › curated views with a SQL filter in the reader session (#644) the records table and the identity lookup read the session view map shapes the SQL filter preview returns a shape as GeoJSON, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 7
++ Received  + 1
+
+  Array [
+-   Object {
+-     "coordinates": Array [
+-       5,
+-       0,
+-     ],
+-     "type": "Point",
+-   },
++   "0101000020E610000000000000000014400000000000000000",
+  ]
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts:1967:55)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts` › curated views with a SQL filter in the reader session (#644) the records table and the identity lookup read the session view map shapes the identity lookup returns a shape as GeoJSON, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 7
++ Received  + 1
+
+  Array [
+-   Object {
+-     "coordinates": Array [
+-       0.001,
+-       0,
+-     ],
+-     "type": "Point",
+-   },
++   "0101000020E6100000FCA9F1D24D62503F0000000000000000",
+  ]
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/services/portal-sql-view-session.integration.test.ts:1983:57)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/web/src/__tests__/FilterSqlPreview.test.tsx` › FilterSqlPreviewUI (#644) shows a map shape by its type, as the records pages do (#1493), on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 1
++ Received  + 1
+
+  Array [
+-   "Polygon",
++   "{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,0]]]}",
+    "",
+  ]
+    at Object.<anonymous> (apps/web/src/__tests__/FilterSqlPreview.test.tsx:100:67)
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+### Walkthrough
+
+Use an entity with a map-shape column and a view over it that includes the column.
+
+- [ ] Open the entity's records page, then the view's. For the same records, the shape column reads the same on both ("Point", "Polygon", …), with no hex.
+- [ ] On the view's records page, sort by another column and go to the next page. The shapes still read correctly.
+- [ ] Edit the view, choose a SQL filter such as `location IS NOT NULL` (with the entity's own column key), and run the preview. The shape column reads "Point", not hex.
 
 ## Out of scope
 
