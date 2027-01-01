@@ -26,7 +26,9 @@ export class RecordBatchWriteService {
    * mappings read once, in `tx`. A value that fails validation is saved with
    * the record marked invalid (`invalid` lists them), as a single edit saves
    * it; a geometry the normalizer can't parse refuses the whole call with
-   * #757's 400. A record that isn't a live record of this entity is in
+   * #757's 400. A geometry field no patch names keeps its stored shape and
+   * isn't audited again (#1482), so a shape saved before a rule refused it
+   * doesn't block an edit to another field. A record that isn't a live record of this entity is in
    * `missing` and untouched. Patches for one record apply in order.
    */
   static async patchMany(
@@ -60,6 +62,26 @@ export class RecordBatchWriteService {
           (row.data ?? {}) as Data
         ),
     }));
+    const geometryMappings = mappings.filter(
+      (m) => m.columnDefinition?.type === "geometry"
+    );
+    const untouchedGeometry = (recordId: string): Set<string> => {
+      const named = new Set(
+        patches
+          .filter((p) => p.recordId === recordId)
+          .flatMap(({ patch }) => [
+            ...Object.keys(patch.data ?? {}),
+            ...Object.keys(patch.normalizedData ?? {}),
+          ])
+      );
+      return new Set(
+        geometryMappings
+          .filter(
+            (m) => !named.has(m.normalizedKey) && !named.has(m.sourceField)
+          )
+          .map((m) => m.normalizedKey)
+      );
+    };
     const results = RecordWriteService.normalize(
       mappings,
       merged.map((m) => ({ sourceId: m.row.sourceId, input: m.data }))
@@ -81,11 +103,18 @@ export class RecordBatchWriteService {
     if (stmt.columns.length > 0) {
       await DbService.repository.wideTable.updateMany(
         connectorEntityId,
-        merged.map((m, i) => ({
-          entityRecordId: m.row.id,
-          normalizedData: results[i].normalizedData,
-          isValid: results[i].isValid,
-        })),
+        merged.map((m, i) => {
+          const untouched = untouchedGeometry(m.row.id);
+          return {
+            entityRecordId: m.row.id,
+            normalizedData: Object.fromEntries(
+              Object.entries(results[i].normalizedData).filter(
+                ([key]) => !untouched.has(key)
+              )
+            ),
+            isValid: results[i].isValid,
+          };
+        }),
         tx
       );
     }

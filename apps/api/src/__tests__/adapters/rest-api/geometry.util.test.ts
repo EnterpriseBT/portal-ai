@@ -81,6 +81,51 @@ describe("toGeoJsonCandidate", () => {
     });
   });
 
+  // #1482: an empty height or measure is normal in ArcGIS data, and the
+  // position is still right.
+  it("drops an ArcGIS height that isn't a number, and keeps one that is", () => {
+    expect(
+      toGeoJsonCandidate({
+        paths: [
+          [
+            [0, 0, null],
+            [1, 1, "NaN", 5],
+            [2, 2, 7],
+          ],
+        ],
+      })
+    ).toEqual({
+      type: "LineString",
+      coordinates: [
+        [0, 0],
+        [1, 1],
+        [2, 2, 7],
+      ],
+    });
+    expect(
+      toGeoJsonCandidate({
+        rings: [
+          [
+            [0, 0, null],
+            [0, 1, null],
+            [1, 1, null],
+            [0, 0, null],
+          ],
+        ],
+      })
+    ).toEqual({
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0],
+          [0, 1],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    });
+  });
+
   it("translates multiple ArcGIS paths → GeoJSON MultiLineString", () => {
     const paths = [
       [

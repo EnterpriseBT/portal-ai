@@ -37,11 +37,27 @@ export const MISREAD_SHAPES: Array<[name: string, json: string]> = [
     "a null in a member whose type is lower case",
     '{"type":"GeometryCollection","geometries":[{"type":"point","coordinates":[null,1]}]}',
   ],
+  // The reader ignores the case of a member's name too.
+  [
+    "a null under a capitalised name",
+    '{"type":"Point","Coordinates":[null,0]}',
+  ],
+  ["a capitalised type", '{"Type":"Point","coordinates":[null,0]}'],
+  [
+    "a null in a member whose type is capitalised",
+    '{"type":"GeometryCollection","geometries":[{"Type":"Point","coordinates":[null,1]}]}',
+  ],
+  [
+    "a null in a list of members under a capitalised name",
+    '{"type":"GeometryCollection","Geometries":[{"type":"Point","coordinates":[null,1]}]}',
+  ],
 ];
 
 export const SOUND_SHAPES: Array<[name: string, json: string]> = [
   ["a point", '{"type":"Point","coordinates":[-111.9,40.7]}'],
   ["a point with a height", '{"type":"Point","coordinates":[1,2,3]}'],
+  // The reader ignores a fourth value, so a null one misplaces nothing.
+  ["a null fourth value", '{"type":"Point","coordinates":[1,2,3,null]}'],
   ["a large number", '{"type":"Point","coordinates":[20037508.34,1e18]}'],
   ["an empty point", '{"type":"Point","coordinates":[]}'],
   ["a multipoint", '{"type":"MultiPoint","coordinates":[[0,0],[1,1]]}'],

@@ -26,7 +26,7 @@ What the reader does today, run on a slot database (PostGIS 3.5.4):
 
 ## Decision 1 — the rule
 
-Every coordinate, in every member of a collection, must be a JSON number no larger than 2^63 in either direction, nested as deep as its shape's type puts it. Anything else is refused. (Nesting matters: a point given as `[[1,2],[3,4]]` holds only numbers, yet is saved at 0 today.) The limit is far beyond any real coordinate; past it, the reader can return the wrong number. Empty shapes are still accepted.
+Every coordinate, in every member of a collection, must be a JSON number no larger than 2^63 in either direction, nested as deep as its shape's type puts it. Anything else is refused. (Nesting matters: a point given as `[[1,2],[3,4]]` holds only numbers, yet is saved at 0 today.) Two details follow from how PostGIS reads GeoJSON. It ignores the case of member names, so a shape with `"Coordinates"` or `"Type"` is refused. It ignores a position's fourth value, so that one isn't checked. The limit is far beyond any real coordinate; past it, the reader can return the wrong number. Empty shapes are still accepted.
 
 **This also refuses number-like text such as `"5"`,** which is read correctly today. The ticket asks for it, GeoJSON doesn't allow it, and the record form already refuses it. The cost: a connector that sends coordinates as text would have those rows skipped and reported on its next sync.
 
@@ -36,6 +36,10 @@ Every coordinate, in every member of a collection, must be a JSON number no larg
 - **B. In code for record writes, and in SQL for the conversion.** The audit already holds each shape as an object, so checking it there costs almost nothing. The conversion is rare and its data is already in the database.
 
 **Decision: B.** No migration. The rule exists twice, so both are tested against one shared list of good and bad shapes.
+
+**ArcGIS heights.** A null or `"NaN"` height or measure is normal in ArcGIS data and the position is still right, so the ArcGIS reader drops it instead of the row being refused.
+
+**Records already saved with a bad shape.** An edit rewrites every column, so the new rule would block renaming such a record. `RecordBatchWriteService.patchMany` now leaves a geometry field the edit doesn't name as it is.
 
 **Conversion outcome.** The ticket says a bad value is "left empty and reported". The existing behaviour for unreadable shapes is to refuse the whole conversion and name the rows, and nothing is changed. This design uses that, since it loses no data.
 
@@ -62,6 +66,7 @@ Slot 3: web on http://localhost:3030, API on :3031. Use an entity with a map-sha
 3. Import two records through the API, one good and one with a null coordinate. It returns 400 naming the bad one, and neither is saved. — backend
 4. In the record form, save a normal point. It saves and shows "Point".
 5. Convert a JSON column holding a null coordinate to a geometry column. The app refuses, names the row, and the column stays JSON. Fix the value and convert again: it succeeds.
+6. Take a record whose stored shape has a null coordinate, saved before this fix, and change only its name. It saves, and the shape is as it was. — backend
 
 ## Out of scope
 

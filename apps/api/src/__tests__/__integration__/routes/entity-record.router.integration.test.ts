@@ -3319,6 +3319,41 @@ describe("Entity Record Router — geometry writes (#757)", () => {
       expect(got.body.payload.record.normalizedData.geom).toMatchObject(POINT);
     });
 
+    it("saved before it was refused, doesn't stop an edit to another field", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+      const created = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Old", geom: POINT } });
+      const id = created.body.payload.record.id;
+      await db
+        .update(entityRecords)
+        .set({ data: { name: "Old", geom: NULL_POINT } } as never)
+        .where(eq(entityRecords.id, id));
+
+      const res = await request(app)
+        .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "New" } });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.record.normalizedData).toMatchObject({
+        name: "New",
+        geom: POINT,
+      });
+
+      // Sent again, it is refused, under either of the keys a patch can use.
+      for (const body of [
+        { normalizedData: { geom: NULL_POINT } },
+        { data: { geom: NULL_POINT } },
+      ]) {
+        const again = await request(app)
+          .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+          .set("Authorization", "Bearer test-token")
+          .send(body);
+        expect(again.status).toBe(400);
+      }
+    });
+
     it("import → 400 naming its sourceId, neither row written", async () => {
       const { connectorEntityId } = await seedGeometryEntity();
       const row = (sourceId: string, geom: unknown) => ({

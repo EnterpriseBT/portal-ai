@@ -34,6 +34,23 @@ function isCoordinateArray(value: unknown): boolean {
   return Array.isArray(value);
 }
 
+/**
+ * Esri `rings` or `paths` with an empty height or measure dropped (#1482). A
+ * null or `"NaN"` Z or M is normal in ArcGIS data and says nothing about
+ * where the position is, but the audit refuses a height that isn't a number.
+ */
+function withoutEmptyHeights(lines: unknown[]): unknown[] {
+  return lines.map((line) =>
+    Array.isArray(line)
+      ? line.map((pos: unknown) =>
+          Array.isArray(pos) && pos.length > 2 && !Number.isFinite(pos[2])
+            ? pos.slice(0, 2)
+            : pos
+        )
+      : line
+  );
+}
+
 /** Ring is a closed sequence of [x, y] positions. */
 type Ring = number[][];
 
@@ -128,12 +145,12 @@ export function toGeoJsonCandidate(value: unknown): unknown | null {
 
   // ArcGIS polygon — group rings into Polygon / MultiPolygon by orientation.
   if (Array.isArray(value.rings)) {
-    return esriRingsToGeoJson(value.rings);
+    return esriRingsToGeoJson(withoutEmptyHeights(value.rings));
   }
 
   // ArcGIS polyline — one path is a LineString; many paths a MultiLineString.
   if (Array.isArray(value.paths)) {
-    const paths = value.paths as unknown[];
+    const paths = withoutEmptyHeights(value.paths);
     if (paths.length === 1) {
       return { type: "LineString", coordinates: paths[0] };
     }

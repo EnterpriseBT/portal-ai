@@ -27,13 +27,23 @@ const COORDINATE_DEPTH: Record<string, number> = {
 /** 2^63: the reader's range for a whole number. */
 const MAX_COORDINATE = 2 ** 63;
 
+/** The reader takes a position's first three values and ignores the rest. */
+const READ_VALUES = 3;
+
+/**
+ * The reader ignores the case of a member's name, and takes the first match.
+ * So a shape is judged only when these are spelled as GeoJSON spells them;
+ * any other casing (`"Coordinates"`) is refused rather than guessed at.
+ */
+const MEMBER_NAMES = ["type", "coordinates", "geometries"];
+
 function soundAtDepth(node: unknown, depth: number): boolean {
-  if (depth === 0) {
-    return typeof node === "number" && Math.abs(node) <= MAX_COORDINATE;
-  }
-  return (
-    Array.isArray(node) && node.every((item) => soundAtDepth(item, depth - 1))
-  );
+  if (!Array.isArray(node)) return false;
+  return depth === 1
+    ? node
+        .slice(0, READ_VALUES)
+        .every((v) => typeof v === "number" && Math.abs(v) <= MAX_COORDINATE)
+    : node.every((item) => soundAtDepth(item, depth - 1));
 }
 
 /** True when some coordinate of `shape` would be stored as another number. */
@@ -41,7 +51,13 @@ export function hasMisreadCoordinate(shape: unknown): boolean {
   const pending: unknown[] = [shape];
   while (pending.length > 0) {
     const node = pending.pop();
-    if (node === null || typeof node !== "object") continue;
+    if (node === null || typeof node !== "object" || Array.isArray(node)) {
+      continue;
+    }
+    for (const key of Object.keys(node)) {
+      const name = key.toLowerCase();
+      if (name !== key && MEMBER_NAMES.includes(name)) return true;
+    }
     const { type, coordinates, geometries } = node as Record<string, unknown>;
     if (typeof type !== "string") continue;
     const kind = type.toLowerCase();
@@ -60,15 +76,25 @@ export function hasMisreadCoordinate(shape: unknown): boolean {
 /** {@link hasMisreadCoordinate} in SQL, for the jsonb expression `expr`. */
 export function misreadCoordinateSql(expr: string): string {
   const max = "9223372036854775808";
+  // A value the position doesn't have makes its own test unknown, not true.
+  const badValue = Array.from(
+    { length: READ_VALUES },
+    (_, i) =>
+      `@[${i}].type() != "number" || @[${i}] > ${max} || @[${i}] < -${max}`
+  ).join(" || ");
   const byType = Object.entries(COORDINATE_DEPTH)
-    .map(
-      ([type, depth]) =>
+    .map(([type, depth]) => {
+      const lists = `strict $.coordinates.**{0 to ${depth - 1}}`;
+      const positions = `strict $.coordinates.**{${depth - 1}}`;
+      return (
         `WHEN '${type}' THEN ` +
-        `NOT jsonb_path_exists(j, 'strict $.coordinates', silent => true) ` +
-        `OR jsonb_path_exists(j, 'strict $.coordinates.**{0 to ${depth - 1}} ? (@.type() != "array")', silent => true) ` +
-        `OR jsonb_path_exists(j, 'strict $.coordinates.**{${depth}} ? (@.type() != "number" || @ > ${max} || @ < -${max})', silent => true)`
-    )
+        `jsonb_typeof(j->'coordinates') IS DISTINCT FROM 'array' ` +
+        `OR jsonb_path_exists(j, '${lists} ? (@.type() != "array")', silent => true) ` +
+        `OR jsonb_path_exists(j, '${positions} ? (${badValue})', silent => true)`
+      );
+    })
     .join(" ");
+  const names = MEMBER_NAMES.map((n) => `'${n}'`).join(", ");
   return (
     `EXISTS (WITH RECURSIVE shape(j) AS (` +
     `SELECT ${expr} UNION ALL ` +
@@ -76,6 +102,10 @@ export function misreadCoordinateSql(expr: string): string {
     `CASE WHEN lower(shape.j->>'type') = 'geometrycollection' ` +
     `AND jsonb_typeof(shape.j->'geometries') = 'array' ` +
     `THEN shape.j->'geometries' ELSE '[]'::jsonb END) AS member(j)) ` +
-    `SELECT 1 FROM shape WHERE CASE lower(j->>'type') ${byType} ELSE false END)`
+    `SELECT 1 FROM shape WHERE ` +
+    `EXISTS (SELECT 1 FROM jsonb_object_keys(` +
+    `CASE WHEN jsonb_typeof(j) = 'object' THEN j ELSE '{}'::jsonb END) AS k(name) ` +
+    `WHERE lower(k.name) IN (${names}) AND k.name NOT IN (${names})) ` +
+    `OR CASE lower(j->>'type') ${byType} ELSE false END)`
   );
 }
