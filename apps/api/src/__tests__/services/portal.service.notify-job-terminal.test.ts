@@ -335,6 +335,7 @@ describe("PortalService.notifyJobTerminal says why records failed (#1489)", () =
       partialFailures: Array.from({ length: 12 }, () => upsertFailed),
     });
     expect(report).toMatch(/^Failed: 0 of 12 records written\. Reason: /);
+    expect(report).not.toContain("were saved");
     expect(report.match(/CurvePolygon/g)).toHaveLength(1);
   });
 
@@ -357,6 +358,34 @@ describe("PortalService.notifyJobTerminal says why records failed (#1489)", () =
       /^Failed: 0 of 3 records written to every target\. Reason: /
     );
     expect(report).toContain('`"parcels"`: 3 filled, 0 added');
+  });
+
+  it("names both entities when only the source was filled, and says its writes were saved", async () => {
+    const report = await reportFor({
+      recordsProcessed: 3,
+      recordsFailed: 3,
+      writesByTarget: [
+        {
+          targetConnectorEntityId: "ce-places",
+          targetLabel: "Places",
+          matchedBy: "record",
+          recordsFilled: 3,
+          recordsAdded: 0,
+        },
+        {
+          targetConnectorEntityId: "ce-zones",
+          targetLabel: "Zones",
+          matchedBy: "key",
+          recordsFilled: 0,
+          recordsAdded: 0,
+        },
+      ],
+    });
+    expect(report).toMatch(/^Failed: 0 of 3 records written to every target\./);
+    expect(report).toContain(
+      '`"Places"`: 3 filled, 0 added; `"Zones"`: 0 filled, 0 added. ' +
+        'Each target is written separately, so the writes to `"Places"` were saved.'
+    );
   });
 
   it("gives a key failure's reason once, since its message names the record", async () => {

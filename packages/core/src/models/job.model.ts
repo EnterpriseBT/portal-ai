@@ -596,7 +596,8 @@ export const BulkTransformResultSchema = z.object({
    *  write across any target. */
   droppedRecords: z.number().int().nonnegative().optional(),
   /** #1422: per target, how its records were matched and how many were
-   *  filled or added. Absent when no target was written. */
+   *  filled or added. Names every target, a failed one at zero (#1489);
+   *  absent when no target was written. */
   writesByTarget: z
     .array(
       z.object({

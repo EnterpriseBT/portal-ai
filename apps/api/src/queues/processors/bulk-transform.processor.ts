@@ -305,7 +305,7 @@ async function runToolDispatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
-  const writesAcc = new WritesAccumulator(opts.matchBy, opts.matchPass);
+  const writesAcc = new WritesAccumulator(opts);
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   let nulStrippedValues = 0;
@@ -391,7 +391,7 @@ async function runToolDispatchLoop(
       matchPass: opts.matchPass,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
-    writesAcc.absorb(fanOut.writes);
+    writesAcc.absorb(fanOut.wrote);
     recordsSkipped += fanOut.skipped;
     recordsUnwritten += fanOut.unwritten;
     nulStrippedValues += dispatched.nulStrippedValues;
@@ -585,7 +585,7 @@ async function runSqlBatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
-  const writesAcc = new WritesAccumulator(opts.matchBy, opts.matchPass);
+  const writesAcc = new WritesAccumulator(opts);
   let recordsSkipped = 0;
   let recordsUnwritten = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
@@ -649,7 +649,7 @@ async function runSqlBatchLoop(
       matchPass: opts.matchPass,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
-    writesAcc.absorb(fanOut.writes);
+    writesAcc.absorb(fanOut.wrote);
     recordsSkipped += fanOut.skipped;
     recordsUnwritten += fanOut.unwritten;
 
@@ -797,7 +797,7 @@ async function runWholeSourceLoop(
     const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
       [];
     const droppedAcc = new DroppedAccumulator();
-    const writesAcc = new WritesAccumulator(opts.matchBy, opts.matchPass);
+    const writesAcc = new WritesAccumulator(opts);
     let recordsSkipped = 0;
     let recordsUnwritten = 0;
     let cancelled = false;
@@ -847,7 +847,7 @@ async function runWholeSourceLoop(
         matchPass: opts.matchPass,
       });
       droppedAcc.absorb(fanOut.droppedByTarget);
-      writesAcc.absorb(fanOut.writes);
+      writesAcc.absorb(fanOut.wrote);
       recordsSkipped += fanOut.skipped;
       recordsUnwritten += fanOut.unwritten;
       recordsProcessed += rows.length;
@@ -1010,9 +1010,9 @@ interface FanOutResult {
   /** #1425: the batch's records not written to every target: failed on
    *  one, or skipped. Counted by record id, since a key can be shared. */
   unwritten: number;
-  /** #1422: each target a write succeeded on, and how its records were
-   *  matched. The counts are read once the job ends. */
-  writes: Map<string, TargetMatch>;
+  /** #1422: a write succeeded on some target. The counts are read once the
+   *  job ends. */
+  wrote: boolean;
 }
 
 /** #1422: the source entity is filled by record id; another, by key, or
@@ -1095,7 +1095,7 @@ async function fanOutBatch(args: {
   const droppedByTarget = new Map<string, Set<string>>();
   let skipped = 0;
   const unwrittenIds = new Set<string>();
-  const writes = new Map<string, TargetMatch>();
+  let wrote = false;
 
   for (const [targetId, shapedForTarget] of perTarget) {
     // #1443: a write to another entity matches its records by key, so a
@@ -1155,7 +1155,6 @@ async function fanOutBatch(args: {
         skipped += filled.rowsSkipped;
         for (const id of filled.skippedRecordIds) unwrittenIds.add(id);
         droppedKeys = filled.droppedKeys;
-        writes.set(targetId, "record");
       } else if (plan) {
         // #1441: fills every record a key matches; a key matching none is
         // kept for the report, and isn't a failure.
@@ -1172,7 +1171,6 @@ async function fanOutBatch(args: {
           })),
           userId: args.userId,
         }));
-        writes.set(targetId, "column");
       } else {
         ({ droppedKeys } = await BulkTransformService.upsertSuccesses({
           targetConnectorEntityId: targetId,
@@ -1185,8 +1183,8 @@ async function fanOutBatch(args: {
           userId: args.userId,
           sourcePortalId: args.sourcePortalId,
         }));
-        writes.set(targetId, "key");
       }
+      wrote = true;
       if (droppedKeys.length > 0) {
         let bucket = droppedByTarget.get(targetId);
         if (!bucket) {
@@ -1245,7 +1243,7 @@ async function fanOutBatch(args: {
     droppedByTarget,
     skipped,
     unwritten: unwrittenIds.size,
-    writes,
+    wrote,
   };
 }
 
@@ -1320,7 +1318,9 @@ class DroppedAccumulator {
 }
 
 /**
- * #1422: the targets a job wrote, and how each was matched. When the job
+ * #1422: a job's targets, and how each is matched. Once a write lands on one
+ * of them, all are reported: a target whose every write failed shows zero, or
+ * its sibling's writes would read as the whole job's (#1489). When the job
  * ends it reads each target's filled and added counts from the records
  * (`targetWriteCounts`) and their labels, once. Both are reporting only: if
  * the counts can't be read the field is left out, and a label that can't be
@@ -1328,25 +1328,44 @@ class DroppedAccumulator {
  * landed.
  */
 class WritesAccumulator {
-  private byTarget = new Map<string, TargetMatch>();
-
+  private readonly byTarget: Map<string, TargetMatch>;
   /** #1441: the job's `matchBy`, whose index names each target's tables. */
-  constructor(
-    private readonly matchBy: MatchByEntry[] = [],
-    private readonly matchPass?: string
-  ) {}
+  private readonly matchBy: MatchByEntry[];
+  private readonly matchPass?: string;
+  private wrote = false;
 
-  absorb(batch: Map<string, TargetMatch>): void {
-    for (const [targetId, matchedBy] of batch) {
-      this.byTarget.set(targetId, matchedBy);
-    }
+  constructor(job: {
+    sourceConnectorEntityId: string;
+    writes: BulkTransformWrite[];
+    matchBy?: MatchByEntry[];
+    matchPass?: string;
+  }) {
+    this.matchBy = job.matchBy ?? [];
+    this.matchPass = job.matchPass;
+    const byColumn = new Set(
+      this.matchBy.map((m) => m.targetConnectorEntityId)
+    );
+    this.byTarget = new Map(
+      job.writes.map(({ targetConnectorEntityId: id }) => [
+        id,
+        id === job.sourceConnectorEntityId
+          ? "record"
+          : byColumn.has(id)
+            ? "column"
+            : "key",
+      ])
+    );
+  }
+
+  absorb(wrote: boolean): void {
+    this.wrote ||= wrote;
   }
 
   async toResult(
     organizationId: string,
     jobId: string
   ): Promise<BulkTransformResult["writesByTarget"]> {
-    if (this.byTarget.size === 0) return undefined;
+    if (!this.wrote) return undefined;
     const ids = Array.from(this.byTarget.keys()).sort();
     let counts: Map<string, { filled: number; added: number }>;
     try {

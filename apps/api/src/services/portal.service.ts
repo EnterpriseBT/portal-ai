@@ -243,6 +243,23 @@ function failedOutcome(terminal: {
 }
 
 /**
+ * #1489: says a failed job's counted writes were saved. Beside "0 of 3
+ * records written to every target" the model took the counts as rolled back,
+ * and told the user nothing was written.
+ */
+function keptWrites(
+  writesByTarget: BulkTransformTargetWrites[] | undefined
+): string[] {
+  const targets = writesByTarget ?? [];
+  const kept = targets.filter((w) => w.recordsFilled + w.recordsAdded > 0);
+  if (targets.length < 2 || kept.length === 0) return [];
+  const names = kept.map((w) => quotedLabel(w.targetLabel)).join(", ");
+  return [
+    `Each target is written separately, so the writes to ${names} were saved.`,
+  ];
+}
+
+/**
  * #805: an assistant message's blocks without U+0000, which the jsonb
  * `blocks` column can't store. Model text or a custom tool's result can carry
  * one; it's model output, so there's no caller to refuse it back to, and the
@@ -1612,7 +1629,11 @@ export class PortalService {
       blocks.push({
         type: "text",
         jobReport,
-        content: [failedOutcome(terminal), ...details].join(" "),
+        content: [
+          failedOutcome(terminal),
+          ...details,
+          ...keptWrites(terminal.writesByTarget),
+        ].join(" "),
       });
     }
 

@@ -1836,20 +1836,44 @@ describe("bulkTransformProcessor — per-target filled and added counts (#1422)"
     ]);
   });
 
-  it("leaves out a target whose writes all threw, and keeps its sibling", async () => {
+  // #1489: with the failed target left out, a job that filled one of two
+  // entities read as a one-entity job that wrote nothing.
+  it("keeps a target whose writes all threw, at zero, beside its sibling", async () => {
     mockUpsertSuccesses.mockImplementation(async (o) => {
       if (o.targetConnectorEntityId === B) throw new Error("22P02 bad input");
       return { droppedKeys: [] };
     });
+    // The records hold nothing for the failed target, so it has no count.
+    mockTargetWriteCounts.mockResolvedValueOnce(
+      new Map([[A, { filled: 2, added: 3 }]])
+    );
 
     const result = await bulkTransformProcessor(
       sqlJob([write(A), write(B, "other")])
     );
 
-    expect(mockTargetWriteCounts.mock.calls[0]![2]).toEqual([A]);
     expect(
-      result.writesByTarget?.map((w) => w.targetConnectorEntityId)
-    ).toEqual([A]);
+      result.writesByTarget?.map((w) => [
+        w.targetConnectorEntityId,
+        w.matchedBy,
+        w.recordsFilled,
+        w.recordsAdded,
+      ])
+    ).toEqual([
+      [A, "key", 2, 3],
+      [B, "key", 0, 0],
+    ]);
+  });
+
+  it("has no per-target counts when every target's writes threw", async () => {
+    mockUpsertSuccesses.mockRejectedValue(new Error("22P02 bad input"));
+
+    const result = await bulkTransformProcessor(
+      sqlJob([write(A), write(B, "other")])
+    );
+
+    expect(result.recordsSucceeded).toBe(0);
+    expect(result.writesByTarget).toBeUndefined();
   });
 
   it("names a target by its id when its label is missing or can't be read", async () => {
