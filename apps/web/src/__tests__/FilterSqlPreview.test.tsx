@@ -63,6 +63,45 @@ describe("FilterSqlPreviewUI (#644)", () => {
     expect(screen.getByText('{"a":1}')).toBeInTheDocument();
     expect(screen.getByText(/More rows match/)).toBeInTheDocument();
   });
+
+  it("shows a map shape by its type, as the records pages do (#1493)", () => {
+    const boundary = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    };
+    render(
+      <FilterSqlPreviewUI
+        pending={false}
+        serverError={null}
+        result={{
+          columns: [
+            {
+              key: "boundary",
+              normalizedKey: "boundary",
+              label: "Boundary",
+              type: "geometry",
+            },
+          ] as never,
+          records: [
+            { _record_id: "r1", boundary },
+            { _record_id: "r2", boundary: null },
+          ],
+          hasMore: false,
+        }}
+      />
+    );
+    expect(screen.getAllByRole("cell").map((c) => c.textContent)).toEqual([
+      "Polygon",
+      "",
+    ]);
+  });
 });
 
 describe("FilterSqlPreviewUI accessibility", () => {

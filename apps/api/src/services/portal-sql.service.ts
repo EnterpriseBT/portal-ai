@@ -74,6 +74,7 @@ import type { OrgRole } from "@portalai/core/models";
 import { SORTABLE_COLUMN_TYPES } from "@portalai/core/models";
 import type { ResolvedColumn } from "../adapters/adapter.interface.js";
 import {
+  projectColumnAs,
   wideTableStatementCache,
   type WideTableStatementCache,
   type WideTableCachedColumn,
@@ -1588,8 +1589,8 @@ export class PortalSqlServiceImpl {
     const selectList = [
       `w."_record_id" AS "_record_id"`,
       `w."source_id" AS "source_id"`,
-      ...columns.map(
-        (c) => `w.${quoteIdent(c.columnName)} AS ${quoteIdent(c.columnName)}`
+      ...columns.map((c) =>
+        projectColumnAs(`w.${quoteIdent(c.columnName)}`, c.columnName, c.pgType)
       ),
     ].join(", ");
     const limit = Math.max(0, Math.floor(opts.limit));
@@ -1676,12 +1677,12 @@ export class PortalSqlServiceImpl {
     // entity's field-mapping order (the order the entity records table uses).
     // This is the only column set used below: the response, the row keys and
     // the sort all come from it.
-    const columnNameByKey = new Map(
-      columns.map((c) => [c.normalizedKey, c.columnName])
-    );
+    const wideColumnByKey = new Map(columns.map((c) => [c.normalizedKey, c]));
     const readable = resolvedCols.flatMap((c) => {
-      const columnName = columnNameByKey.get(c.normalizedKey);
-      return columnName ? [{ ...c, columnName }] : [];
+      const wide = wideColumnByKey.get(c.normalizedKey);
+      return wide
+        ? [{ ...c, columnName: wide.columnName, pgType: wide.pgType }]
+        : [];
     });
 
     // #644: the rows are read as the reader role from the caller's own session
@@ -1694,8 +1695,12 @@ export class PortalSqlServiceImpl {
     const selectList = [
       `w."_record_id" AS "_record_id"`,
       `w."source_id" AS "_source_id"`,
-      ...readable.map(
-        (c) => `w.${quoteIdent(c.columnName)} AS ${quoteIdent(c.normalizedKey)}`
+      ...readable.map((c) =>
+        projectColumnAs(
+          `w.${quoteIdent(c.columnName)}`,
+          c.normalizedKey,
+          c.pgType
+        )
       ),
     ].join(", ");
 
@@ -1941,7 +1946,9 @@ export class PortalSqlServiceImpl {
       records: pageRows.map(({ _sort_value: _sortValue, ...row }) => row),
       total,
       nextCursor,
-      columns: readable.map(({ columnName: _columnName, ...c }) => c),
+      columns: readable.map(
+        ({ columnName: _columnName, pgType: _pgType, ...c }) => c
+      ),
     };
   }
 
@@ -2399,8 +2406,12 @@ export class PortalSqlServiceImpl {
     );
     const selectList = [
       `w."_record_id" AS "_record_id"`,
-      ...projection.map(
-        (c) => `w.${quoteIdent(c.columnName)} AS ${quoteIdent(c.normalizedKey)}`
+      ...projection.map((c) =>
+        projectColumnAs(
+          `w.${quoteIdent(c.columnName)}`,
+          c.normalizedKey,
+          c.pgType
+        )
       ),
     ].join(", ");
     let rows: Record<string, unknown>[];
