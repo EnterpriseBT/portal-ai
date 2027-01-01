@@ -159,8 +159,22 @@ export function writePlaceholderExpr(pgType: string, index: number): string {
 function selectProjection(columnName: string, pgType: string): string {
   const ident = quoteIdent(columnName);
   return isGeometryPgType(pgType)
-    ? `ST_AsGeoJSON(${ident})::jsonb AS ${ident}`
+    ? projectColumnAs(ident, columnName, pgType)
     : ident;
+}
+
+/**
+ * `ref` selected as `name`, geometry as GeoJSON (#1493): for a read whose
+ * column comes from a session view and may be renamed. `ref` is a safe SQL
+ * reference; `name` is quoted here.
+ */
+export function projectColumnAs(
+  ref: string,
+  name: string,
+  pgType: string
+): string {
+  const value = isGeometryPgType(pgType) ? `ST_AsGeoJSON(${ref})::jsonb` : ref;
+  return `${value} AS ${quoteIdent(name)}`;
 }
 
 /**

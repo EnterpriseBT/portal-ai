@@ -1933,6 +1933,51 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       // `loss` exists but the view's filter excludes it.
       expect((await lookup("loss"))!.records).toEqual([]);
     });
+
+    // #1493: a map shape reads as GeoJSON, as on the entity's records page,
+    // while the view's filter still sees the real geometry.
+    describe("map shapes", () => {
+      const NEAR = { type: "Point", coordinates: [0.001, 0] };
+      const FAR = { type: "Point", coordinates: [5, 0] };
+
+      it("the records table returns a shape as GeoJSON", async () => {
+        const result = await records({ sortBy: "name", sortOrder: "asc" });
+        expect(result!.records.map((r) => r.location)).toEqual([
+          FAR,
+          NEAR,
+          NEAR,
+        ]);
+      });
+
+      it("the SQL filter preview returns a shape as GeoJSON", async () => {
+        const result = await portalSql.previewViewFilterSql(
+          {
+            connectorEntityId: parcelsEntityId,
+            filterSql:
+              "ST_DWithin(location, ST_SetSRID(ST_MakePoint(5, 0), 4326), 0.01)",
+          },
+          orgId,
+          db
+        );
+        expect(result.records.map((r) => r.location)).toEqual([FAR]);
+      });
+
+      it("the identity lookup returns a shape as GeoJSON", async () => {
+        const resolved = await portalSql.resolveViewColumnsById(
+          parcelsViewId,
+          orgId,
+          userId,
+          db
+        );
+        const found = await portalSql.queryViewRowsByColumn(
+          resolved!,
+          orgId,
+          { normalizedKey: "name", value: "near" },
+          { limit: 5 }
+        );
+        expect(found!.records.map((r) => r.c_location)).toEqual([NEAR]);
+      });
+    });
   });
 
   describe("the reader role is the boundary, validator or not", () => {
