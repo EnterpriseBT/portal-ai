@@ -1947,6 +1947,11 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
           NEAR,
           NEAR,
         ]);
+        // Storage details stay out of the response.
+        for (const column of result!.columns) {
+          expect(column).not.toHaveProperty("pgType");
+          expect(column).not.toHaveProperty("columnName");
+        }
       });
 
       it("the SQL filter preview returns a shape as GeoJSON", async () => {

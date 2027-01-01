@@ -1946,7 +1946,9 @@ export class PortalSqlServiceImpl {
       records: pageRows.map(({ _sort_value: _sortValue, ...row }) => row),
       total,
       nextCursor,
-      columns: readable.map(({ columnName: _columnName, ...c }) => c),
+      columns: readable.map(
+        ({ columnName: _columnName, pgType: _pgType, ...c }) => c
+      ),
     };
   }
 
