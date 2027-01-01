@@ -21,6 +21,7 @@ Run Preflight once. §1 and §2 can then be walked in any order; §3 needs §2's
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) counts several records, and gives a shared reason once | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) says 'to every target' when the job wrote to several, and keeps their counts | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) names both entities when only the source was filled, and says its writes were saved | caught |
+| `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) claims only the counted records when every target took some and refused others | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives a key failure's reason once, since its message names the record | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives each target's own reason when both failed to write | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives at most three reasons, and counts the rest | caught |
@@ -159,6 +160,16 @@ Received string:  "Failed: the job did not complete. `\"Places\"`: 3 filled, 0 a
     at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:384:20)
 ```
 
+`apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) claims only the counted records when every target took some and refused others, on the old source:
+
+```text
+Error: expect(received).toMatch(expected)
+
+Expected pattern: /^Failed: 0 of 1000 records written to every target\./
+Received string:  "Failed: the job did not complete. `\"A\"`: 500 filled, 0 added; `\"B\"`: 500 filled, 0 added."
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:405:20)
+```
+
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives a key failure's reason once, since its message names the record, on the old source:
 
 ```text
@@ -166,7 +177,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "Reason: `\"Record er-1 has no key\"`."
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:400:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:423:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives each target's own reason when both failed to write, on the old source:
@@ -176,7 +187,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "CurvePolygon"
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:414:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:437:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives at most three reasons, and counts the rest, on the old source:
@@ -186,7 +197,7 @@ Error: expect(received).toBe(expected) // Object.is equality
 
 Expected: "Failed: 0 of 6 records written. Reasons: `\"first\"`; `\"second\"`; `\"third\"` (and 2 more)."
 Received: "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:431:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:454:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) cuts a long reason and keeps its text a quoted value, on the old source:
@@ -196,7 +207,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\""
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:441:18)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:464:18)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) names the code when a failure has no message, on the old source:
@@ -206,7 +217,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "Reason: `\"TOOL_ERROR\"`."
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:455:7)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:478:7)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives a completed job's failures their reason too, on the old source:
@@ -216,7 +227,7 @@ Error: expect(received).toBe(expected) // Object.is equality
 
 Expected: "Done — 1 of 2 records written in 1s. Reason: `\"Timed out\"`."
 Received: "Done — 1 of 2 records written in 1s."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:466:7)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:489:7)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) doesn't double the period of an error that threw, on the old source:
@@ -226,7 +237,7 @@ Error: expect(received).toBe(expected) // Object.is equality
 
 Expected: "Failed: Database error (SQLSTATE XX000). See the server log."
 Received: "Failed: Database error (SQLSTATE XX000). See the server log.."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:477:7)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:500:7)
 ```
 
 `apps/api/src/__tests__/services/portal.service.test.ts` › PortalService getPortal job reports in the replayed history (#1423) replays a report as a user note naming the platform and the job, on the old source:
