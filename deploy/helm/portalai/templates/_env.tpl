@@ -159,8 +159,8 @@ REDIS_URL: {{ include "portalai.redisUrl" . | quote }}
 {{- /*
 Job scheduling (#1459, #1508): `jobs.*` as the API's env. An unset value
 renders nothing, so the API's default applies; a key already in `config` keeps
-that value. The schema holds each to a whole number of at least 1, as the
-API's boot guard does.
+that value. The schema holds each to a whole number from 1 to 2147483647, so
+int64 never rewrites a value.
 */ -}}
 {{- define "portalai.jobsConfig" -}}
 {{- $j := .Values.jobs | default dict }}

@@ -421,8 +421,8 @@ OpenAI-compatible server).
 - **Bundled deps are evaluation-grade** (single replica, no HA, no backups,
   in-cluster). Production points at managed services through the
   `enabled: false` toggles: managed PostGIS, Redis and S3.
-- **Job limits (#1459).** Each `jobs.*` value must be a whole number of at
-  least 1: `helm install` refuses anything else, as the API refuses to start
+- **Job limits (#1459).** Each `jobs.*` value must be a whole number from 1
+  to 2147483647: `helm install` refuses anything else, as the API refuses to start
   with it, and a key set in `config` wins. The per-organization caps are
   checked in the database, so they count across every API replica: raising
   `api.replicaCount` doesn't let one organization run more at once. The bulk

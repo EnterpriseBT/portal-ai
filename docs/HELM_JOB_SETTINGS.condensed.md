@@ -31,7 +31,7 @@ jobs:
 ```
 
 - **Unset (`null`) renders nothing**, so the app's default applies, and a later default change reaches installs that never set it. This is the same as `ai.promptCaching`.
-- **`values.schema.json`** allows `null` or an integer of at least 1, so `helm install` refuses `0`, `-1`, `1.5` or `"2"` before a pod starts. It checks exactly what the boot guard checks.
+- **`values.schema.json`** allows `null` or an integer from 1 to 2147483647, so `helm install` refuses `0`, `-1`, `1.5`, `"2"` or a huge value before a pod starts. The floor is the boot guard's. The ceiling comes from code review: without it, rendering clamped a value past 2^63 to int64's maximum, and a huge `JOB_ORG_DEFER_MS` would hold back a job indefinitely.
 - **A `config` key wins**, as it does for the AI keys, through the same `hasKey $.Values.config` rule in `_env.tpl`. An install already setting them in `config` keeps working.
 - The five keys go into `configData`, so the migrate and upgrade hook jobs get the same values. They don't run workers, but it keeps a single source.
 

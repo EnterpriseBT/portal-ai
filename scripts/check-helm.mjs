@@ -80,6 +80,30 @@ const BUNDLED_ISSUER_ARGS = [
  */
 const rejectScenarios = [
   {
+    name: "jobs.orgDeferMs past 2147483647 (#1508 review)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-json",
+      'jobs={"orgDeferMs":100000000000000000000}',
+    ],
+    error: /orgDeferMs/,
+  },
+  {
+    name: "jobs.perOrgCap.query=2147483648 (#1508 review)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.query=2147483648",
+    ],
+    error: /query/,
+  },
+  {
     name: "jobs.bulkWorkerConcurrency=0 (#1508)",
     args: [
       "template",

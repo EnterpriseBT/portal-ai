@@ -62,7 +62,7 @@
     },
     "jobs": {
       "type": "object",
-      "description": "#1459/#1508: job scheduling. Unset (null) keeps the API's default; each is a whole number of at least 1, as the API's boot guard requires.",
+      "description": "#1459/#1508: job scheduling. Unset (null) keeps the API's default; each is a whole number from 1 to 2147483647 (the boot guard requires at least 1; the ceiling keeps a value from being rewritten when rendered, and is the longest delay a JS timer takes).",
       "additionalProperties": false,
       "properties": {
         "bulkWorkerConcurrency": { "$ref": "#/$defs/jobSetting" },
@@ -123,7 +123,17 @@
             "required": ["id", "type"],
             "properties": {
               "id": { "type": "string" },
-              "type": { "type": "string", "enum": ["anthropic", "bedrock", "azure", "vertex", "openai", "openai-compatible"] }
+              "type": {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "bedrock",
+                  "azure",
+                  "vertex",
+                  "openai",
+                  "openai-compatible"
+                ]
+              }
             }
           }
         },
@@ -159,7 +169,17 @@
             "enabled": { "type": "boolean" },
             "connectionTypes": {
               "type": "array",
-              "items": { "type": "string", "enum": ["anthropic", "bedrock", "azure", "vertex", "openai", "openai-compatible"] }
+              "items": {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "bedrock",
+                  "azure",
+                  "vertex",
+                  "openai",
+                  "openai-compatible"
+                ]
+              }
             }
           }
         }
@@ -176,12 +196,21 @@
           "additionalProperties": false,
           "properties": {
             "mode": { "type": "string", "enum": ["default", "custom", "none"] },
-            "styleUrl": { "type": "string", "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://[^\\s]+)?$" },
-            "styleUrlDark": { "type": "string", "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://[^\\s]+)?$" },
+            "styleUrl": {
+              "type": "string",
+              "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://[^\\s]+)?$"
+            },
+            "styleUrlDark": {
+              "type": "string",
+              "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://[^\\s]+)?$"
+            },
             "attribution": { "type": "string" },
             "hosts": {
               "type": "array",
-              "items": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s,/*]+/?$" }
+              "items": {
+                "type": "string",
+                "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s,/*]+/?$"
+              }
             }
           },
           "required": ["mode"],
@@ -208,7 +237,10 @@
       "additionalProperties": true,
       "properties": {
         "enabled": { "type": "boolean" },
-        "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+        },
         "publicHost": { "type": "string", "pattern": "^[A-Za-z0-9.-]*$" }
       }
     },
@@ -246,7 +278,11 @@
   },
   "required": ["image", "deployMode"],
   "$defs": {
-    "jobSetting": { "type": ["integer", "null"], "minimum": 1 },
+    "jobSetting": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 2147483647
+    },
     "image": {
       "type": "object",
       "additionalProperties": true,
