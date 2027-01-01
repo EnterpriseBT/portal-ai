@@ -60,6 +60,24 @@
         }
       }
     },
+    "jobs": {
+      "type": "object",
+      "description": "#1459/#1508: job scheduling. Unset (null) keeps the API's default; each is a whole number of at least 1, as the API's boot guard requires.",
+      "additionalProperties": false,
+      "properties": {
+        "bulkWorkerConcurrency": { "$ref": "#/$defs/jobSetting" },
+        "perOrgCap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bulk": { "$ref": "#/$defs/jobSetting" },
+            "query": { "$ref": "#/$defs/jobSetting" },
+            "pipeline": { "$ref": "#/$defs/jobSetting" }
+          }
+        },
+        "orgDeferMs": { "$ref": "#/$defs/jobSetting" }
+      }
+    },
     "secrets": { "type": "object" },
     "existingSecret": { "type": "string" },
     "email": {
@@ -228,6 +246,7 @@
   },
   "required": ["image", "deployMode"],
   "$defs": {
+    "jobSetting": { "type": ["integer", "null"], "minimum": 1 },
     "image": {
       "type": "object",
       "additionalProperties": true,
