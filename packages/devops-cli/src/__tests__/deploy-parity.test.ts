@@ -3269,7 +3269,7 @@ describe("deploy roles manage their stacks' CloudFront resources (#1339)", () =>
       "response-headers-policy/1de7f971-983d-4bde-9f24-c6dac73df0f7",
       "response-headers-policy/8b5fcf6f-aa3c-4988-b7d5-101b0f3549f6",
       // portalai-dev-chart-sandbox-headers, created by the first dev deploy
-      // after #1339. Prod's joins after the release that creates it.
+      // after #1339.
       "response-headers-policy/5077f0bf-58da-42da-af26-993b003f8cec",
     ],
     prod: [
@@ -3277,6 +3277,8 @@ describe("deploy roles manage their stacks' CloudFront resources (#1339)", () =>
       "distribution/E8L1ZMHS5OIPS", // www.portalsai.io
       "response-headers-policy/8b80d573-85ae-44a6-819c-71bc1c778673",
       "response-headers-policy/aa3a4373-b59f-4cba-be78-a6fcde62c2a5",
+      // portalai-prod-chart-sandbox-headers, created by v1.8.0's deploy (#1507).
+      "response-headers-policy/96025805-ded4-49d1-b395-c9a5b3fc00b8",
     ],
   } as const;
   const WRITES = [
