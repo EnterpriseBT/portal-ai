@@ -68,6 +68,211 @@ Slot 3: web on http://localhost:3030, API on :3031. Use an entity with a map-sha
 5. Convert a JSON column holding a null coordinate to a geometry column. The app refuses, names the row, and the column stays JSON. Fix the value and convert again: it succeeds.
 6. Take a record whose stored shape has a null coordinate, saved before this fix, and change only its name. It saves, and the shape is as it was. — backend
 
+### Agent walk (2027-01-01, slot 3)
+
+Steps 4 and 5 were walked at `841e1ed6`; steps 1, 2, 3 and 6 were walked again on the final code, `6544704b`.
+
+| Step | Result | Observed |
+|---|---|---|
+| 1 | verified | 400 `GEOMETRY_INVALID_ON_IMPORT` naming "shape"; the list is unchanged. At `841e1ed6`, a collection member spelled `"Type"` was refused too |
+| 2 | verified | 400 naming "shape"; the record keeps its old point |
+| 3 | verified | 400 naming "bad-1"; neither row was saved |
+| 4 | verified | The dialog closed and the row shows "Point" |
+| 5 | verified | The dialog shows "Cannot convert to geometry: 1 row(s) hold a value that isn't a GeoJSON geometry whose coordinates are all numbers" with the row's id, and the column stays JSON. After the value was fixed, it converted |
+| 6 | verified | 200; the name changed and the shape didn't. The stored null was set up directly in the database |
+
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**Verdict: proven.** Base `origin/main`, merge base `37bb7292`. Command: `npm run regression-proof -- --base origin/main`
+
+| Test | Result |
+|---|---|
+| `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion refuses conversion when a row holds a shape PostGIS would misread, and names only those rows (#1482) | caught |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate create → 400 naming the field, nothing written | caught |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate PATCH → 400, the old shape kept | caught |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate saved before it was refused, doesn't stop an edit to another field | caught |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate import → 400 naming its sourceId, neither row written | caught |
+| `apps/api/src/__tests__/__integration__/services/geometry-audit.integration.test.ts` › GeometryAuditService.auditBatch (#316) rejects every shape the reader would misread, and keeps the sound ones in the batch (#1482) | caught |
+| `apps/api/src/__tests__/adapters/rest-api/geometry.util.test.ts` › toGeoJsonCandidate drops ArcGIS heights and measures, empty or not | caught |
+| `apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts` › assertNoRejectedGeometry (#757) a single write answers 400 naming the field | caught |
+| `apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts` › assertNoRejectedGeometry (#757) names several fields in the plural | caught |
+| `apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts` › assertNoRejectedGeometry (#757) names every problem on the row, SRID first | caught |
+
+224 other cases in these files passed on both sources.
+
+`apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion refuses conversion when a row holds a shape PostGIS would misread, and names only those rows (#1482), on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 20
++ Received  +  1
+
+- Array [
+-   "a boolean",
+-   "a capitalised type",
+-   "a null coordinate",
+-   "a null height",
+-   "a null in a list of members under a capitalised name",
+-   "a null in a member whose type is capitalised",
+-   "a null in a member whose type is lower case",
+-   "a null in a nested collection's member",
+-   "a null inside a line",
+-   "a null inside a multipolygon",
+-   "a null inside a polygon",
+-   "a null under a capitalised name",
+-   "a number past any double",
+-   "a point nested too deep",
+… (8 more lines)
+```
+
+`apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate create → 400 naming the field, nothing written, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 400
+Received: 201
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts:3295:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate PATCH → 400, the old shape kept, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 400
+Received: 200
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts:3313:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate saved before it was refused, doesn't stop an edit to another field, on the old source:
+
+```text
+Error: expect(received).toMatchObject(expected)
+
+- Expected  - 2
++ Received  + 2
+
+  Object {
+    "geom": Object {
+      "coordinates": Array [
+-       -122.4,
+-       37.8,
++       0,
++       0,
+      ],
+      "type": "Point",
+    },
+    "name": "New",
+  }
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts:3339:54)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a null coordinate import → 400 naming its sourceId, neither row written, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 400
+Received: 201
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts:3421:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/services/geometry-audit.integration.test.ts` › GeometryAuditService.auditBatch (#316) rejects every shape the reader would misread, and keeps the sound ones in the batch (#1482), on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 20
++ Received  +  1
+
+- Array [
+-   "a boolean",
+-   "a capitalised type",
+-   "a null coordinate",
+-   "a null height",
+-   "a null in a list of members under a capitalised name",
+-   "a null in a member whose type is capitalised",
+-   "a null in a member whose type is lower case",
+-   "a null in a nested collection's member",
+-   "a null inside a line",
+-   "a null inside a multipolygon",
+-   "a null inside a polygon",
+-   "a null under a capitalised name",
+-   "a number past any double",
+-   "a point nested too deep",
+… (8 more lines)
+```
+
+`apps/api/src/__tests__/adapters/rest-api/geometry.util.test.ts` › toGeoJsonCandidate drops ArcGIS heights and measures, empty or not, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 0
++ Received  + 4
+
+  Object {
+    "coordinates": Array [
+      Array [
+        0,
+        0,
++       null,
+      ],
+      Array [
+        1,
+        1,
++       "NaN",
++       5,
+      ],
+      Array [
+        2,
+… (9 more lines)
+```
+
+`apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts` › assertNoRejectedGeometry (#757) a single write answers 400 naming the field, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "Field \"geom\" is not a geometry that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)"
+Received: "Field \"geom\" is not a geometry that can be stored (expected a GeoJSON geometry object or null)"
+    at Object.<anonymous> (apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts:45:25)
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts` › assertNoRejectedGeometry (#757) names several fields in the plural, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "Fields \"a\", \"b\" are not geometries that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)"
+Received: "Fields \"a\", \"b\" are not geometries that can be stored (expected a GeoJSON geometry object or null)"
+    at Object.<anonymous> (apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts:117:25)
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts` › assertNoRejectedGeometry (#757) names every problem on the row, SRID first, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "Field \"a\" uses a coordinate system (SRID) that isn't supported; field \"b\" is not a geometry that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)"
+Received: "Field \"a\" uses a coordinate system (SRID) that isn't supported; field \"b\" is not a geometry that can be stored (expected a GeoJSON geometry object or null)"
+    at Object.<anonymous> (apps/api/src/__tests__/utils/wide-table-rejection.util.test.ts:138:25)
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
 ## Out of scope
 
 - Telling the user which rows a file import skipped. `layout-plan-commit.service.ts` and `record-import.util.ts` ignore the audit's rejections for every kind of invalid shape, and a REST sync only logs and counts them. That gap is older than this ticket and needs its own.
