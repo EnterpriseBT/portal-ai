@@ -70,6 +70,7 @@ PUBLIC_API_BASE_URL: {{ $ingressOrigin | quote }}
 {{- end }}
 {{- include "portalai.emailConfig" . }}
 {{- include "portalai.aiConfig" . }}
+{{- include "portalai.jobsConfig" . }}
 {{- end }}
 
 {{- /*
@@ -153,4 +154,26 @@ REDIS_URL: {{ include "portalai.redisUrl" . | quote }}
 {{- /* The Secret the hook jobs load: the operator's, or the chart's hook copy. */ -}}
 {{- define "portalai.hookSecretName" -}}
 {{- if .Values.existingSecret }}{{ .Values.existingSecret }}{{ else }}{{ include "portalai.fullname" . }}-hook-secret{{ end }}
+{{- end }}
+
+{{- /*
+Job scheduling (#1459, #1508): `jobs.*` as the API's env. An unset value
+renders nothing, so the API's default applies; a key already in `config` keeps
+that value. The schema holds each to a whole number from 1 to 2147483647, so
+int64 never rewrites a value.
+*/ -}}
+{{- define "portalai.jobsConfig" -}}
+{{- $j := .Values.jobs | default dict }}
+{{- $cap := $j.perOrgCap | default dict }}
+{{- $env := dict }}
+{{- range $key, $value := dict "JOBS_BULK_WORKER_CONCURRENCY" $j.bulkWorkerConcurrency "JOBS_PER_ORG_CAP_BULK" $cap.bulk "JOBS_PER_ORG_CAP_QUERY" $cap.query "JOBS_PER_ORG_CAP_PIPELINE" $cap.pipeline "JOB_ORG_DEFER_MS" $j.orgDeferMs }}
+{{- if not (kindIs "invalid" $value) }}
+{{- $_ := set $env $key (toString (int64 $value)) }}
+{{- end }}
+{{- end }}
+{{- range $key := keys $env | sortAlpha }}
+{{- if not (hasKey $.Values.config $key) }}
+{{ $key }}: {{ get $env $key | quote }}
+{{- end }}
+{{- end }}
 {{- end }}

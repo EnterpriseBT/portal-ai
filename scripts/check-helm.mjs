@@ -80,6 +80,203 @@ const BUNDLED_ISSUER_ARGS = [
  */
 const rejectScenarios = [
   {
+    name: "jobs.orgDeferMs past 2147483647 (#1508 review)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-json",
+      'jobs={"orgDeferMs":100000000000000000000}',
+    ],
+    error: /orgDeferMs/,
+  },
+  {
+    name: "jobs.perOrgCap.query=2147483648 (#1508 review)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.query=2147483648",
+    ],
+    error: /query/,
+  },
+  {
+    name: "jobs.bulkWorkerConcurrency=0 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.bulkWorkerConcurrency=0",
+    ],
+    error: /bulkWorkerConcurrency/,
+  },
+  {
+    name: "jobs.bulkWorkerConcurrency=1.5 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.bulkWorkerConcurrency=1.5",
+    ],
+    error: /bulkWorkerConcurrency/,
+  },
+  {
+    name: 'jobs.bulkWorkerConcurrency="2", a string (#1508)',
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "jobs.bulkWorkerConcurrency=2",
+    ],
+    error: /bulkWorkerConcurrency/,
+  },
+  {
+    name: "jobs.perOrgCap.bulk=0 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.bulk=0",
+    ],
+    error: /bulk/,
+  },
+  {
+    name: "jobs.perOrgCap.bulk=1.5 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.bulk=1.5",
+    ],
+    error: /bulk/,
+  },
+  {
+    name: 'jobs.perOrgCap.bulk="2", a string (#1508)',
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "jobs.perOrgCap.bulk=2",
+    ],
+    error: /bulk/,
+  },
+  {
+    name: "jobs.perOrgCap.query=0 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.query=0",
+    ],
+    error: /query/,
+  },
+  {
+    name: "jobs.perOrgCap.query=1.5 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.query=1.5",
+    ],
+    error: /query/,
+  },
+  {
+    name: 'jobs.perOrgCap.query="2", a string (#1508)',
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "jobs.perOrgCap.query=2",
+    ],
+    error: /query/,
+  },
+  {
+    name: "jobs.perOrgCap.pipeline=0 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.pipeline=0",
+    ],
+    error: /pipeline/,
+  },
+  {
+    name: "jobs.perOrgCap.pipeline=1.5 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.perOrgCap.pipeline=1.5",
+    ],
+    error: /pipeline/,
+  },
+  {
+    name: 'jobs.perOrgCap.pipeline="2", a string (#1508)',
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "jobs.perOrgCap.pipeline=2",
+    ],
+    error: /pipeline/,
+  },
+  {
+    name: "jobs.orgDeferMs=0 (#1508)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS, "--set", "jobs.orgDeferMs=0"],
+    error: /orgDeferMs/,
+  },
+  {
+    name: "jobs.orgDeferMs=1.5 (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.orgDeferMs=1.5",
+    ],
+    error: /orgDeferMs/,
+  },
+  {
+    name: 'jobs.orgDeferMs="2", a string (#1508)',
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "jobs.orgDeferMs=2",
+    ],
+    error: /orgDeferMs/,
+  },
+  {
     // #1362: an offered OAuth type without its settings would show Connect
     // and fail partway; the API refuses to start, so the chart refuses first.
     name: "google-sheets offered without its settings (#1362)",
@@ -658,7 +855,97 @@ function egressPolicy(out) {
 }
 const EGRESS_ON = ["--set", "networkPolicy.egress.enabled=true"];
 
+// #1508: the job scheduling settings (#1459), as first-class `jobs.*` values.
+const JOB_KEYS = [
+  "JOBS_BULK_WORKER_CONCURRENCY",
+  "JOBS_PER_ORG_CAP_BULK",
+  "JOBS_PER_ORG_CAP_QUERY",
+  "JOBS_PER_ORG_CAP_PIPELINE",
+  "JOB_ORG_DEFER_MS",
+];
+const JOB_VALUES = {
+  "jobs.bulkWorkerConcurrency": "JOBS_BULK_WORKER_CONCURRENCY",
+  "jobs.perOrgCap.bulk": "JOBS_PER_ORG_CAP_BULK",
+  "jobs.perOrgCap.query": "JOBS_PER_ORG_CAP_QUERY",
+  "jobs.perOrgCap.pipeline": "JOBS_PER_ORG_CAP_PIPELINE",
+  "jobs.orgDeferMs": "JOB_ORG_DEFER_MS",
+};
+
 const scenarios = [
+  {
+    name: "no job settings set (#1508)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS],
+    assertions: [
+      [
+        "renders none, so the app's defaults apply",
+        (out) =>
+          JOB_KEYS.every(
+            (k) =>
+              configValues(out, k).length === 0 &&
+              hookConfigValues(out, k).length === 0
+          ),
+      ],
+    ],
+  },
+  {
+    name: "every job setting set (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...Object.keys(JOB_VALUES).flatMap((v, i) => ["--set", `${v}=${i + 2}`]),
+    ],
+    assertions: [
+      [
+        "renders each into both ConfigMaps, once",
+        (out) =>
+          Object.values(JOB_VALUES).every(
+            (k, i) =>
+              configValues(out, k).join() === String(i + 2) &&
+              hookConfigValues(out, k).join() === String(i + 2)
+          ),
+      ],
+    ],
+  },
+  {
+    name: "a large job setting from a values file (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-json",
+      'jobs={"orgDeferMs":1000000}',
+    ],
+    assertions: [
+      [
+        "renders as a whole number, not 1e+06",
+        (out) => configValues(out, "JOB_ORG_DEFER_MS").join() === "1000000",
+      ],
+    ],
+  },
+  {
+    name: "a job setting in config as well (#1508)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.orgDeferMs=1000",
+      "--set-string",
+      "config.JOB_ORG_DEFER_MS=2000",
+    ],
+    assertions: [
+      [
+        "the config value wins, rendered once",
+        (out) =>
+          configValues(out, "JOB_ORG_DEFER_MS").join() === "2000" &&
+          hookConfigValues(out, "JOB_ORG_DEFER_MS").join() === "2000",
+      ],
+    ],
+  },
   {
     name: "no private-host list by default (#1275)",
     args: ["template", "p", CHART, ...IMAGE_ARGS, ...EGRESS_ON],
