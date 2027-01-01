@@ -544,6 +544,7 @@ Resources:
               - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E8L1ZMHS5OIPS"  # www.portalsai.io
               - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/8b80d573-85ae-44a6-819c-71bc1c778673"  # portalai-prod-frontend-headers
               - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/aa3a4373-b59f-4cba-be78-a6fcde62c2a5"  # portalai-prod-site-headers
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/96025805-ded4-49d1-b395-c9a5b3fc00b8"  # portalai-prod-chart-sandbox-headers (#1507)
 
   # ── dev: invitation email (#1184) ──────────────────────
   # Its own policy because the infra policy above is at IAM's 6144-character
