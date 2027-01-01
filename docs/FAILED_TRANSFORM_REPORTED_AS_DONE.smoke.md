@@ -13,12 +13,14 @@ Run Preflight once. §1 and §2 can then be walked in any order; §3 needs §2's
 | Test | Result |
 |---|---|
 | `apps/api/src/__tests__/prompts/system.prompt.test.ts` › buildSystemPrompt — Response Style wording (#1102) takes a job's outcome from its report, and makes no other change after a failure (#1489) | caught |
+| `apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts` › bulkTransformProcessor — per-target filled and added counts (#1422) keeps a target whose writes all threw, at zero, beside its sibling | caught |
 | `apps/api/src/__tests__/services/portal-started-job.contract.test.ts` › a started bulk job closes the turn, through streamText (#1489) makes no model call after a started job | could not load on old source |
 | `apps/api/src/__tests__/services/portal-started-job.contract.test.ts` › a started bulk job closes the turn, through streamText (#1489) gives the closing step the refusal it has to explain | could not load on old source |
 | `apps/api/src/__tests__/services/portal-started-job.contract.test.ts` › a started bulk job closes the turn, through streamText (#1489) never runs a write the closing step asks for, and ends there | could not load on old source |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives the count and the database's reason, without its code | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) counts several records, and gives a shared reason once | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) says 'to every target' when the job wrote to several, and keeps their counts | caught |
+| `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) names both entities when only the source was filled, and says its writes were saved | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives a key failure's reason once, since its message names the record | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives each target's own reason when both failed to write | caught |
 | `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives at most three reasons, and counts the rest | caught |
@@ -41,7 +43,7 @@ Run Preflight once. §1 and §2 can then be walked in any order; §3 needs §2's
 | `apps/api/src/__tests__/tools/bulk-job-description.test.ts` › bulk tools' descriptions (#1489) bulk_geocode_records says that starting the job ends the turn | caught |
 | `apps/api/src/__tests__/tools/bulk-job-description.test.ts` › bulk tools' descriptions (#1489) bulk_action_start says that starting the job ends the turn | caught |
 
-434 other cases in these files passed on both sources.
+520 other cases in these files passed on both sources.
 
 `apps/api/src/__tests__/prompts/system.prompt.test.ts` › buildSystemPrompt — Response Style wording (#1102) takes a job's outcome from its report, and makes no other change after a failure (#1489), on the old source:
 
@@ -67,6 +69,30 @@ Example — user asks \"what was Q3 revenue?\":·
     The query returned successfully. Q3 revenue was $1.24M, which
     represents a 15% increase over Q2's $1.08M. Here is a summary
 … (21 more lines)
+```
+
+`apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts` › bulkTransformProcessor — per-target filled and added counts (#1422) keeps a target whose writes all threw, at zero, beside its sibling, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 6
++ Received  + 0
+
+@@ -3,12 +3,6 @@
+      "ce-a",
+      "key",
+      2,
+      3,
+    ],
+-   Array [
+-     "ce-b",
+-     "key",
+-     0,
+-     0,
+-   ],
+  ]
+    at Object.<anonymous> (apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts:1862:7)
 ```
 
 `apps/api/src/__tests__/services/portal-started-job.contract.test.ts` › a started bulk job closes the turn, through streamText (#1489) makes no model call after a started job, on the old source:
@@ -120,7 +146,17 @@ Error: expect(received).toMatch(expected)
 
 Expected pattern: /^Failed: 0 of 3 records written to every target\. Reason: /
 Received string:  "Failed: the job did not complete. `\"parcels\"`: 3 filled, 0 added; `\"zones\"`: 0 filled, 0 added."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:356:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:357:20)
+```
+
+`apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) names both entities when only the source was filled, and says its writes were saved, on the old source:
+
+```text
+Error: expect(received).toMatch(expected)
+
+Expected pattern: /^Failed: 0 of 3 records written to every target\./
+Received string:  "Failed: the job did not complete. `\"Places\"`: 3 filled, 0 added; `\"Zones\"`: 0 filled, 0 added."
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:384:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives a key failure's reason once, since its message names the record, on the old source:
@@ -130,7 +166,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "Reason: `\"Record er-1 has no key\"`."
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:371:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:400:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives each target's own reason when both failed to write, on the old source:
@@ -140,7 +176,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "CurvePolygon"
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:385:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:414:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives at most three reasons, and counts the rest, on the old source:
@@ -150,7 +186,7 @@ Error: expect(received).toBe(expected) // Object.is equality
 
 Expected: "Failed: 0 of 6 records written. Reasons: `\"first\"`; `\"second\"`; `\"third\"` (and 2 more)."
 Received: "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:402:20)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:431:20)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) cuts a long reason and keeps its text a quoted value, on the old source:
@@ -160,7 +196,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\""
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:412:18)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:441:18)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) names the code when a failure has no message, on the old source:
@@ -170,7 +206,7 @@ Error: expect(received).toContain(expected) // indexOf
 
 Expected substring: "Reason: `\"TOOL_ERROR\"`."
 Received string:    "Failed: the job did not complete."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:426:7)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:455:7)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) gives a completed job's failures their reason too, on the old source:
@@ -180,7 +216,7 @@ Error: expect(received).toBe(expected) // Object.is equality
 
 Expected: "Done — 1 of 2 records written in 1s. Reason: `\"Timed out\"`."
 Received: "Done — 1 of 2 records written in 1s."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:437:7)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:466:7)
 ```
 
 `apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts` › PortalService.notifyJobTerminal says why records failed (#1489) doesn't double the period of an error that threw, on the old source:
@@ -190,7 +226,7 @@ Error: expect(received).toBe(expected) // Object.is equality
 
 Expected: "Failed: Database error (SQLSTATE XX000). See the server log."
 Received: "Failed: Database error (SQLSTATE XX000). See the server log.."
-    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:448:7)
+    at Object.<anonymous> (apps/api/src/__tests__/services/portal.service.notify-job-terminal.test.ts:477:7)
 ```
 
 `apps/api/src/__tests__/services/portal.service.test.ts` › PortalService getPortal job reports in the replayed history (#1423) replays a report as a user note naming the platform and the job, on the old source:
@@ -363,8 +399,6 @@ Received string:    "Starts a background job applying one action to many rows: d
     at new Promise (<anonymous>)
 ```
 
-**Note on `portal-started-job.contract.test.ts`:** it drives the real `streamText` with helpers this fix adds, so it can't load on the old source and is no part of the proof. The same behaviour is proven through `portal.service.test.ts`.
-
 ## Preflight
 
 ### Environment
@@ -384,7 +418,7 @@ Received string:    "Starts a background job applying one action to many rows: d
   Charlie,Hampton,37.03,-76.35
   ```
 
-- [ ] Import the same CSV again as the entity **Smoke Zones**, using `name` as the record identity, so its `source_id`s are `Alpha`, `Bravo` and `Charlie`
+- [ ] Import the same CSV again as the entity **Smoke Zones**. File upload offers no choice of record identity, so §4 finds its records by their `name` column, not by `source_id`
 - [ ] Add a geometry column **shape** and a text column **notes** to both entities (asking the agent in a portal is fine). Both are empty on every record
 - [ ] Both entities are attached to the Playground station, and the station has the entity management and data query packs
 
@@ -420,7 +454,7 @@ Received string:    "Starts a background job applying one action to many rows: d
 
 ## §4 — Refusals and several targets
 
-- [ ] Prompt: "Run a bulk transform on Smoke Places that sets a column called c_missing to the city." If a job is refused, the agent explains why in the same turn; no card appears
+- [ ] Prompt: "Run a bulk transform on Smoke Places that sets a column called c_absent to the city. Don't add or map any column." No card appears, and the agent explains in the same turn that the column doesn't exist, whether or not it tried the job first. (Without the second sentence the agent adds the column and runs the job)
 - [ ] Prompt: "In one step, start two bulk transforms: one that sets notes on Smoke Places to the city, and one that sets c_missing on Smoke Zones to the city, matched by name. Make both calls even if you expect one to fail." One card appears, and the agent says the other was refused. It doesn't say the started one worked. If the agent won't make both calls in one step, record this step as not walked: the regression proof covers it
 - [ ] Prompt: "Run one bulk transform from Smoke Places with two writes: notes on Smoke Places set to the city, and shape on Smoke Zones, keyed by name, set to ST_GeomFromText('CIRCULARSTRING(0 0,1 1,2 0)', 4326)."
 - [ ] The report says how many records were written **to every target**, gives each entity's own counts, and gives the reason. If `notes` was filled on Smoke Places, the report doesn't imply that nothing was written
