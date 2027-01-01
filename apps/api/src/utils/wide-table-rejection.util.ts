@@ -26,8 +26,8 @@ const DETAIL: Record<
   { one: string; many: string }
 > = {
   [ApiCode.GEOMETRY_INVALID_ON_IMPORT]: {
-    one: "is not a geometry that can be stored (expected a GeoJSON geometry object or null)",
-    many: "are not geometries that can be stored (expected a GeoJSON geometry object or null)",
+    one: "is not a geometry that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)",
+    many: "are not geometries that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)",
   },
   [ApiCode.GIS_SRID_UNSUPPORTED]: {
     one: "uses a coordinate system (SRID) that isn't supported",

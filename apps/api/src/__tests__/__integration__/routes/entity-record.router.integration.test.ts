@@ -3273,6 +3273,74 @@ describe("Entity Record Router — geometry writes (#757)", () => {
     });
   });
 
+  // #1482: PostGIS reads a null coordinate as 0, so each was saved there.
+  describe("a null coordinate", () => {
+    const NULL_POINT = { type: "Point", coordinates: [null, 0] };
+    const NULL_LINE = {
+      type: "LineString",
+      coordinates: [
+        [0, 0],
+        [1, null],
+      ],
+    };
+
+    it("create → 400 naming the field, nothing written", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+
+      const res = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Null", geom: NULL_POINT } });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.GEOMETRY_INVALID_ON_IMPORT);
+      expect(res.body.message).toMatch(/geom/);
+      expect(await countRecords(connectorEntityId)).toBe(0);
+    });
+
+    it("PATCH → 400, the old shape kept", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+      const created = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Pt", geom: POINT } });
+      const id = created.body.payload.record.id;
+
+      const res = await request(app)
+        .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { geom: NULL_LINE } });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.GEOMETRY_INVALID_ON_IMPORT);
+
+      const got = await request(app)
+        .get(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token");
+      expect(got.body.payload.record.normalizedData.geom).toMatchObject(POINT);
+    });
+
+    it("import → 400 naming its sourceId, neither row written", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+      const row = (sourceId: string, geom: unknown) => ({
+        sourceId,
+        checksum: sourceId,
+        data: { name: sourceId },
+        normalizedData: { name: sourceId, geom },
+      });
+
+      const res = await request(app)
+        .post(`${recordsUrl(connectorEntityId)}/import`)
+        .set("Authorization", "Bearer test-token")
+        .send({ records: [row("good-1", POINT), row("bad-1", NULL_LINE)] });
+
+      expect(res.status).toBe(400);
+      expect(res.body.details.rejected).toEqual([
+        expect.objectContaining({ sourceId: "bad-1", fields: ["geom"] }),
+      ]);
+      expect(await countRecords(connectorEntityId)).toBe(0);
+    });
+  });
+
   it("PATCH with a GeoJSON point and with null both succeed", async () => {
     const { connectorEntityId } = await seedGeometryEntity();
     const created = await request(app)

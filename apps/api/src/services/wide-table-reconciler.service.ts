@@ -28,6 +28,7 @@ import { PG_IDENTIFIER_MAX_BYTES } from "@portalai/core/contracts";
 
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { misreadCoordinateSql } from "../utils/geojson-coordinates.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { withEntityLock } from "../db/advisory-lock.util.js";
@@ -827,7 +828,8 @@ export class WideTableReconcilerService {
 
   /**
    * Pre-flight a `json → geometry` conversion (#316): return the `source_id`s
-   * whose stored jsonb value is NOT parseable as GeoJSON. Postgres would abort
+   * whose stored jsonb value is NOT parseable as GeoJSON, or would be stored
+   * with a coordinate read as another number (#1482). Postgres would abort
    * the whole `ALTER … USING` on the first such row with an opaque error, so
    * the route calls this first and refuses the conversion (422) when it's
    * non-empty — no ALTER runs. Evaluated entirely in SQL via the non-throwing
@@ -844,7 +846,8 @@ export class WideTableReconcilerService {
       sql.raw(
         `SELECT source_id FROM ${table} ` +
           `WHERE ${col} IS NOT NULL ` +
-          `AND portal_try_geom_from_geojson(${col}::text) IS NULL`
+          `AND (portal_try_geom_from_geojson(${col}::text) IS NULL ` +
+          `OR ${misreadCoordinateSql(col)})`
       )
     )) as unknown as Array<{ source_id: string }>;
     return rows.map((r) => r.source_id);

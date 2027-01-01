@@ -953,7 +953,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "A record's map shape won't save",
     cause:
-      "A map shape is entered as a GeoJSON geometry. The record form refuses a value that doesn't parse as one, or that has a coordinate that isn't a finite number (such as 1e999), which would otherwise be saved in the wrong place. A transform that writes map shapes is held to the same rule, and a shape it writes must be a point, line or polygon, a multi form of one, or a collection of those: a curved shape is refused, and the transform writes nothing for that batch.",
+      "A map shape is entered as a GeoJSON geometry. The record form refuses a value that doesn't parse as one, or that has a coordinate that isn't a finite number (such as 1e999), which would otherwise be saved in the wrong place. The API refuses a shape with an empty or non-number coordinate too, and saves nothing from that request. A sync or file import skips a record that has one, so it is missing from the records list. Changing a JSON column to a geometry column is refused while any of its values has one. A transform that writes map shapes is held to the same rule, and a shape it writes must be a point, line or polygon, a multi form of one, or a collection of those: a curved shape is refused, and the transform writes nothing for that batch.",
     fix: "Enter a GeoJSON geometry whose coordinates are ordinary numbers, or correct the value at its source. For a transform, have it write straight-edged shapes, for example by converting curves to lines first. Editing a record needs permission to edit the entity's records.",
     related: [{ surface: "glossary", title: "Geometry" }],
     aliases: [

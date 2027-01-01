@@ -26,7 +26,7 @@ What the reader does today, run on a slot database (PostGIS 3.5.4):
 
 ## Decision 1 — the rule
 
-Every coordinate, at any depth and in every member of a collection, must be a JSON number no larger than 2^63 in either direction. Anything else is refused. The limit is far beyond any real coordinate; past it, the reader can return the wrong number. Empty shapes are still accepted.
+Every coordinate, in every member of a collection, must be a JSON number no larger than 2^63 in either direction, nested as deep as its shape's type puts it. Anything else is refused. (Nesting matters: a point given as `[[1,2],[3,4]]` holds only numbers, yet is saved at 0 today.) The limit is far beyond any real coordinate; past it, the reader can return the wrong number. Empty shapes are still accepted.
 
 **This also refuses number-like text such as `"5"`,** which is read correctly today. The ticket asks for it, GeoJSON doesn't allow it, and the record form already refuses it. The cost: a connector that sends coordinates as text would have those rows skipped and reported on its next sync.
 
@@ -65,5 +65,6 @@ Slot 3: web on http://localhost:3030, API on :3031. Use an entity with a map-sha
 
 ## Out of scope
 
+- Telling the user which rows a file import skipped. `layout-plan-commit.service.ts` and `record-import.util.ts` ignore the audit's rejections for every kind of invalid shape, and a REST sync only logs and counts them. That gap is older than this ticket and needs its own.
 - Shapes already saved at 0: a 0 left by this bug can't be told from a real one.
 - Limiting coordinates to valid longitude and latitude. Other coordinate systems use larger numbers before they are converted.
