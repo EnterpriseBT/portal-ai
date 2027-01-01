@@ -13,7 +13,7 @@ import type { WideTableRejection } from "../db/repositories/wide-table.repositor
 type Data = Record<string, unknown>;
 
 /** The value the normalizer reads for a mapping: `normalizedKey` first. */
-function sourceValue(m: MappingWithColumnDef, input: Data): unknown {
+export function sourceValue(m: MappingWithColumnDef, input: Data): unknown {
   return m.normalizedKey in input
     ? input[m.normalizedKey]
     : m.sourceField in input

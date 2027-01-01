@@ -1,6 +1,6 @@
 import { DbService } from "./db.service.js";
 import { NormalizationService } from "./normalization.service.js";
-import { RecordWriteService } from "./record-write.service.js";
+import { RecordWriteService, sourceValue } from "./record-write.service.js";
 import { wideTableStatementCache } from "./wide-table-statement.cache.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 
@@ -26,7 +26,7 @@ export class RecordBatchWriteService {
    * mappings read once, in `tx`. A value that fails validation is saved with
    * the record marked invalid (`invalid` lists them), as a single edit saves
    * it; a geometry the normalizer can't parse refuses the whole call with
-   * #757's 400. A geometry field no patch names keeps its stored shape and
+   * #757's 400. A geometry field no patch changes keeps its stored shape and
    * isn't audited again (#1482), so a shape saved before a rule refused it
    * doesn't block an edit to another field. A record that isn't a live record of this entity is in
    * `missing` and untouched. Patches for one record apply in order.
@@ -65,19 +65,26 @@ export class RecordBatchWriteService {
     const geometryMappings = mappings.filter(
       (m) => m.columnDefinition?.type === "geometry"
     );
-    const untouchedGeometry = (recordId: string): Set<string> => {
+    // Named, or its source value replaced: two fields can read one source, so
+    // the patch's keys alone don't say which shapes it changes. The merge
+    // keeps the reference of a value it doesn't replace.
+    const untouchedGeometry = (row: (typeof rows)[number], data: Data) => {
       const named = new Set(
         patches
-          .filter((p) => p.recordId === recordId)
+          .filter((p) => p.recordId === row.id)
           .flatMap(({ patch }) => [
             ...Object.keys(patch.data ?? {}),
             ...Object.keys(patch.normalizedData ?? {}),
           ])
       );
+      const stored = (row.data ?? {}) as Data;
       return new Set(
         geometryMappings
           .filter(
-            (m) => !named.has(m.normalizedKey) && !named.has(m.sourceField)
+            (m) =>
+              !named.has(m.normalizedKey) &&
+              !named.has(m.sourceField) &&
+              sourceValue(m, stored) === sourceValue(m, data)
           )
           .map((m) => m.normalizedKey)
       );
@@ -104,7 +111,7 @@ export class RecordBatchWriteService {
       await DbService.repository.wideTable.updateMany(
         connectorEntityId,
         merged.map((m, i) => {
-          const untouched = untouchedGeometry(m.row.id);
+          const untouched = untouchedGeometry(m.row, m.data);
           return {
             entityRecordId: m.row.id,
             normalizedData: Object.fromEntries(

@@ -81,9 +81,9 @@ describe("toGeoJsonCandidate", () => {
     });
   });
 
-  // #1482: an empty height or measure is normal in ArcGIS data, and the
-  // position is still right.
-  it("drops an ArcGIS height that isn't a number, and keeps one that is", () => {
+  // #1482: as for a point. A wide column holds no height, and an empty one,
+  // normal in ArcGIS data, would have the audit refuse the row.
+  it("drops ArcGIS heights and measures, empty or not", () => {
     expect(
       toGeoJsonCandidate({
         paths: [
@@ -99,7 +99,7 @@ describe("toGeoJsonCandidate", () => {
       coordinates: [
         [0, 0],
         [1, 1],
-        [2, 2, 7],
+        [2, 2],
       ],
     });
     expect(

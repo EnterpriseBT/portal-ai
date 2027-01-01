@@ -37,9 +37,9 @@ Every coordinate, in every member of a collection, must be a JSON number no larg
 
 **Decision: B.** No migration. The rule exists twice, so both are tested against one shared list of good and bad shapes.
 
-**ArcGIS heights.** A null or `"NaN"` height or measure is normal in ArcGIS data and the position is still right, so the ArcGIS reader drops it instead of the row being refused.
+**ArcGIS heights.** A null or `"NaN"` height or measure is normal in ArcGIS data and the position is still right, so the ArcGIS reader now keeps only X and Y for lines and polygons, as it already did for points. A map-shape column can't hold a height anyway.
 
-**Records already saved with a bad shape.** An edit rewrites every column, so the new rule would block renaming such a record. `RecordBatchWriteService.patchMany` now leaves a geometry field the edit doesn't name as it is.
+**Records already saved with a bad shape.** An edit rewrites every column, so the new rule would block renaming such a record. `RecordBatchWriteService.patchMany` now leaves a geometry field the edit doesn't change as it is.
 
 **Conversion outcome.** The ticket says a bad value is "left empty and reported". The existing behaviour for unreadable shapes is to refuse the whole conversion and name the rows, and nothing is changed. This design uses that, since it loses no data.
 
@@ -71,5 +71,6 @@ Slot 3: web on http://localhost:3030, API on :3031. Use an entity with a map-sha
 ## Out of scope
 
 - Telling the user which rows a file import skipped. `layout-plan-commit.service.ts` and `record-import.util.ts` ignore the audit's rejections for every kind of invalid shape, and a REST sync only logs and counts them. That gap is older than this ticket and needs its own.
+- GeoJSON shapes with a real height (`[1,2,3]`). The column can't hold one, so the write fails with a server error, on `main` too. It needs its own ticket.
 - Shapes already saved at 0: a 0 left by this bug can't be told from a real one.
 - Limiting coordinates to valid longitude and latitude. Other coordinate systems use larger numbers before they are converted.
