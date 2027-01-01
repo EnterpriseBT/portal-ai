@@ -245,7 +245,8 @@ function failedOutcome(terminal: {
 /**
  * #1489: says a failed job's counted writes were saved. Beside "0 of 3
  * records written to every target" the model took the counts as rolled back,
- * and told the user nothing was written.
+ * and told the user nothing was written. It claims only the counted records,
+ * since a target that took some writes can have refused others.
  */
 function keptWrites(
   writesByTarget: BulkTransformTargetWrites[] | undefined
@@ -255,7 +256,7 @@ function keptWrites(
   if (targets.length < 2 || kept.length === 0) return [];
   const names = kept.map((w) => quotedLabel(w.targetLabel)).join(", ");
   return [
-    `Each target is written separately, so the writes to ${names} were saved.`,
+    `Each target is written separately, so the records counted as filled or added on ${names} were saved.`,
   ];
 }
 

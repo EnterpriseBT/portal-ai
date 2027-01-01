@@ -384,8 +384,31 @@ describe("PortalService.notifyJobTerminal says why records failed (#1489)", () =
     expect(report).toMatch(/^Failed: 0 of 3 records written to every target\./);
     expect(report).toContain(
       '`"Places"`: 3 filled, 0 added; `"Zones"`: 0 filled, 0 added. ' +
-        'Each target is written separately, so the writes to `"Places"` were saved.'
+        'Each target is written separately, so the records counted as filled or added on `"Places"` were saved.'
     );
+  });
+
+  // Two batches, each refused by a different target: no record reached both.
+  it("claims only the counted records when every target took some and refused others", async () => {
+    const target = (id: string, targetLabel: string) => ({
+      targetConnectorEntityId: id,
+      targetLabel,
+      matchedBy: "key" as const,
+      recordsFilled: 500,
+      recordsAdded: 0,
+    });
+    const report = await reportFor({
+      recordsProcessed: 1000,
+      recordsFailed: 1000,
+      writesByTarget: [target("ce-a", "A"), target("ce-b", "B")],
+    });
+    expect(report).toMatch(
+      /^Failed: 0 of 1000 records written to every target\./
+    );
+    expect(report).toContain(
+      'the records counted as filled or added on `"A"`, `"B"` were saved.'
+    );
+    expect(report).not.toContain("the writes to");
   });
 
   it("gives a key failure's reason once, since its message names the record", async () => {
