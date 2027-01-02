@@ -218,44 +218,6 @@ async function candidatesForRegion(
         rationale: `Column ${c} has unique, non-empty values for every record.`,
       });
     }
-
-    // Composite candidate — first 2 columns that together are unique.
-    if (out.length === 0 && bounds.endCol - bounds.startCol >= 1) {
-      for (let c1 = bounds.startCol; c1 < bounds.endCol; c1++) {
-        for (let c2 = c1 + 1; c2 <= bounds.endCol; c2++) {
-          const v1 = collectDataValuesInColumn(
-            sheet,
-            c1,
-            headerRow,
-            bounds.endRow
-          );
-          const v2 = collectDataValuesInColumn(
-            sheet,
-            c2,
-            headerRow,
-            bounds.endRow
-          );
-          const pairs = v1.map((v, i) => `${v}||${v2[i] ?? ""}`);
-          if (isUnique(pairs)) {
-            out.push({
-              strategy: {
-                kind: "composite",
-                sourceLocators: [
-                  { kind: "column", sheet: sheetName, col: c1 },
-                  { kind: "column", sheet: sheetName, col: c2 },
-                ],
-                joiner: "|",
-                confidence: 0.55,
-              },
-              score: 0.55,
-              rationale: `Columns ${c1}+${c2} together produce unique row keys.`,
-            });
-            break;
-          }
-        }
-        if (out.length > 0) break;
-      }
-    }
   } else if (recAxis === "column") {
     // Records-are-columns: scan rows for uniqueness; identity locator
     // points at a row.
@@ -285,44 +247,6 @@ async function candidatesForRegion(
         rationale: `Row ${r} has unique, non-empty values for every record.`,
       });
     }
-
-    // Composite candidate — first 2 rows that together are unique.
-    if (out.length === 0 && bounds.endRow - bounds.startRow >= 1) {
-      for (let r1 = bounds.startRow; r1 < bounds.endRow; r1++) {
-        for (let r2 = r1 + 1; r2 <= bounds.endRow; r2++) {
-          const v1 = collectDataValuesInRow(
-            sheet,
-            r1,
-            headerCol,
-            bounds.endCol
-          );
-          const v2 = collectDataValuesInRow(
-            sheet,
-            r2,
-            headerCol,
-            bounds.endCol
-          );
-          const pairs = v1.map((v, i) => `${v}||${v2[i] ?? ""}`);
-          if (isUnique(pairs)) {
-            out.push({
-              strategy: {
-                kind: "composite",
-                sourceLocators: [
-                  { kind: "row", sheet: sheetName, row: r1 },
-                  { kind: "row", sheet: sheetName, row: r2 },
-                ],
-                joiner: "|",
-                confidence: 0.55,
-              },
-              score: 0.55,
-              rationale: `Rows ${r1}+${r2} together produce unique column keys.`,
-            });
-            break;
-          }
-        }
-        if (out.length > 0) break;
-      }
-    }
   }
 
   out.push({
@@ -337,9 +261,11 @@ async function candidatesForRegion(
 }
 
 /**
- * Stage 3 — populate `identityCandidates` per region. Prefers single unique
- * column > composite 2-column key > rowPosition fallback. `rowPosition`
- * warning emission happens in `score-and-warn`.
+ * Stage 3 — populate `identityCandidates` per region. Prefers a single
+ * unique column over the rowPosition fallback. Pairs of columns aren't
+ * searched: no later stage uses one, and the search blocked the API for over
+ * a minute on a large sheet (#1492). `rowPosition` warning emission happens
+ * in `score-and-warn`.
  *
  * Async because the data-value walks (`collectDataValuesInColumn` /
  * `collectDataValuesInRow`) read cells inside the region's bounds — a

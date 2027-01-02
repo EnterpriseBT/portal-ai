@@ -170,7 +170,9 @@ export async function detectHeaders(
     for (const axis of region.headerAxes) {
       const candidates = candidatesForAxis(region, sheet, axis);
       if (candidates.length === 0) problems.push(noHeaderProblem(region, axis));
-      merged.push(...candidates);
+      // Appended one at a time: a spread passes one argument per row and
+      // overflows the stack on a very large region (#1492).
+      for (const candidate of candidates) merged.push(candidate);
     }
     next.set(region.id, merged);
   }
