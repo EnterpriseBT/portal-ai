@@ -564,6 +564,23 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect:
       "troubleshooting:commit-says-an-entity-key-is-already-used-by-another-connector",
   },
+  // #1484: the create dialogs' refusal, in its own words and the user's.
+  {
+    query: "key already exists",
+    expect:
+      "troubleshooting:creating-an-entity-or-column-definition-says-the-key-is-already-used",
+  },
+  {
+    query:
+      'Your organization already has a column definition with the key "customer_name"',
+    expect:
+      "troubleshooting:creating-an-entity-or-column-definition-says-the-key-is-already-used",
+  },
+  {
+    query: "can't create a column definition, key taken",
+    expect:
+      "troubleshooting:creating-an-entity-or-column-definition-says-the-key-is-already-used",
+  },
 ];
 
 /** Queries nothing in the help content covers: each must return no match. */

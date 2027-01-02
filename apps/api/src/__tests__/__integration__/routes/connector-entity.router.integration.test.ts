@@ -906,6 +906,143 @@ describe("Connector Entity Router", () => {
     });
   });
 
+  describe("POST /api/connector-entities — a key already in use (#1484)", () => {
+    it("answers 409 naming the connector that holds the key, and writes nothing", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const holder = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId,
+        { name: "CRM export" }
+      );
+      const target = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId
+      );
+      await (db as ReturnType<typeof drizzle>).insert(connectorEntities).values(
+        createConnEntity(organizationId, holder.connectorInstanceId, {
+          key: "customers",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/connector-entities")
+        .set("Authorization", "Bearer test-token")
+        .send({
+          connectorInstanceId: target.connectorInstanceId,
+          key: "customers",
+          label: "Customers",
+        });
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.CONNECTOR_ENTITY_KEY_CONFLICT);
+      expect(res.body.message).toBe(
+        'The key "customers" is already used by an entity on the connector "CRM export". Choose another key.'
+      );
+      expect(res.body.details).toEqual({
+        key: "customers",
+        conflictingConnectorInstanceId: holder.connectorInstanceId,
+        conflictingConnectorName: "CRM export",
+      });
+      const onTarget = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(connectorEntities)
+        .where(
+          eq(connectorEntities.connectorInstanceId, target.connectorInstanceId)
+        );
+      expect(onTarget).toHaveLength(0);
+    });
+
+    it("answers 409 when the key is held on the same connector", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const { connectorInstanceId } = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId
+      );
+      await (db as ReturnType<typeof drizzle>).insert(connectorEntities).values(
+        createConnEntity(organizationId, connectorInstanceId, {
+          key: "customers",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/connector-entities")
+        .set("Authorization", "Bearer test-token")
+        .send({ connectorInstanceId, key: "customers", label: "Customers" });
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.CONNECTOR_ENTITY_KEY_CONFLICT);
+      expect(res.body.details.conflictingConnectorInstanceId).toBe(
+        connectorInstanceId
+      );
+    });
+
+    it("lets a deleted entity's key be used again", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const { connectorInstanceId } = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId
+      );
+      await (db as ReturnType<typeof drizzle>).insert(connectorEntities).values(
+        createConnEntity(organizationId, connectorInstanceId, {
+          key: "customers",
+          deleted: now,
+          deletedBy: "SYSTEM_TEST",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/connector-entities")
+        .set("Authorization", "Bearer test-token")
+        .send({ connectorInstanceId, key: "customers", label: "Customers" });
+
+      expect(res.status).toBe(201);
+    });
+
+    it("allows a key another organization uses", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const { connectorInstanceId } = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        organizationId
+      );
+      const other = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        "auth0|ci-dup-other"
+      );
+      const otherInst = await seedConnectorInstance(
+        db as ReturnType<typeof drizzle>,
+        other.organizationId
+      );
+      await (db as ReturnType<typeof drizzle>)
+        .insert(connectorEntities)
+        .values(
+          createConnEntity(
+            other.organizationId,
+            otherInst.connectorInstanceId,
+            { key: "customers" }
+          ) as never
+        );
+
+      const res = await request(app)
+        .post("/api/connector-entities")
+        .set("Authorization", "Bearer test-token")
+        .send({ connectorInstanceId, key: "customers", label: "Customers" });
+
+      expect(res.status).toBe(201);
+    });
+  });
+
   describe("POST /api/connector-entities/keys-in-use (#1480)", () => {
     it("returns the keys in use in the caller's organization, with their connector's name", async () => {
       const { organizationId } = await seedUserAndOrg(

@@ -35,3 +35,19 @@ export function unwrapPgError(err: unknown): PgErrorInfo {
 export function isPgDataException(err: unknown): boolean {
   return unwrapPgError(err).code?.startsWith("22") ?? false;
 }
+
+/**
+ * #1484: a `23505` unique violation on the named constraint or index, raw or
+ * wrapped by Drizzle. The driver sets `constraint_name`; the index name is
+ * also in the message, which a wrapper that drops fields still carries.
+ */
+export function isPgUniqueViolation(err: unknown, constraint: string): boolean {
+  const { code, message } = unwrapPgError(err);
+  if (code !== "23505") return false;
+  const cause = (err as { cause?: unknown } | undefined)?.cause;
+  const inner = (cause ?? err) as { constraint_name?: unknown };
+  return (
+    inner.constraint_name === constraint ||
+    (message?.includes(constraint) ?? false)
+  );
+}

@@ -44,10 +44,40 @@ import { entityRecordRouter } from "./entity-record.router.js";
 import { createTagAssignmentRouter } from "./tag-assignment.router.js";
 
 import { ilikeContains } from "../utils/filter-sql.util.js";
+import { isPgUniqueViolation } from "../utils/pg-error.util.js";
 import type { Request } from "../types/request.js";
 import { TagAssignmentService } from "../services/tag-assignment.service.js";
 
 const logger = createLogger({ module: "connector-entity" });
+
+/**
+ * #1484: the 409 for a create that hit the org-unique key index, naming the
+ * connector whose entity holds the key (object names aren't sensitive). The
+ * holder can be gone by the time we look; the message then names none.
+ */
+async function entityKeyConflict(
+  organizationId: string,
+  key: string
+): Promise<ApiError> {
+  const [holder] = await DbService.repository.connectorEntities.findKeysInUse(
+    organizationId,
+    [key]
+  );
+  return new ApiError(
+    409,
+    ApiCode.CONNECTOR_ENTITY_KEY_CONFLICT,
+    holder
+      ? `The key "${key}" is already used by an entity on the connector "${holder.connectorName}". Choose another key.`
+      : `Your organization already has an entity with the key "${key}". Choose another key.`,
+    holder
+      ? {
+          key,
+          conflictingConnectorInstanceId: holder.connectorInstanceId,
+          conflictingConnectorName: holder.connectorName,
+        }
+      : { key }
+  );
+}
 
 export const connectorEntityRouter = Router();
 
@@ -682,6 +712,12 @@ connectorEntityRouter.post(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: CONNECTOR_ENTITY_KEY_CONFLICT, the organization already has an entity with this key; details name the connector that holds it (#1484)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  *       500:
  *         description: Internal server error
  *         content:
@@ -741,8 +777,12 @@ connectorEntityRouter.post(
         { kind: "connectorInstance", id: parsed.data.connectorInstanceId },
         { organizationId },
         (tx) => DbService.repository.connectorEntities.create(model.parse(), tx)
-      ).catch((error) => {
+      ).catch(async (error) => {
         if (error instanceof ApiError) throw error;
+        // #1484: the org-unique key index is the one check; no pre-lookup.
+        if (isPgUniqueViolation(error, "connector_entities_org_key_unique")) {
+          throw await entityKeyConflict(organizationId, parsed.data.key);
+        }
         throw new ApiError(
           500,
           ApiCode.CONNECTOR_ENTITY_CREATE_FAILED,

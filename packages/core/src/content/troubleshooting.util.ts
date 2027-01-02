@@ -305,6 +305,26 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "can't commit layout plan",
     ],
   },
+  // #1484: creating one by hand with a key the organization already uses.
+  {
+    symptom:
+      "Creating an entity or column definition says the key is already used",
+    cause:
+      "Keys are unique in your organization: no two entities share one, across every connector, and no two column definitions do. For an entity, the message names the connector whose entity holds the key. A deleted entity's or column definition's key is free to use again.",
+    fix: "Choose another key and create it again. To find what holds the key, search for it on the Entities or Column Definitions page.",
+    related: [
+      { surface: "glossary", title: "Connector Entity" },
+      { surface: "glossary", title: "Column Definition" },
+    ],
+    aliases: [
+      "key already exists",
+      "key taken",
+      "key already used",
+      "duplicate key",
+      "duplicate column definition key",
+      "can't create entity",
+    ],
+  },
   {
     symptom: "It says “You don’t have permission to …”",
     cause:
