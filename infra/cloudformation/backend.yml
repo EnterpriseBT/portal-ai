@@ -50,11 +50,13 @@ Parameters:
     Type: Number
     Default: 2
     MinValue: 1
+    MaxValue: 2147483647
     Description: How many bulk-class jobs (bulk transform, geocode, action) each API task runs at once, on the worker of their own (#1459). Syncs, imports, queries and system jobs run on a separate worker at 2. app-dev states 1 (half of prod's CPU on one task); prod keeps the default.
   JobsPerOrgCapPipeline:
     Type: Number
     Default: 1
     MinValue: 1
+    MaxValue: 2147483647
     Description: How many syncs, imports and system jobs one organization may run at once across every task (#1459). A job over the cap waits until one of the organization's own finishes. Keep it below the fleet's pipeline slots (2 per task) so other organizations always have one; prod states 2.
   ImageTag:
     Type: String

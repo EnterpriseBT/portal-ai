@@ -26,10 +26,18 @@ const CAP_SETTING: Record<
 };
 
 /**
+ * The largest value any job scheduling setting may take (#1515): the Helm
+ * chart's bound (#1508). Past it, a defer interval would hold a job back
+ * for good and a cap would lift silently.
+ */
+const JOB_SETTING_MAX = 2_147_483_647;
+
+/**
  * Refuse to boot on a job scheduling setting the workers can't run with
  * (#1459). A bulk worker concurrency of 0, a negative or a fraction would
  * start a worker that takes no jobs; a cap below 1 would admit no job of
  * its kind at all; a defer interval below 1 ms would re-check in a loop.
+ * Each must also be at most 2147483647 (#1515).
  */
 export function assertJobSchedulingConfig(
   config: JobSchedulingConfig = environment
@@ -42,9 +50,9 @@ export function assertJobSchedulingConfig(
     "JOB_ORG_DEFER_MS",
   ] as const) {
     const value = config[name];
-    if (!Number.isInteger(value) || value < 1) {
+    if (!Number.isInteger(value) || value < 1 || value > JOB_SETTING_MAX) {
       throw new Error(
-        `${name} must be a whole number of at least 1 (got ${String(value)})`
+        `${name} must be a whole number from 1 to ${JOB_SETTING_MAX} (got ${String(value)})`
       );
     }
   }

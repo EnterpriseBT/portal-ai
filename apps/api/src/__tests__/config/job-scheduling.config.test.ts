@@ -56,6 +56,38 @@ describe("assertJobSchedulingConfig (#1459)", () => {
       ).toThrow(new RegExp(name));
     }
   });
+
+  // #1515: the Helm chart's bound (#1508). A huge JOB_ORG_DEFER_MS would
+  // hold a job back for good; a huge cap would lift it silently.
+  it.each([
+    "JOBS_BULK_WORKER_CONCURRENCY",
+    "JOBS_PER_ORG_CAP_BULK",
+    "JOBS_PER_ORG_CAP_QUERY",
+    "JOBS_PER_ORG_CAP_PIPELINE",
+    "JOB_ORG_DEFER_MS",
+  ] as const)("#1515: refuses a %s above 2147483647", (name) => {
+    for (const value of [2_147_483_648, 1e20]) {
+      expect(() =>
+        assertJobSchedulingConfig({ ...DEFAULTS, [name]: value })
+      ).toThrow(
+        new RegExp(
+          `${name} must be a whole number from 1 to 2147483647 \\(got ${String(value)}\\)`
+        )
+      );
+    }
+  });
+
+  it.each([
+    "JOBS_BULK_WORKER_CONCURRENCY",
+    "JOBS_PER_ORG_CAP_BULK",
+    "JOBS_PER_ORG_CAP_QUERY",
+    "JOBS_PER_ORG_CAP_PIPELINE",
+    "JOB_ORG_DEFER_MS",
+  ] as const)("#1515: accepts a %s of 2147483647", (name) => {
+    expect(() =>
+      assertJobSchedulingConfig({ ...DEFAULTS, [name]: 2_147_483_647 })
+    ).not.toThrow();
+  });
 });
 
 describe("orgJobCap (#1459)", () => {
