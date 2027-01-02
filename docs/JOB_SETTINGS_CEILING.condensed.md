@@ -51,6 +51,7 @@ Then `npm run lint`, `npm run type-check` in `apps/api`, `npm run format:check`,
 | `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_QUERY above 2147483647 | caught |
 | `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_PIPELINE above 2147483647 | caught |
 | `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOB_ORG_DEFER_MS above 2147483647 | caught |
+| `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOB_ORG_DEFER_MS above an hour | caught |
 
 16 other cases in these files passed on both sources.
 
@@ -111,10 +112,23 @@ Received function did not throw
 ```text
 Error: expect(received).toThrow(expected)
 
-Expected pattern: /JOB_ORG_DEFER_MS must be a whole number from 1 to 2147483647 \(got 2147483648\)/
+Expected pattern: /JOB_ORG_DEFER_MS must be a whole number from 1 to 3600000 \(got 2147483648\)/
 
 Received function did not throw
     at apps/api/src/__tests__/config/job-scheduling.config.test.ts:72:9
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOB_ORG_DEFER_MS above an hour, on the old source:
+
+```text
+Error: expect(received).toThrow(expected)
+
+Expected pattern: /JOB_ORG_DEFER_MS must be a whole number from 1 to 3600000 \(got 3600001\)/
+
+Received function did not throw
+    at Object.<anonymous> (apps/api/src/__tests__/config/job-scheduling.config.test.ts:86:9)
     at new Promise (<anonymous>)
     at processTicksAndRejections (node:internal/process/task_queues:103:5)
 ```
