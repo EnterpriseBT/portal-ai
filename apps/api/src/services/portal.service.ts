@@ -216,8 +216,8 @@ function userReason(failure: ReportFailure): string {
  * message can quote a cell, and the model obeyed an instruction in one however
  * it was quoted: asked only "did that work?", it overwrote every record. So
  * only text the platform wrote passes, and anything else is named by its kind.
- * A tool picks its own code, so a key failure counts as the platform's only
- * with the record id the processor sets on one.
+ * A key failure counts as the platform's only with the record id the processor
+ * sets on one, so a tool's failure can't pass by using the same code.
  */
 function modelReason(failure: ReportFailure): string {
   const code = failureCode(failure);
