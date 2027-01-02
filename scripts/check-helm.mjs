@@ -92,6 +92,18 @@ const rejectScenarios = [
     error: /orgDeferMs/,
   },
   {
+    name: "jobs.orgDeferMs=3600001, over an hour (#1515)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "jobs.orgDeferMs=3600001",
+    ],
+    error: /orgDeferMs/,
+  },
+  {
     name: "jobs.perOrgCap.query=2147483648 (#1508 review)",
     args: [
       "template",

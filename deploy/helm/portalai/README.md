@@ -170,7 +170,7 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `outbound.allowedPrivateHosts` | `[]` | Private hosts and ranges, with ports, that REST connections and webhook toolpacks may reach (#1275): `host[:port\|:*]`, `ipv4[/prefix][:port\|:*]` or `[ipv6[/prefix]][:port\|:*]`; no port means 80 and 443. A range must lie in private space (IPv6 /32 or narrower); a bad entry refuses to start, and cloud metadata addresses stay refused whatever the list says. Install-wide; set it here, not in `config`. See *Private hosts* under *Egress*. |
 | `jobs.bulkWorkerConcurrency` | `null` (2) | `JOBS_BULK_WORKER_CONCURRENCY` (#1459): how many bulk jobs (bulk transform, geocode, bulk action) each API replica runs at once, on a worker of their own. Unset keeps the API's default, shown in brackets. See *Job limits* below. |
 | `jobs.perOrgCap.bulk` / `.query` / `.pipeline` | `null` (1 / 3 / 1) | `JOBS_PER_ORG_CAP_BULK` / `_QUERY` / `_PIPELINE`: how many jobs of each kind one organization may run at once, across every replica. Bulk jobs, the agent's SQL queries, and syncs, imports and system jobs. |
-| `jobs.orgDeferMs` | `null` (5000) | `JOB_ORG_DEFER_MS`: how often a job held back by its organization's cap is checked again, in milliseconds. |
+| `jobs.orgDeferMs` | `null` (5000) | `JOB_ORG_DEFER_MS`: how often a job held back by its organization's cap is checked again, in milliseconds, at most 3600000 (an hour). |
 | `email.provider` | `""` | Invitation email (#1184): `""`/`off` sends none (invitations are shared by copying their link), `smtp` sends through your relay, `ses` through Amazon SES with the pod's AWS credentials. |
 | `email.from` | `""` | The From address, required with a provider. |
 | `email.fromName` | `""` | The display name on the From line; empty means "Portals AI". |
@@ -422,7 +422,8 @@ OpenAI-compatible server).
   in-cluster). Production points at managed services through the
   `enabled: false` toggles: managed PostGIS, Redis and S3.
 - **Job limits (#1459).** Each `jobs.*` value must be a whole number from 1
-  to 2147483647: `helm install` refuses anything else, as the API refuses to start
+  to 2147483647, and `jobs.orgDeferMs` at most 3600000 (an hour: a held-back
+  job keeps its data read-only while it waits): `helm install` refuses anything else, as the API refuses to start
   with it, and a key set in `config` wins. The per-organization caps are
   checked in the database, so they count across every API replica: raising
   `api.replicaCount` doesn't let one organization run more at once. The bulk

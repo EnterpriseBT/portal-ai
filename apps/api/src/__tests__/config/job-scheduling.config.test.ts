@@ -56,6 +56,57 @@ describe("assertJobSchedulingConfig (#1459)", () => {
       ).toThrow(new RegExp(name));
     }
   });
+
+  // #1515: the Helm chart's bound (#1508). A huge JOB_ORG_DEFER_MS would
+  // hold a job back for good; a huge cap would lift it silently.
+  it.each([
+    "JOBS_BULK_WORKER_CONCURRENCY",
+    "JOBS_PER_ORG_CAP_BULK",
+    "JOBS_PER_ORG_CAP_QUERY",
+    "JOBS_PER_ORG_CAP_PIPELINE",
+    "JOB_ORG_DEFER_MS",
+  ] as const)("#1515: refuses a %s above 2147483647", (name) => {
+    for (const value of [2_147_483_648, 1e20]) {
+      expect(() =>
+        assertJobSchedulingConfig({ ...DEFAULTS, [name]: value })
+      ).toThrow(
+        new RegExp(
+          `${name} must be a whole number from 1 to ${name === "JOB_ORG_DEFER_MS" ? 3_600_000 : 2_147_483_647} \\(got ${String(value)}\\)`
+        )
+      );
+    }
+  });
+
+  // #1515 review: a defer of weeks would hold a job, and its data locks,
+  // for weeks; the stranded sweep leaves a held-back job alone.
+  it("#1515: refuses a JOB_ORG_DEFER_MS above an hour", () => {
+    for (const value of [3_600_001, 2_147_483_647]) {
+      expect(() =>
+        assertJobSchedulingConfig({ ...DEFAULTS, JOB_ORG_DEFER_MS: value })
+      ).toThrow(
+        new RegExp(
+          `JOB_ORG_DEFER_MS must be a whole number from 1 to 3600000 \\(got ${value}\\)`
+        )
+      );
+    }
+  });
+
+  it("#1515: accepts a JOB_ORG_DEFER_MS of an hour", () => {
+    expect(() =>
+      assertJobSchedulingConfig({ ...DEFAULTS, JOB_ORG_DEFER_MS: 3_600_000 })
+    ).not.toThrow();
+  });
+
+  it.each([
+    "JOBS_BULK_WORKER_CONCURRENCY",
+    "JOBS_PER_ORG_CAP_BULK",
+    "JOBS_PER_ORG_CAP_QUERY",
+    "JOBS_PER_ORG_CAP_PIPELINE",
+  ] as const)("#1515: accepts a %s of 2147483647", (name) => {
+    expect(() =>
+      assertJobSchedulingConfig({ ...DEFAULTS, [name]: 2_147_483_647 })
+    ).not.toThrow();
+  });
 });
 
 describe("orgJobCap (#1459)", () => {
