@@ -34,6 +34,19 @@ function isCoordinateArray(value: unknown): boolean {
   return Array.isArray(value);
 }
 
+/**
+ * Esri `rings` or `paths` as X and Y alone (#1482), as the point branch reads
+ * them. A wide column holds no height, and an empty Z or M, normal in ArcGIS
+ * data, would have the audit refuse a row whose position is right.
+ */
+function withoutHeights(lines: unknown[]): unknown[] {
+  return lines.map((line) =>
+    Array.isArray(line)
+      ? line.map((pos: unknown) => (Array.isArray(pos) ? pos.slice(0, 2) : pos))
+      : line
+  );
+}
+
 /** Ring is a closed sequence of [x, y] positions. */
 type Ring = number[][];
 
@@ -128,12 +141,12 @@ export function toGeoJsonCandidate(value: unknown): unknown | null {
 
   // ArcGIS polygon — group rings into Polygon / MultiPolygon by orientation.
   if (Array.isArray(value.rings)) {
-    return esriRingsToGeoJson(value.rings);
+    return esriRingsToGeoJson(withoutHeights(value.rings));
   }
 
   // ArcGIS polyline — one path is a LineString; many paths a MultiLineString.
   if (Array.isArray(value.paths)) {
-    const paths = value.paths as unknown[];
+    const paths = withoutHeights(value.paths);
     if (paths.length === 1) {
       return { type: "LineString", coordinates: paths[0] };
     }

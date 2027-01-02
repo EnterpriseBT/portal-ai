@@ -756,7 +756,7 @@ export class WideTableRepository {
           reason:
             code === ApiCode.GIS_SRID_UNSUPPORTED
               ? `${ApiCode.GIS_SRID_UNSUPPORTED}: source SRID is not in spatial_ref_sys; the row was not written`
-              : `${ApiCode.GEOMETRY_INVALID_ON_IMPORT}: geometry was unparseable and the row was not written`,
+              : `${ApiCode.GEOMETRY_INVALID_ON_IMPORT}: geometry could not be read and the row was not written`,
         });
         return;
       }

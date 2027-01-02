@@ -11,6 +11,10 @@ import { Request, Response, NextFunction } from "express";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import {
+  MISREAD_SHAPES,
+  SOUND_SHAPES,
+} from "../../helpers/geojson-coordinate-cases.js";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
@@ -1781,6 +1785,45 @@ describe("Column Definition Router", () => {
       expect(getRes.body.payload.columnDefinition.type).toBe("json");
       expect(await geometryColumnSrid(entityId, geomCol)).toBeNull();
       expect(await gistIndexCount(entityId)).toBe(0);
+    });
+
+    it("refuses conversion when a row holds a shape PostGIS would misread, and names only those rows (#1482)", async () => {
+      const shapes = [...MISREAD_SHAPES, ...SOUND_SHAPES];
+      const { entityId, colDefId, geomCol } = await seedJsonColumnWithRows(
+        shapes.map(() => null)
+      );
+      const table = `er__${entityId}`;
+      const ids = (await connection.unsafe(
+        `SELECT source_id FROM "${table}" ORDER BY source_id`
+      )) as unknown as Array<{ source_id: string }>;
+      // As text: a JS number can't hold 1e400.
+      for (const [i, [, json]] of shapes.entries()) {
+        await connection.unsafe(
+          `UPDATE "${table}" SET "${geomCol}" = $1::text::jsonb WHERE source_id = $2`,
+          [json, ids[i].source_id]
+        );
+      }
+
+      const flagged = await wideTableReconcilerService.preflightJsonToGeometry(
+        entityId,
+        geomCol,
+        db
+      );
+      const nameById = new Map(
+        ids.map((r, i) => [r.source_id, shapes[i][0]] as const)
+      );
+      expect(flagged.map((id) => nameById.get(id)).sort()).toEqual(
+        MISREAD_SHAPES.map(([name]) => name).sort()
+      );
+
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDefId}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ type: "geometry" });
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe(ApiCode.GEOMETRY_CONVERSION_FAILED);
+      expect(res.body.details.count).toBe(MISREAD_SHAPES.length);
+      expect(await geometryColumnSrid(entityId, geomCol)).toBeNull();
     });
 
     it("reverses geometry → json (drops the index, rewrites to GeoJSON)", async () => {

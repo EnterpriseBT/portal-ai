@@ -11,6 +11,10 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
 import { GeometryAuditService } from "../../../services/geometry-audit.service.js";
+import {
+  MISREAD_SHAPES,
+  SOUND_SHAPES,
+} from "../../helpers/geojson-coordinate-cases.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 
 describe("GeometryAuditService.auditBatch (#316)", () => {
@@ -78,6 +82,22 @@ describe("GeometryAuditService.auditBatch (#316)", () => {
     for (const r of result.rejected) {
       expect(r.reason).toContain("GEOMETRY_INVALID_ON_IMPORT");
     }
+  });
+
+  it("rejects every shape the reader would misread, and keeps the sound ones in the batch (#1482)", async () => {
+    const result = await GeometryAuditService.auditBatch(
+      [...MISREAD_SHAPES, ...SOUND_SHAPES].map(([name, json]) => ({
+        sourceId: name,
+        geoJson: JSON.parse(json),
+      })),
+      { client: db }
+    );
+    expect(result.rejected.map((r) => r.sourceId).sort()).toEqual(
+      MISREAD_SHAPES.map(([name]) => name).sort()
+    );
+    expect([...result.ok, ...result.repaired].sort()).toEqual(
+      SOUND_SHAPES.map(([name]) => name).sort()
+    );
   });
 
   it("returns empty result for an empty batch", async () => {

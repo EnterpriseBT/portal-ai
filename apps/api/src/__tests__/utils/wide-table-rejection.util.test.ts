@@ -43,7 +43,7 @@ describe("assertNoRejectedGeometry (#757)", () => {
     expect(err.status).toBe(400);
     expect(err.code).toBe(ApiCode.GEOMETRY_INVALID_ON_IMPORT);
     expect(err.message).toBe(
-      'Field "geom" is not a geometry that can be stored (expected a GeoJSON geometry object or null)'
+      'Field "geom" is not a geometry that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)'
     );
     expect(err.details).toEqual({
       rejected: [
@@ -115,7 +115,7 @@ describe("assertNoRejectedGeometry (#757)", () => {
       })
     );
     expect(err.message).toBe(
-      'Fields "a", "b" are not geometries that can be stored (expected a GeoJSON geometry object or null)'
+      'Fields "a", "b" are not geometries that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)'
     );
   });
 
@@ -136,7 +136,7 @@ describe("assertNoRejectedGeometry (#757)", () => {
     );
     expect(err.code).toBe(ApiCode.GIS_SRID_UNSUPPORTED);
     expect(err.message).toBe(
-      'Field "a" uses a coordinate system (SRID) that isn\'t supported; field "b" is not a geometry that can be stored (expected a GeoJSON geometry object or null)'
+      'Field "a" uses a coordinate system (SRID) that isn\'t supported; field "b" is not a geometry that can be stored (expected a GeoJSON geometry object whose coordinates are all numbers, or null)'
     );
   });
 

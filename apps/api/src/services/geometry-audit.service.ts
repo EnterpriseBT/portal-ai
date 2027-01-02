@@ -11,6 +11,8 @@
  *   - parses + `ST_IsValid`      → **ok**       (written as-is)
  *   - parses + not `ST_IsValid`  → **repaired** (ST_MakeValid fixes it on write)
  *   - does not parse             → **rejected** (NOT written; reported)
+ *   - would parse with a coordinate read as another number, such as a null
+ *     as 0 (#1482)               → **rejected**
  *
  * Parsing uses the `portal_try_geom_from_geojson` helper (migration 0078),
  * which swallows ST_GeomFromGeoJSON's throw so one bad row can't abort the
@@ -22,6 +24,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { hasMisreadCoordinate } from "../utils/geojson-coordinates.util.js";
 
 export interface GeometryAuditRow {
   sourceId: string;
@@ -34,7 +37,7 @@ export interface GeometryAuditResult {
   ok: string[];
   /** Parsed but invalid (self-intersection, ring order); repaired on write. */
   repaired: string[];
-  /** Unparseable or non-geometry — NOT written; reported per row. */
+  /** Unparseable, misread or non-geometry — NOT written; reported per row. */
   rejected: Array<{ sourceId: string; reason: string }>;
 }
 
@@ -84,10 +87,14 @@ export class GeometryAuditService {
     // GeoJSON re-serialized to text so the helper's `text` signature applies;
     // a null/undefined candidate becomes the string "null", which the helper
     // rejects (returns NULL) — exactly the desired classification.
+    //
+    // A shape the parser would misread is sent as null too (#1482).
     const payload = JSON.stringify(
       rows.map((r) => ({
         sid: r.sourceId,
-        gj: JSON.stringify(r.geoJson ?? null),
+        gj: JSON.stringify(
+          hasMisreadCoordinate(r.geoJson) ? null : (r.geoJson ?? null)
+        ),
       }))
     );
 
@@ -110,7 +117,7 @@ export class GeometryAuditService {
       else
         result.rejected.push({
           sourceId: row.sourceId,
-          reason: `${ApiCode.GEOMETRY_INVALID_ON_IMPORT}: geometry could not be parsed`,
+          reason: `${ApiCode.GEOMETRY_INVALID_ON_IMPORT}: geometry could not be read`,
         });
     }
     return result;

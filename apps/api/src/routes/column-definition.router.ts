@@ -783,7 +783,7 @@ columnDefinitionRouter.patch(
               new ApiError(
                 422,
                 ApiCode.GEOMETRY_CONVERSION_FAILED,
-                `Cannot convert to geometry: ${rejected.length} row(s) hold unparseable GeoJSON. ` +
+                `Cannot convert to geometry: ${rejected.length} row(s) hold a value that isn't a GeoJSON geometry whose coordinates are all numbers. ` +
                   `Fix or remove them at source, then retry. Sample sourceIds: ${sample.join(", ")}`,
                 { count: rejected.length, sample }
               )

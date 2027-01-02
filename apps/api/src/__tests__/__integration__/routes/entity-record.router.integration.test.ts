@@ -9,7 +9,7 @@ import {
 import request from "supertest";
 import { Request, Response, NextFunction } from "express";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { sql, eq } from "drizzle-orm";
+import { and, sql, eq } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
@@ -3270,6 +3270,159 @@ describe("Entity Record Router — geometry writes (#757)", () => {
     expect(got.body.payload.record.normalizedData.name).toBe("Pt");
     expect(got.body.payload.record.normalizedData.geom).toMatchObject({
       type: "Point",
+    });
+  });
+
+  // #1482: PostGIS reads a null coordinate as 0, so each was saved there.
+  describe("a null coordinate", () => {
+    const NULL_POINT = { type: "Point", coordinates: [null, 0] };
+    const NULL_LINE = {
+      type: "LineString",
+      coordinates: [
+        [0, 0],
+        [1, null],
+      ],
+    };
+
+    it("create → 400 naming the field, nothing written", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+
+      const res = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Null", geom: NULL_POINT } });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.GEOMETRY_INVALID_ON_IMPORT);
+      expect(res.body.message).toMatch(/geom/);
+      expect(await countRecords(connectorEntityId)).toBe(0);
+    });
+
+    it("PATCH → 400, the old shape kept", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+      const created = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Pt", geom: POINT } });
+      const id = created.body.payload.record.id;
+
+      const res = await request(app)
+        .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { geom: NULL_LINE } });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.GEOMETRY_INVALID_ON_IMPORT);
+
+      const got = await request(app)
+        .get(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token");
+      expect(got.body.payload.record.normalizedData.geom).toMatchObject(POINT);
+    });
+
+    it("saved before it was refused, doesn't stop an edit to another field", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+      const created = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Old", geom: POINT } });
+      const id = created.body.payload.record.id;
+      await db
+        .update(entityRecords)
+        .set({ data: { name: "Old", geom: NULL_POINT } } as never)
+        .where(eq(entityRecords.id, id));
+
+      const res = await request(app)
+        .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "New" } });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.record.normalizedData).toMatchObject({
+        name: "New",
+        geom: POINT,
+      });
+
+      // Sent again, it is refused, under either of the keys a patch can use.
+      for (const body of [
+        { normalizedData: { geom: NULL_POINT } },
+        { data: { geom: NULL_POINT } },
+      ]) {
+        const again = await request(app)
+          .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+          .set("Authorization", "Bearer test-token")
+          .send(body);
+        expect(again.status).toBe(400);
+      }
+    });
+
+    it("an edit reaches every geometry field that reads the edited source field", async () => {
+      const { connectorEntityId, organizationId } = await seedGeometryEntity();
+      const second = createColumnDef(organizationId, "geom_b", "geometry");
+      await db.insert(columnDefinitions).values(second as never);
+      await db.insert(fieldMappings).values({
+        ...createFieldMapping(
+          organizationId,
+          connectorEntityId,
+          second.id,
+          "geom_b"
+        ),
+        sourceField: "shape",
+      } as never);
+      await db
+        .update(fieldMappings)
+        .set({ sourceField: "shape" })
+        .where(
+          and(
+            eq(fieldMappings.connectorEntityId, connectorEntityId),
+            eq(fieldMappings.normalizedKey, "geom")
+          )
+        );
+      wideTableStatementCache.clear();
+      await wideTableReconcilerService.reconcileEntity(
+        connectorEntityId,
+        db as unknown as DbClient
+      );
+      const created = await request(app)
+        .post(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { name: "Two", geom: POINT, geom_b: POINT } });
+      const id = created.body.payload.record.id;
+      // As a sync stores it: one raw value, read by both fields.
+      await db
+        .update(entityRecords)
+        .set({ data: { name: "Two", shape: POINT } } as never)
+        .where(eq(entityRecords.id, id));
+
+      const MOVED = { type: "Point", coordinates: [5, 6] };
+      const res = await request(app)
+        .patch(`${recordsUrl(connectorEntityId)}/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ normalizedData: { geom: MOVED } });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.record.normalizedData).toMatchObject({
+        geom: MOVED,
+        geom_b: MOVED,
+      });
+    });
+
+    it("import → 400 naming its sourceId, neither row written", async () => {
+      const { connectorEntityId } = await seedGeometryEntity();
+      const row = (sourceId: string, geom: unknown) => ({
+        sourceId,
+        checksum: sourceId,
+        data: { name: sourceId },
+        normalizedData: { name: sourceId, geom },
+      });
+
+      const res = await request(app)
+        .post(`${recordsUrl(connectorEntityId)}/import`)
+        .set("Authorization", "Bearer test-token")
+        .send({ records: [row("good-1", POINT), row("bad-1", NULL_LINE)] });
+
+      expect(res.status).toBe(400);
+      expect(res.body.details.rejected).toEqual([
+        expect.objectContaining({ sourceId: "bad-1", fields: ["geom"] }),
+      ]);
+      expect(await countRecords(connectorEntityId)).toBe(0);
     });
   });
 

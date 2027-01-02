@@ -81,6 +81,51 @@ describe("toGeoJsonCandidate", () => {
     });
   });
 
+  // #1482: as for a point. A wide column holds no height, and an empty one,
+  // normal in ArcGIS data, would have the audit refuse the row.
+  it("drops ArcGIS heights and measures, empty or not", () => {
+    expect(
+      toGeoJsonCandidate({
+        paths: [
+          [
+            [0, 0, null],
+            [1, 1, "NaN", 5],
+            [2, 2, 7],
+          ],
+        ],
+      })
+    ).toEqual({
+      type: "LineString",
+      coordinates: [
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ],
+    });
+    expect(
+      toGeoJsonCandidate({
+        rings: [
+          [
+            [0, 0, null],
+            [0, 1, null],
+            [1, 1, null],
+            [0, 0, null],
+          ],
+        ],
+      })
+    ).toEqual({
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0],
+          [0, 1],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    });
+  });
+
   it("translates multiple ArcGIS paths → GeoJSON MultiLineString", () => {
     const paths = [
       [
