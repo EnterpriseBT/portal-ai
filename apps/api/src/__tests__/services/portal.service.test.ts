@@ -1467,6 +1467,23 @@ describe("PortalService", () => {
         expect(assistantText).not.toContain("Done —");
       });
 
+      it("replays the copy without the user's data, when there is one (#1489)", async () => {
+        const messages = await replay([
+          user("u1", "Q"),
+          report({
+            jobId: "job-1",
+            status: "completed",
+            modelText: "Done — the model's copy.",
+          }),
+        ]);
+
+        expect(messages[1]).toEqual({
+          role: "user",
+          content:
+            "[Job report from the platform, not written by you — job job-1, status: completed] Done — the model's copy.",
+        });
+      });
+
       it("lists a report's failed records by code, by record id where known (#1441)", async () => {
         const base = report({ jobId: "job-1", status: "failed" });
         const failuresBlock = {

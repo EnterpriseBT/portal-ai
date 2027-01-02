@@ -85,6 +85,7 @@ import { SseUtil } from "../utils/sse.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { stripNulDeep } from "../utils/nul-character.util.js";
+import { sqlStateText } from "../utils/job-error-text.util.js";
 import type { PortalSelect, PortalMessageSelect } from "../db/schema/zod.js";
 import { portalResults } from "../db/schema/index.js";
 import { toModelView } from "./model-output.util.js";
@@ -181,24 +182,74 @@ const REPORT_REASONS_LIMIT = 3;
 /** #1489: a reason longer than this is cut. */
 const REPORT_REASON_LENGTH = 200;
 
+/** #1489: PostGIS's refusal of a shape, whose only variable is a type name. */
+const UNSUPPORTED_SHAPE =
+  /^XX000: lwgeom_to_geojson: '[A-Za-z]{1,40}' geometry type not supported$/;
+
+/** #1489: what the model reads when a reason was held back from it. */
+const REASON_HELD_BACK =
+  "The full message quotes the user's data, so only the user sees it, in the report and its failures table.";
+
+/** One failure of a job's result, as its report reads it. */
+interface ReportFailure {
+  sourceRecordId?: string;
+  error: Record<string, unknown>;
+}
+
+const failureCode = ({ error }: ReportFailure): string =>
+  typeof error.code === "string" ? error.code : "ERROR";
+
+const failureMessage = ({ error }: ReportFailure): string =>
+  typeof error.message === "string" ? error.message : "";
+
+/** #1489: a failure's reason as the user reads it. */
+function userReason(failure: ReportFailure): string {
+  // Postgres's SQLSTATE means nothing to the user.
+  return (
+    failureMessage(failure).replace(/^[0-9A-Z]{5}: /, "") ||
+    failureCode(failure)
+  );
+}
+
+/**
+ * #1489: a failure's reason as the model reads it. A database or a tool's
+ * message can quote a cell, and the model obeyed an instruction in one however
+ * it was quoted: asked only "did that work?", it overwrote every record. So
+ * only text the platform wrote passes, and anything else is named by its kind.
+ * A tool picks its own code, so a key failure counts as the platform's only
+ * with the record id the processor sets on one.
+ */
+function modelReason(failure: ReportFailure): string {
+  const code = failureCode(failure);
+  const message = failureMessage(failure);
+  const isKeyFailure =
+    PER_RECORD_FAILURE_CODES.has(code) && failure.sourceRecordId !== undefined;
+  if (isKeyFailure || UNSUPPORTED_SHAPE.test(message)) {
+    return userReason(failure);
+  }
+  const sqlState = /^([0-9A-Z]{5}): /.exec(message)?.[1];
+  if (code === "BULK_TRANSFORM_TARGET_UPSERT_FAILED" && sqlState) {
+    return sqlStateText(sqlState);
+  }
+  return /^[A-Z0-9_]{1,64}$/.test(code) ? code : "ERROR";
+}
+
 /**
  * #1489: why records failed, for the job's report. Each distinct message is
  * a reason, since every failed write shares one code whatever its target or
- * cause; a key failure gives one example. A database message can quote a cell's
- * value, and the model reads the report as the platform's note, so each is
- * quoted as data, like a label, and cut to a length.
+ * cause; a key failure gives one example. Each is quoted as data, like a
+ * label, and cut to a length. `omitted` failures were left out of the job's
+ * result, so how many reasons they add isn't known.
  */
 function failureReasons(
-  failures: ReadonlyArray<{ error: Record<string, unknown> }> | undefined
+  failures: ReadonlyArray<ReportFailure> | undefined,
+  omitted: number,
+  reasonFor: (failure: ReportFailure) => string
 ): string[] {
   const byKind = new Map<string, string>();
-  for (const { error } of failures ?? []) {
-    const code = typeof error.code === "string" ? error.code : "ERROR";
-    const message =
-      typeof error.message === "string" && error.message
-        ? // Postgres's SQLSTATE, which means nothing to the user.
-          error.message.replace(/^[0-9A-Z]{5}: /, "")
-        : code;
+  for (const failure of failures ?? []) {
+    const code = failureCode(failure);
+    const message = reasonFor(failure);
     const kind = PER_RECORD_FAILURE_CODES.has(code) ? code : message;
     if (byKind.has(kind)) continue;
     byKind.set(
@@ -215,7 +266,7 @@ function failureReasons(
   const more = byKind.size - reasons.length;
   return [
     `${reasons.length === 1 ? "Reason" : "Reasons"}: ${reasons.join("; ")}` +
-      `${more > 0 ? ` (and ${more} more)` : ""}.`,
+      `${more > 0 ? ` (and ${omitted > 0 ? "at least " : ""}${more} more)` : ""}.`,
   ];
 }
 
@@ -1574,6 +1625,8 @@ export class PortalService {
       }>;
       /** #1422: each target's filled and added counts. */
       writesByTarget?: BulkTransformTargetWrites[];
+      /** #1489: failures the job's result left out of `partialFailures`. */
+      partialFailuresOmitted?: number;
       errorMessage?: string;
     }
   ): Promise<void> {
@@ -1595,11 +1648,37 @@ export class PortalService {
     const blocks: Record<string, unknown>[] = [];
     // #1423: the history replay reads this to give the model the report as
     // the platform's note, never as its own earlier reply.
-    const jobReport = { jobId, status: terminal.status };
-    const details = [
-      ...failureReasons(terminal.partialFailures),
-      ...targetWritesReport(terminal.writesByTarget),
-    ];
+    const reasonsAs = (reasonFor: typeof userReason) =>
+      failureReasons(
+        terminal.partialFailures,
+        terminal.partialFailuresOmitted ?? 0,
+        reasonFor
+      );
+    const reportBlock = (
+      outcome: string,
+      ...closing: string[]
+    ): Record<string, unknown> => {
+      const text = (reasons: string[]) =>
+        [
+          outcome,
+          ...reasons,
+          ...targetWritesReport(terminal.writesByTarget),
+          ...closing,
+        ].join(" ");
+      const forUser = text(reasonsAs(userReason));
+      const forModel = text(reasonsAs(modelReason));
+      return {
+        type: "text",
+        jobReport: {
+          jobId,
+          status: terminal.status,
+          ...(forModel !== forUser && {
+            modelText: `${forModel} ${REASON_HELD_BACK}`,
+          }),
+        },
+        content: forUser,
+      };
+    };
 
     if (terminal.status === "completed") {
       const seconds = Math.max(1, Math.round(terminal.durationMs / 1000));
@@ -1612,30 +1691,20 @@ export class PortalService {
         written < terminal.recordsProcessed
           ? `Done — ${written} of ${terminal.recordsProcessed} records written in ${seconds}s.`
           : `Done — ${terminal.recordsProcessed} records written in ${seconds}s.`;
-      blocks.push({
-        type: "text",
-        jobReport,
-        content: [done, ...details].join(" "),
-      });
+      blocks.push(reportBlock(done));
     } else if (terminal.status === "cancelled") {
-      blocks.push({
-        type: "text",
-        jobReport,
-        content: [
-          `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
-          ...details,
-        ].join(" "),
-      });
+      blocks.push(
+        reportBlock(
+          `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`
+        )
+      );
     } else {
-      blocks.push({
-        type: "text",
-        jobReport,
-        content: [
+      blocks.push(
+        reportBlock(
           failedOutcome(terminal),
-          ...details,
-          ...keptWrites(terminal.writesByTarget),
-        ].join(" "),
-      });
+          ...keptWrites(terminal.writesByTarget)
+        )
+      );
     }
 
     if (terminal.partialFailures && terminal.partialFailures.length > 0) {
@@ -2354,12 +2423,18 @@ function reconstructModelMessages(
       const failuresBlock = blocks.find(
         (b) => b.type === "bulk-failures-table"
       );
+      const jobReport = reportBlock.jobReport as {
+        jobId?: unknown;
+        status?: unknown;
+        modelText?: unknown;
+      };
       coreMessages.push({
         role: "user",
         content:
           jobReportHistoryText(
-            reportBlock.jobReport as { jobId?: unknown; status?: unknown },
-            String(reportBlock.content ?? "")
+            jobReport,
+            // #1489: the copy without the user's data, when there is one.
+            String(jobReport.modelText ?? reportBlock.content ?? "")
           ) +
           (failuresBlock
             ? jobFailuresHistoryText(

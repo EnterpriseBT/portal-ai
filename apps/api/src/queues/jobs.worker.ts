@@ -158,6 +158,8 @@ async function runBulkTransformTerminalHook(
         }),
         error: f.error as Record<string, unknown>,
       })),
+      // #1489: the report can't count the reasons of failures left out.
+      partialFailuresOmitted: result?.partialFailuresOmitted,
       // #1422: each target's filled and added counts, for the report.
       writesByTarget: result?.writesByTarget,
       errorMessage,
