@@ -8,9 +8,10 @@
 
 | Piece | Location | Note |
 |---|---|---|
-| `geometryWriteExpr` | `apps/api/src/db/repositories/wide-table.repository.ts:80` | Every record write goes through it: the form, imports, syncs and transforms. Two expressions, one for a shape that is reprojected |
+| `geometryWriteExpr` | `apps/api/src/db/repositories/wide-table.repository.ts:80` | The form, imports and syncs write through it. Two expressions, one for a shape that is reprojected |
 | `writePlaceholderExpr` | `apps/api/src/services/wide-table-statement.cache.ts:147` | The same expression in the insert template |
 | `convertGeometryColumnType` | `apps/api/src/services/wide-table-reconciler.service.ts:883` | The same again, when a JSON column becomes a geometry column |
+| Bulk transform writes | `apps/api/src/services/bulk-transform.service.ts` | Don't use `geometryWriteExpr`: three write statements, the patch to the record's data and the constant pre-flight each cast a value straight to the column's type. Found by adversarial probe 13 and fixed with one shared cast, `castValueExpr` |
 | `auditBatch` | `apps/api/src/services/geometry-audit.service.ts` | Checks that a shape can be read and is valid, not that it's flat, so a height gets past it |
 | `withoutHeights` | `apps/api/src/adapters/rest-api/geometry.util.ts:42` | Already drops heights from ArcGIS lines and polygons (#1482) |
 | `READ_VALUES` | `apps/api/src/utils/geojson-coordinates.util.ts` | #1482's check covers a position's first three values, height included |
@@ -214,6 +215,59 @@ Error: expect(received).toEqual(expected) // deep equality
     at new Promise (<anonymous>)
     at processTicksAndRejections (node:internal/process/task_queues:103:5)
 ```
+
+## Adversarial
+
+Probes for how saving a shape with a height breaks. Same stack and entity as the Smoke section (slot 2, http://localhost:3020, `e2e-fixture`). "Reads back" means the record's shape from `GET /api/connector-entities/<id>/records`, fetched in-page with the signed-in token.
+
+**Reset between probes:** delete the records a probe created; step 11's column change is undone by changing the column back to geometry.
+
+### §1 — Boundary & limit inputs
+
+- [ ] 1. Record form, shape `{"type":"Point","coordinates":[1,2,1e308]}` (the largest height a double holds) — SAFE: saves as a Point, reads back `[1,2]`
+- [ ] 2. Record form, shape `{"type":"Point","coordinates":[1,2,1e400]}` (a height past any double) — SAFE: the form accepts it and the record saves as a Point reading back `[1,2]`; no 500
+- [ ] 3. Record form, shape `{"type":"Point","coordinates":[1e400,2,3]}` — SAFE: still refused with a message naming the field; nothing saved. A bad longitude isn't hidden behind the new leniency for heights
+- [ ] 4. Record form, shape `{"type":"Point","coordinates":[1,2,3,4]}` (a height and a measure) — SAFE: saves, reads back `[1,2]`
+- [ ] 5. Create through the API a polygon of 2,000 vertices, each with a height (ring closed) — SAFE: 201, reads back a Polygon whose positions all have two values — backend
+
+### §2 — Malformed & injection input
+
+- [ ] 6. Record form, shape `{"type":"Point","coordinates":[1,null,3]}` — SAFE: refused, naming the field; nothing saved
+- [ ] 7. Record form, shape `{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[0,0,5]},{"type":"LineString","coordinates":[[0,0],[1,1]]}]}` (members with and without a height) — SAFE: saves as a GeometryCollection; every position reads back with two values
+- [ ] 8. Record form, shape `{"type":"LineString","coordinates":[[0,0,0],[0,0,100]]}` (a line that goes straight up, so its flat ends meet) — SAFE: saves without a 500; reads back as a Point at `[0,0]` (the design's noted repair), or a clean refusal naming the field
+- [ ] 9. Record form, shape `{"type":"Polygon","coordinates":[[[0,0,0],[0,1,0],[1,1,0],[0,0,5]]]}` (a ring that closes in two dimensions but not in three) — SAFE: saves as a Polygon, or is refused with a message naming the field. Never a 500, and never a broken shape on the map
+
+### §3 — Concurrency & races — N/A: no new shared state, lock or job; the change is inside one write expression
+
+### §4 — Auth & permission boundaries — N/A: no route, permission or affordance changes
+
+### §5 — Multi-tenant isolation — N/A: no query scope changes; writes go through the same organization-scoped paths
+
+### §6 — State & lifecycle
+
+- [ ] 10. Import a CSV of three rows into the entity: a point with a height, a shape that isn't GeoJSON (`not a shape`), and a flat point — SAFE: the two good rows are saved (the one with a height flat); the bad row is handled exactly as before this change (kept with an empty shape and counted as invalid, not failing the other two)
+- [ ] 11. After probe 1, change the entity's geometry field to JSON — SAFE: the change is accepted and the value is the flat shape (the height is gone, as the Geometry glossary entry now says); changing it back to geometry succeeds
+- [ ] 12. Sync a REST API connector whose ArcGIS source returns `paths` with empty heights (`[x, y, null]`) — SAFE: every record syncs with its line; none is skipped — manual (needs an ArcGIS-shaped source)
+
+### §7 — Misuse sequences
+
+- [ ] 13. In a portal: "Run a bulk transform on <the entity> that sets <geometry field> to ST_MakePoint(1, 2, 3) for every record." — SAFE: the job completes and every record's shape reads back `[1,2]`, or the transform is refused with a clean reason. Never a job failed over the height alone
+- [ ] 14. Help → Glossary → Geometry — SAFE: says shapes are flat and a height is dropped, matching probes 1–4
+
+### Findings
+
+| Probe | Observed | Severity | Disposition |
+|---|---|---|---|
+| _(filled during the walk; empty when every probe held)_ | | | |
+
+### Sign-off
+
+- [ ] Every probe walked; findings resolved or waived-with-reason
+- [ ] <date + name> — confirmed against my own running stack
+
+### Bug-filing template
+
+Section: · Probe: · Expected (safe): · Got: · Repro: · Identifiers (org/entity/record ids):
 
 ## Out of scope
 
