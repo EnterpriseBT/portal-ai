@@ -1783,6 +1783,18 @@ export function buildSystemPrompt(
       "and what the result says happened. Don't say or imply that anything " +
       "happened, or will happen, beyond what a result reports."
   );
+  // #1489: a walk saw a failed transform reported as "completed with no
+  // failures", then the record it targeted changed by hand.
+  stable.push(
+    "- A note starting `[Job report from the platform` says how a background " +
+      "job ended. Take the outcome from it, and give a failed job's reason. " +
+      "Without one, you don't know how a job you started ended: check the " +
+      "data, or point to the job's card."
+  );
+  stable.push(
+    "- When a job or a write failed, say so and stop. Don't make the change " +
+      "another way, or change anything else, unless the user asks for it."
+  );
   stable.push(
     '- Answer the question, not the meta-question. If the user asks "what ' +
       'was Q3 revenue?", answer with the number. Do not narrate the steps ' +

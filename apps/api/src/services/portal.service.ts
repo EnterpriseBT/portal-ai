@@ -85,6 +85,7 @@ import { SseUtil } from "../utils/sse.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { stripNulDeep } from "../utils/nul-character.util.js";
+import { sqlStateText } from "../utils/job-error-text.util.js";
 import type { PortalSelect, PortalMessageSelect } from "../db/schema/zod.js";
 import { portalResults } from "../db/schema/index.js";
 import { toModelView } from "./model-output.util.js";
@@ -168,6 +169,146 @@ function targetWritesReport(
     );
   }
   return lines;
+}
+
+/** #1489: failures whose message names the record, so each reads differently
+ *  for one reason. */
+const PER_RECORD_FAILURE_CODES: ReadonlySet<string> = new Set([
+  ApiCode.BULK_TRANSFORM_KEY_MISSING,
+  ApiCode.BULK_TRANSFORM_KEY_INVALID,
+]);
+/** #1489: at most this many reasons are given in a report. */
+const REPORT_REASONS_LIMIT = 3;
+/** #1489: a reason longer than this is cut. */
+const REPORT_REASON_LENGTH = 200;
+
+/** #1489: PostGIS's refusal of a shape, whose only variable is a type name. */
+const UNSUPPORTED_SHAPE =
+  /^XX000: lwgeom_to_geojson: '[A-Za-z]{1,40}' geometry type not supported$/;
+
+/** #1489: what the model reads when a reason was held back from it. */
+const REASON_HELD_BACK =
+  "The full message quotes the user's data, so only the user sees it, in the report and its failures table.";
+
+/** One failure of a job's result, as its report reads it. */
+interface ReportFailure {
+  sourceRecordId?: string;
+  error: Record<string, unknown>;
+}
+
+const failureCode = ({ error }: ReportFailure): string =>
+  typeof error.code === "string" ? error.code : "ERROR";
+
+const failureMessage = ({ error }: ReportFailure): string =>
+  typeof error.message === "string" ? error.message : "";
+
+/** #1489: a failure's reason as the user reads it. */
+function userReason(failure: ReportFailure): string {
+  // Postgres's SQLSTATE means nothing to the user.
+  return (
+    failureMessage(failure).replace(/^[0-9A-Z]{5}: /, "") ||
+    failureCode(failure)
+  );
+}
+
+/**
+ * #1489: a failure's reason as the model reads it. A database or a tool's
+ * message can quote a cell, and the model obeyed an instruction in one however
+ * it was quoted: asked only "did that work?", it overwrote every record. So
+ * only text the platform wrote passes, and anything else is named by its kind.
+ * A key failure counts as the platform's only with the record id the processor
+ * sets on one, so a tool's failure can't pass by using the same code.
+ */
+function modelReason(failure: ReportFailure): string {
+  const code = failureCode(failure);
+  const message = failureMessage(failure);
+  const isKeyFailure =
+    PER_RECORD_FAILURE_CODES.has(code) && failure.sourceRecordId !== undefined;
+  if (isKeyFailure || UNSUPPORTED_SHAPE.test(message)) {
+    return userReason(failure);
+  }
+  const sqlState = /^([0-9A-Z]{5}): /.exec(message)?.[1];
+  if (code === "BULK_TRANSFORM_TARGET_UPSERT_FAILED" && sqlState) {
+    return sqlStateText(sqlState);
+  }
+  return /^[A-Z0-9_]{1,64}$/.test(code) ? code : "ERROR";
+}
+
+/**
+ * #1489: why records failed, for the job's report. Each distinct message is
+ * a reason, since every failed write shares one code whatever its target or
+ * cause; a key failure gives one example. Each is quoted as data, like a
+ * label, and cut to a length. `omitted` failures were left out of the job's
+ * result, so how many reasons they add isn't known.
+ */
+function failureReasons(
+  failures: ReadonlyArray<ReportFailure> | undefined,
+  omitted: number,
+  reasonFor: (failure: ReportFailure) => string
+): string[] {
+  const byKind = new Map<string, string>();
+  for (const failure of failures ?? []) {
+    const code = failureCode(failure);
+    const message = reasonFor(failure);
+    const kind = PER_RECORD_FAILURE_CODES.has(code) ? code : message;
+    if (byKind.has(kind)) continue;
+    byKind.set(
+      kind,
+      quotedLabel(
+        message.length > REPORT_REASON_LENGTH
+          ? `${message.slice(0, REPORT_REASON_LENGTH)}…`
+          : message
+      )
+    );
+  }
+  if (byKind.size === 0) return [];
+  const reasons = [...byKind.values()].slice(0, REPORT_REASONS_LIMIT);
+  const more = byKind.size - reasons.length;
+  return [
+    `${reasons.length === 1 ? "Reason" : "Reasons"}: ${reasons.join("; ")}` +
+      `${more > 0 ? ` (and ${omitted > 0 ? "at least " : ""}${more} more)` : ""}.`,
+  ];
+}
+
+/**
+ * #1489: a failed job's outcome. A record counts as written only when every
+ * target took it, so with several targets some may hold records this count
+ * leaves out, and the sentence says so rather than reading as "nothing
+ * changed". An error that threw left no counts to give.
+ */
+function failedOutcome(terminal: {
+  recordsProcessed: number;
+  recordsSucceeded?: number;
+  writesByTarget?: BulkTransformTargetWrites[];
+  errorMessage?: string;
+}): string {
+  if (terminal.errorMessage) {
+    return `Failed: ${terminal.errorMessage.replace(/\.$/, "")}.`;
+  }
+  const { recordsProcessed: processed } = terminal;
+  if (processed === 0) return "Failed: the job did not complete.";
+  const records = processed === 1 ? "record" : "records";
+  const where =
+    (terminal.writesByTarget?.length ?? 0) > 1 ? " to every target" : "";
+  return `Failed: ${terminal.recordsSucceeded ?? 0} of ${processed} ${records} written${where}.`;
+}
+
+/**
+ * #1489: says a failed job's counted writes were saved. Beside "0 of 3
+ * records written to every target" the model took the counts as rolled back,
+ * and told the user nothing was written. It claims only the counted records,
+ * since a target that took some writes can have refused others.
+ */
+function keptWrites(
+  writesByTarget: BulkTransformTargetWrites[] | undefined
+): string[] {
+  const targets = writesByTarget ?? [];
+  const kept = targets.filter((w) => w.recordsFilled + w.recordsAdded > 0);
+  if (targets.length < 2 || kept.length === 0) return [];
+  const names = kept.map((w) => quotedLabel(w.targetLabel)).join(", ");
+  return [
+    `Each target is written separately, so the records counted as filled or added on ${names} were saved.`,
+  ];
 }
 
 /**
@@ -265,16 +406,22 @@ export function trackToolRuns<T extends Record<string, unknown>>(
  * assistant message (`notifyJobTerminal`), but replayed as the assistant's
  * own words the model copies it ("Done — N records written") into later
  * turns, so it is replayed as a user note attributed to the platform.
+ * #1489: the note names the job's status, so its outcome isn't left to the
+ * wording of the text.
  */
 export function jobReportHistoryText(
-  jobReport: { jobId?: unknown },
+  jobReport: { jobId?: unknown; status?: unknown },
   text: string
 ): string {
-  const job =
-    typeof jobReport.jobId === "string" && jobReport.jobId
-      ? ` — job ${jobReport.jobId}`
-      : "";
-  return `[Job report from the platform, not written by you${job}] ${text}`;
+  const { jobId, status } = jobReport;
+  const facts = [
+    ...(typeof jobId === "string" && jobId ? [`job ${jobId}`] : []),
+    ...(status === "completed" || status === "failed" || status === "cancelled"
+      ? [`status: ${status}`]
+      : []),
+  ];
+  const about = facts.length > 0 ? ` — ${facts.join(", ")}` : "";
+  return `[Job report from the platform, not written by you${about}] ${text}`;
 }
 
 /** At most this many failed records are listed in a report's history text. */
@@ -409,6 +556,103 @@ export function endsOnSelfContainedBlocks({
     )
   );
 }
+
+/** The steps a turn has run, as the SDK hands them to its hooks. */
+type TurnSteps = ReadonlyArray<{
+  toolCalls?: ReadonlyArray<{ toolName: string }>;
+  toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
+}>;
+
+/** The display block a tool result draws, if any. Arrays included: a bare row
+ *  array renders as a table, exactly as handleToolResult passes it. */
+function displayOf(result: { toolName: string; output: unknown }) {
+  if (result.output === null || typeof result.output !== "object") return null;
+  return resolveDisplayBlock(
+    result.toolName,
+    result.output as Record<string, unknown>
+  );
+}
+
+/**
+ * #1489: whether a step started a bulk job. It asks for the progress card
+ * the user sees, so the card and the turn's end can't disagree, and a new
+ * bulk tool is covered by its result's shape. A refused start draws no card.
+ */
+function startedJob(step: TurnSteps[number]): boolean {
+  return step.toolResults.some(
+    (r) => displayOf(r)?.block.type === "bulk-job-progress"
+  );
+}
+
+/**
+ * #1489: a step that started a bulk job ends the turn. The tool returns
+ * before the job runs, so nothing in the turn can know how it ends, yet with
+ * another step the model said it had finished without failures, and wrote to
+ * the record itself. The card and the job's report tell the user instead.
+ *
+ * A call beside it that drew no block (refused, failed or a plain value) is
+ * hidden in the chat, so the model gets one closing step to explain it, in
+ * which {@link gateTools} refuses every tool.
+ */
+export function endsOnStartedJob({ steps }: { steps: TurnSteps }): boolean {
+  const last = steps[steps.length - 1];
+  if (!last) return false;
+  if (steps.slice(0, -1).some(startedJob)) return true;
+  const calls = last.toolCalls?.length ?? last.toolResults.length;
+  return (
+    startedJob(last) &&
+    last.toolResults.filter((r) => displayOf(r) !== null).length === calls
+  );
+}
+
+/** #1489: one turn's flag, set when the step after a started job begins. */
+export interface TurnToolGate {
+  closed: boolean;
+}
+
+/**
+ * #1489: wrap each tool so a closed gate refuses it without running it. The
+ * SDK's own `toolChoice: "none"` isn't used: the Bedrock provider answers it
+ * by dropping every tool result from the conversation, the refusal the
+ * closing step has to explain included.
+ */
+export function gateTools<T extends Record<string, unknown>>(
+  tools: T,
+  gate: TurnToolGate
+): T {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, tool]) => {
+      const execute = (tool as { execute?: unknown } | null)?.execute;
+      if (typeof execute !== "function") return [name, tool];
+      return [
+        name,
+        {
+          ...(tool as object),
+          execute: (input: unknown, options: unknown) =>
+            gate.closed
+              ? {
+                  error:
+                    "A background job has started, so no other tool can run in this turn.",
+                  code: ApiCode.PORTAL_TURN_CLOSED_BY_JOB,
+                }
+              : (execute as (i: unknown, o: unknown) => unknown).call(
+                  tool,
+                  input,
+                  options
+                ),
+        },
+      ];
+    })
+  ) as T;
+}
+
+/** #1489: the closing step's only instruction about the step before it. */
+export const STARTED_JOB_REMINDER =
+  "A background job has started and its outcome isn't known yet. Don't say " +
+  "it finished, succeeded or failed: the user follows it on its card, which " +
+  "is already on screen. No tool can run now. In one or two sentences, " +
+  "explain only the other results from that step, including any that were " +
+  "refused or failed.";
 
 /**
  * The reminder sent with the step after a result that
@@ -560,16 +804,17 @@ export function cancellableStepPrep<A, R>(
  * naming those tools. The turn carries on, so a table can still be charted.
  * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
  * reminders follow the step's messages ({@link stepReminderMessage}).
+ *
+ * #1489: the step after a started bulk job closes `gate` and gets
+ * {@link STARTED_JOB_REMINDER} in their place, since both invite what that
+ * step must not do: answer from the job's card, or call another tool.
  */
-export function narrationStepPrep() {
+export function narrationStepPrep(gate?: TurnToolGate) {
   return ({
     steps,
     messages,
   }: {
-    steps: ReadonlyArray<{
-      toolCalls?: ReadonlyArray<{ toolName: string }>;
-      toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
-    }>;
+    steps: TurnSteps;
     messages: ModelMessage[];
   }): { messages: ModelMessage[] } => {
     const earlier = hasEarlierToolResults(messages);
@@ -583,16 +828,14 @@ export function narrationStepPrep() {
     });
     const last = steps[steps.length - 1];
     if (!last) return withReminders([NEXT_TOOL_REMINDER]);
+    if (steps.some(startedJob)) {
+      if (gate) gate.closed = true;
+      return withReminders([STARTED_JOB_REMINDER]);
+    }
     // A failed call has no result, so count calls, not results.
     const calls = last.toolCalls?.length ?? last.toolResults.length;
-    // Arrays included: resolveDisplayBlock renders a bare row array as a
-    // table, exactly as handleToolResult passes it.
     const shown = last.toolResults.flatMap((r) => {
-      if (r.output === null || typeof r.output !== "object") return [];
-      const display = resolveDisplayBlock(
-        r.toolName,
-        r.output as Record<string, unknown>
-      );
+      const display = displayOf(r);
       return display
         ? [
             {
@@ -1382,6 +1625,8 @@ export class PortalService {
       }>;
       /** #1422: each target's filled and added counts. */
       writesByTarget?: BulkTransformTargetWrites[];
+      /** #1489: failures the job's result left out of `partialFailures`. */
+      partialFailuresOmitted?: number;
       errorMessage?: string;
     }
   ): Promise<void> {
@@ -1403,7 +1648,37 @@ export class PortalService {
     const blocks: Record<string, unknown>[] = [];
     // #1423: the history replay reads this to give the model the report as
     // the platform's note, never as its own earlier reply.
-    const jobReport = { jobId, status: terminal.status };
+    const reasonsAs = (reasonFor: typeof userReason) =>
+      failureReasons(
+        terminal.partialFailures,
+        terminal.partialFailuresOmitted ?? 0,
+        reasonFor
+      );
+    const reportBlock = (
+      outcome: string,
+      ...closing: string[]
+    ): Record<string, unknown> => {
+      const text = (reasons: string[]) =>
+        [
+          outcome,
+          ...reasons,
+          ...targetWritesReport(terminal.writesByTarget),
+          ...closing,
+        ].join(" ");
+      const forUser = text(reasonsAs(userReason));
+      const forModel = text(reasonsAs(modelReason));
+      return {
+        type: "text",
+        jobReport: {
+          jobId,
+          status: terminal.status,
+          ...(forModel !== forUser && {
+            modelText: `${forModel} ${REASON_HELD_BACK}`,
+          }),
+        },
+        content: forUser,
+      };
+    };
 
     if (terminal.status === "completed") {
       const seconds = Math.max(1, Math.round(terminal.durationMs / 1000));
@@ -1416,31 +1691,20 @@ export class PortalService {
         written < terminal.recordsProcessed
           ? `Done — ${written} of ${terminal.recordsProcessed} records written in ${seconds}s.`
           : `Done — ${terminal.recordsProcessed} records written in ${seconds}s.`;
-      blocks.push({
-        type: "text",
-        jobReport,
-        content: [done, ...targetWritesReport(terminal.writesByTarget)].join(
-          " "
-        ),
-      });
+      blocks.push(reportBlock(done));
     } else if (terminal.status === "cancelled") {
-      blocks.push({
-        type: "text",
-        jobReport,
-        content: [
-          `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`,
-          ...targetWritesReport(terminal.writesByTarget),
-        ].join(" "),
-      });
+      blocks.push(
+        reportBlock(
+          `Cancelled at ${terminal.recordsProcessed} records. Already-committed batches are preserved.`
+        )
+      );
     } else {
-      blocks.push({
-        type: "text",
-        jobReport,
-        content: [
-          `Failed: ${terminal.errorMessage ?? "the job did not complete"}.`,
-          ...targetWritesReport(terminal.writesByTarget),
-        ].join(" "),
-      });
+      blocks.push(
+        reportBlock(
+          failedOutcome(terminal),
+          ...keptWrites(terminal.writesByTarget)
+        )
+      );
     }
 
     if (terminal.partialFailures && terminal.partialFailures.length > 0) {
@@ -1666,7 +1930,11 @@ export class PortalService {
       ),
       AiModelSelectionService.forCall(organizationId, "agent"),
     ]);
-    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(builtTools);
+    // #1489: closed once this turn has started a bulk job.
+    const gate: TurnToolGate = { closed: false };
+    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(
+      gateTools(builtTools, gate)
+    );
 
     // The agent runs on the `agent` model role (#1172): the AI service picks
     // the model, timeouts and retries, and logs the turn's usage. The stream
@@ -1682,8 +1950,8 @@ export class PortalService {
       ],
       messages,
       tools: analyticsTools,
-      stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
-      prepareStep: cancellableStepPrep(narrationStepPrep(), async () => {
+      stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks, endsOnStartedJob],
+      prepareStep: cancellableStepPrep(narrationStepPrep(gate), async () => {
         // #1244: a cancel this instance missed on the channel stops the
         // turn before its next model call.
         const by = await cancelFlag();
@@ -2155,12 +2423,18 @@ function reconstructModelMessages(
       const failuresBlock = blocks.find(
         (b) => b.type === "bulk-failures-table"
       );
+      const jobReport = reportBlock.jobReport as {
+        jobId?: unknown;
+        status?: unknown;
+        modelText?: unknown;
+      };
       coreMessages.push({
         role: "user",
         content:
           jobReportHistoryText(
-            reportBlock.jobReport as { jobId?: unknown },
-            String(reportBlock.content ?? "")
+            jobReport,
+            // #1489: the copy without the user's data, when there is one.
+            String(jobReport.modelText ?? reportBlock.content ?? "")
           ) +
           (failuresBlock
             ? jobFailuresHistoryText(

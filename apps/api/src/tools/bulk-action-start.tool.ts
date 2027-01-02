@@ -142,7 +142,7 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
   description =
     "Starts a background job applying one action to many rows: delete or edit records (by ids, up to 500, or every record matching a filter), add or remove a role for members, remove members, or revoke or resend invitations. " +
     "Use it for more than 100 records, a filtered set, or several members or invitations; entity_record_update/delete stay for a few named records. " +
-    "Confirm with the user first, stating the action and the count. It returns a jobId and a progress widget at once; rows it may not change are skipped and counted, not failed. If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself: say it's queued, not started. Needs the action's own permission (write on the entity; member.role.assign, member.remove or member.invite).";
+    "Confirm with the user first, stating the action and the count. It returns a jobId and a progress widget at once; rows it may not change are skipped and counted, not failed. Starting the job ends your turn: its outcome isn't known yet. If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself. Needs the action's own permission (write on the entity; member.role.assign, member.remove or member.invite).";
 
   get schema() {
     return InputSchema;

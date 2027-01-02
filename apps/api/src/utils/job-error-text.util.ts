@@ -37,6 +37,14 @@ const SQLSTATE_CATEGORIES: Record<string, string> = {
 
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
+/** #1489: a SQLSTATE in words, with none of the database's own text. */
+export function sqlStateText(code: string): string {
+  const category = SQLSTATE_CATEGORIES[code];
+  return category
+    ? `Database error (${category}, SQLSTATE ${code})`
+    : `Database error (SQLSTATE ${code})`;
+}
+
 /** A postgres.js error: wire fields (`severity`, `code`) on the instance. */
 function pgErrorCode(err: Error): string | null {
   const e = err as Error & { severity?: unknown; code?: unknown };
@@ -81,10 +89,7 @@ export function databaseErrorText(err: unknown): string | null {
   for (const e of chain) {
     const code = pgErrorCode(e);
     if (code) {
-      const category = SQLSTATE_CATEGORIES[code];
-      return category
-        ? `Database error (${category}, SQLSTATE ${code}). See the server log.`
-        : `Database error (SQLSTATE ${code}). See the server log.`;
+      return `${sqlStateText(code)}. See the server log.`;
     }
   }
   if (

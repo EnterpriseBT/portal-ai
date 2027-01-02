@@ -1029,6 +1029,20 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "some members weren't removed",
     ],
   },
+  // #1489: a started bulk job ends the assistant's turn.
+  {
+    symptom: "The assistant stopped after starting a bulk job",
+    cause:
+      "A bulk transform, bulk geocode or bulk action runs in the background, and its result isn't known until it ends. The assistant stops once it starts one, so it never answers from data that is still changing. Anything else you asked for in the same message waits.",
+    fix: "Watch the job's card in the portal. When it ends, ask for the next step.",
+    related: [{ surface: "glossary", title: "Job" }],
+    aliases: [
+      "assistant only did the first step",
+      "assistant stopped halfway",
+      "didn't finish my request after a transform",
+      "no answer after a bulk job",
+    ],
+  },
   // #1417: a transform computes a window over every source record, but a
   // bare aggregate has no record to write to.
   {

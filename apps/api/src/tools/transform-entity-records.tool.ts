@@ -268,8 +268,9 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "To fill such a target's existing records by one of its own columns instead, pass `matchBy` with that column: it fills every record the key matches, never adds a record, and reports the keys that matched none. " +
     "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
     "When the user says what to match on (the target's `source_id` or one of its columns), match on that. " +
-    "It returns a jobId, an ETA and `targets` at once: each target's `summary` says how it's matched and whether it can add records, so describe the job from it. The user sees a progress widget and the chat is locked until the job ends. " +
-    "If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself: say it's queued, not started. " +
+    "It returns a jobId, an ETA and `targets` at once: each target's `summary` says how it's matched and whether it can add records. " +
+    "Starting the job ends your turn: its outcome isn't known yet. The chat is locked until the job ends, when a job report joins the conversation. " +
+    "If the result has `queued: true`, the job waits for the organization's running bulk job and starts by itself. " +
     "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`; " +
     "a window such as `SUM(x) OVER (ORDER BY d)` is computed over every source record the filter selects, and an aggregate needs `OVER`) " +
     "and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in " +

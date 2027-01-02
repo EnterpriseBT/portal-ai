@@ -2450,6 +2450,17 @@ describe("buildSystemPrompt — Response Style wording (#1102)", () => {
     }
   });
 
+  it("takes a job's outcome from its report, and makes no other change after a failure (#1489)", () => {
+    const section = style();
+    expect(section).toMatch(
+      /`\[Job report from the platform` says how a background\s+job ended\. Take the outcome from it, and give a failed job's reason/
+    );
+    expect(section).toMatch(/you don't know how a job you started ended/);
+    expect(section).toMatch(
+      /When a job or a write failed, say so and stop\. Don't make the change\s+another way/
+    );
+  });
+
   it("allows nothing or one sentence after a block, never a list", () => {
     expect(style()).toMatch(
       /When it answers the\s+user's question, give that answer in one sentence/
