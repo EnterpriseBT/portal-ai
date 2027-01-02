@@ -55,11 +55,13 @@ Before walking any step, confirm the environment. Each check has an exact remedi
       if (!page.url().startsWith(o.origin)) await page.goto(o.origin + '/__checkout');
       await page.evaluate((items) => { for (const { name, value } of items) localStorage.setItem(name, value); }, o.localStorage || []);
     }
+    // A fresh navigation, so the network log the walk may capture later no longer holds the fetch above.
+    await page.goto('<WEB>/');
     return { cookies: (state.cookies || []).length, origins: (state.origins || []).map((o) => o.origin) };
   }
   ```
 
-  Return only those counts and origins: never the file's contents, which are credentials. If the checkout has no sign-in file, or it still lands on login after loading it (expired): report `not authenticated — run npm run worktree:up -- --e2e in this checkout (npm run --workspace @portalai/e2e e2e:auth in the main checkout)` and stop.
+  Return only those counts and origins: never the file's contents, which are credentials. Never open `__walk-signin-state.json` in a network capture. If the checkout has no sign-in file, or it still lands on login after loading it (expired): report `not authenticated — run npm run worktree:up -- --e2e in this checkout (npm run --workspace @portalai/e2e e2e:auth in the main checkout)` and stop.
 - **Fixture present** — the seeded `e2e-fixture` org is reachable (switch into it if the walk needs it). If absent: report `fixture org missing — run npm run --workspace @portalai/e2e e2e:seed` and stop.
 
 Record the preflight outcome (`stack ✓ · auth ✓ · fixture ✓`) at the top of the report.
@@ -70,14 +72,14 @@ For each checkbox step, in document order:
 
 1. **Drive** the action described using the `mcp__playwright__*` tools — navigate, click, type, select, etc. Use the exact prompts/inputs/values the step names.
 2. **Observe** the externally-observable result the step asserts. Read the real value from the page (text, a rendered count, a URL, a disabled state) via a snapshot / DOM read — never assume.
-3. **Capture** a screenshot (`mcp__playwright__browser_take_screenshot`) into this checkout's `packages/e2e/test-results/`. Give it an **absolute** `filename` (create the folder first): a relative one is read against the folder the session started in, which for a worktree walk is another checkout. For steps that assert console/network behavior, also capture `mcp__playwright__browser_console_messages` / `mcp__playwright__browser_network_requests`.
+3. **Capture** a screenshot (`mcp__playwright__browser_take_screenshot`) into `packages/e2e/test-results/walk-<SLUG>/` **of the checkout the session started in**, by absolute `filename` (create the folder first). The Playwright server writes only under the session's start folder and its `--output-dir`, so a path into another worktree is refused unless the session started in the main checkout, and a relative name lands in the start folder itself. For steps that assert console/network behavior, also capture `mcp__playwright__browser_console_messages` / `mcp__playwright__browser_network_requests`.
 4. **Classify** the step (see rules below).
 
 Do not stop the walk on a single step's `mismatch` — record it and continue, so the report covers the whole checklist. Only a **preflight** failure or a genuinely blocked navigation (can't proceed further) halts the walk; say so in the report.
 
 ### 4. Write the evidence report
 
-Write to `packages/e2e/test-results/<walk>-<SLUG>.md` (git-ignored) — `smoke-walk-<SLUG>.md` for a `.smoke.md`, `adversarial-walk-<SLUG>.md` for a `.adversarial.md` — **and** summarize in your reply. Never touch the source `.smoke.md` / `.adversarial.md`. Format:
+Write to `packages/e2e/test-results/<walk>-<SLUG>.md` (git-ignored) in the checkout the session started in, beside the screenshots — `smoke-walk-<SLUG>.md` for a `.smoke.md`, `adversarial-walk-<SLUG>.md` for a `.adversarial.md` — **and** summarize in your reply. Never touch the source `.smoke.md` / `.adversarial.md`. Format:
 
 ```markdown
 # <Smoke|Adversarial> walk — <SLUG> (#<N>)  ·  agent evidence, NOT a merge confirmation
