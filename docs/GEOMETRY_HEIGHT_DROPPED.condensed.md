@@ -400,7 +400,8 @@ Probes for how saving a shape with a height breaks. Same stack and entity as the
 
 | Probe | Observed | Severity | Disposition |
 |---|---|---|---|
-| _(filled during the walk; empty when every probe held)_ | | | |
+| 13 | The bulk transform job failed on all 10 records with `Geometry has Z dimension but column does not`; the stored shapes were unchanged. Bulk transform writes cast values straight to the column's type, without dropping the height | High: the error this ticket fixes, on another write path | Fixed in `e69c3b56`. Re-walked: the job completed and both records read back `[1,2]` |
+| 10 | Both good rows saved. The `not a shape` row was kept with an empty shape and counted as invalid, where this doc said "skipped" | None: the code that does this is unchanged by this branch | Doc wording corrected in `933d05b9` |
 
 ### Sign-off
 
