@@ -57,13 +57,163 @@ Run those files, then `build`, `type-check`, `lint`, `format:check` and the Help
 
 ## Smoke (manual, against your dev stack)
 
-Use an entity with a geometry field.
+Slot 2: web on http://localhost:3020, API on :3021 (`npm run dev` in this worktree; no migration). Use an entity with a map-shape (geometry) field, and a second entity with a JSON field for step 4.
 
-1. Create a record with `{"type":"Point","coordinates":[-111.9,40.7,1300]}`. It saves, and the records list shows a Point.
-2. Edit it to a polygon with heights. It saves and shows as a Polygon.
-3. Import a file with three rows: a flat point, a point with a height, and a point whose height is null. All three records appear in the list with their shapes.
-4. Change a JSON column that holds a shape with a height to a geometry column. The change is accepted and the shape reads correctly.
-5. Create a record with `{"type":"Point","coordinates":[null,40.7,1300]}`. It's still refused, with a message naming the field.
+1. In the record form, create a record whose shape is `{"type":"Point","coordinates":[-111.9,40.7,1300]}`. It saves with no error, and the records list shows "Point". Through the API, the record's shape reads `[-111.9,40.7]`.
+2. Edit that record's shape to `{"type":"Polygon","coordinates":[[[0,0,10],[0,1,10],[1,1,10],[0,0,10]]]}`. It saves and the list shows "Polygon".
+3. Import a CSV into the entity with three rows whose shape column holds `{"type":"Point","coordinates":[1,2]}`, `{"type":"Point","coordinates":[1,2,3]}` and `{"type":"Point","coordinates":[1,2,null]}`. All three records appear in the list with a Point; none is skipped.
+4. On the entity with a JSON field, create a record holding `{"type":"Point","coordinates":[1,2,3]}` there, then change the field's type to geometry. The change is accepted, and the record's shape reads `[1,2]`.
+5. In the record form, create a record with `{"type":"Point","coordinates":[null,40.7,1300]}`. It's still refused, with a message naming the field, and nothing is saved.
+6. In the record form, create a record with `{"type":"Point","coordinates":[1,2,null]}`. The form accepts it and the record saves as a Point (before the fix, the form refused it).
+
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**Verdict: proven.** Base `origin/main`, merge base `221baf25`. Command: `npm run regression-proof -- --base origin/main`
+
+| Test | Result |
+|---|---|
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) drops heights, writing every row of the batch | errored on old source |
+| `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion converts a column holding a shape with a height, dropping the height (#1514) | caught |
+| `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion refuses conversion when a row holds a shape PostGIS would misread, and names only those rows (#1482) | caught |
+| `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a shape with a height is created and edited, and listed flat | caught |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON | caught |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps regardless of the geometry modifiers (matches on the type prefix) | caught |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in the INSERT template, leaves others bare | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with a null height | caught |
+| `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with null heights in a collection member | caught |
+
+353 other cases in these files passed on both sources.
+
+`apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) drops heights, writing every row of the batch, on the old source:
+
+```text
+Error: Failed query: INSERT INTO "er__f63b407b-52a4-407f-a20b-4f191f788f4d" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_boundary") VALUES ($1, $2, $3, $4, $5, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($6), 4326))), ($7, $8, $9, $10, $11, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($12), 4326))), ($13, $14, $15, $16, $17, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($18), 4326))), ($19, $20, $21, $22, $23, ST_MakeValid(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON($24), $25), 4326))), ($26, $27, $28, $29, $30, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($31), 4326))) ON CONFLICT ("entity_record_id") DO UPDATE SET "organization_id" = EXCLUDED."organization_id", "synced_at" = EXCLUDED."synced_at", "is_valid" = EXCLUDED."is_valid", "source_id" = EXCLUDED."source_id", "c_boundary" = EXCLUDED."c_boundary"
+params: er-flat,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-flat,{"type":"Point","coordinates":[1,2]},er-height,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-height,{"type":"Point","coordinates":[1,2,3]},er-some,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-some,{"type":"LineString","coordinates":[[0,0,5],[1,1]]},er-reprojected,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-reprojected,{"type":"Point","coordinates":[0,0,7],"spatialReference":{"wkid":102100}},3857,er-arcgis,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-arcgis,{"type":"LineString","coordinates":[[0,0],[1,1]]}
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at writeChunk (apps/api/src/db/repositories/wide-table.repository.ts:584:7)
+    at apps/api/src/db/repositories/wide-table.repository.ts:615:9
+    at WideTableRepository.upsertMany (apps/api/src/db/repositories/wide-table.repository.ts:598:7)
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts:515:20)
+```
+
+`apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion converts a column holding a shape with a height, dropping the height (#1514), on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 200
+Received: 500
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts:1775:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion refuses conversion when a row holds a shape PostGIS would misread, and names only those rows (#1482), on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 0
++ Received  + 4
+
+  Array [
+    "a boolean",
+    "a capitalised type",
++   "a height past any double",
++   "a line with a height on some positions",
+    "a null coordinate",
++   "a null height",
+    "a null in a list of members under a capitalised name",
+    "a null in a member whose type is capitalised",
+    "a null in a member whose type is lower case",
+    "a null in a nested collection's member",
+    "a null inside a line",
+    "a null inside a multipolygon",
+    "a null inside a polygon",
+    "a null under a capitalised name",
+… (10 more lines)
+```
+
+`apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a shape with a height is created and edited, and listed flat, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 201
+Received: 500
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts:3297:28)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($1)), 4326))"
+Received: "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))"
+    at Object.<anonymous> (apps/api/src/__tests__/services/wide-table-statement.cache.test.ts:12:65)
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps regardless of the geometry modifiers (matches on the type prefix), on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($7)), 4326))"
+Received: "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326))"
+    at Object.<anonymous> (apps/api/src/__tests__/services/wide-table-statement.cache.test.ts:18:49)
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in the INSERT template, leaves others bare, on the old source:
+
+```text
+Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON("
+Received string:    "INSERT INTO \"er__ent-geo\" (\"entity_record_id\", \"organization_id\", \"synced_at\", \"is_valid\", \"source_id\", \"c_amount\", \"c_boundary\") VALUES ($1, $2, $3, $4, $5, $6, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326))) ON CONFLICT (\"entity_record_id\") DO UPDATE SET \"organization_id\" = EXCLUDED.\"organization_id\", \"synced_at\" = EXCLUDED.\"synced_at\", \"is_valid\" = EXCLUDED.\"is_valid\", \"source_id\" = EXCLUDED.\"source_id\", \"c_amount\" = EXCLUDED.\"c_amount\", \"c_boundary\" = EXCLUDED.\"c_boundary\""
+    at Object.<anonymous> (apps/api/src/__tests__/services/wide-table-statement.cache.test.ts:86:36)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with a null height, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 1
++ Received  + 3
+
+- Object {}
++ Object {
++   "geom": "GeoJSON coordinates must be finite numbers",
++ }
+    at apps/web/src/__tests__/record-field-serialization.test.ts:264:20
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with null heights in a collection member, on the old source:
+
+```text
+Error: expect(received).toEqual(expected) // deep equality
+
+- Expected  - 1
++ Received  + 3
+
+- Object {}
++ Object {
++   "geom": "GeoJSON coordinates must be finite numbers",
++ }
+    at apps/web/src/__tests__/record-field-serialization.test.ts:264:20
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
 
 ## Out of scope
 
