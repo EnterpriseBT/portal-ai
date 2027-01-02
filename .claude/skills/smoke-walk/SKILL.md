@@ -39,7 +39,28 @@ Before walking any step, confirm the environment. Each check has an exact remedi
 
 - **Right stack** — run `npm run -s worktree:check` in the checkout whose branch you are walking. If it fails, report its message (it names what is down, or the other checkout serving these ports) and stop: evidence from another branch's stack is worthless. On success it prints the web URL; use that URL, never a hard-coded port, for the whole walk.
 - **Stack reachable** — `mcp__playwright__browser_navigate` to that URL. If it errors: report `app not reachable at <URL>` and stop.
-- **Authenticated** — the navigation lands on an authed view, not the login screen. If it lands on login (storageState missing/expired): report `not authenticated — run npm run --workspace @portalai/e2e e2e:auth` and stop. If `packages/e2e/.auth/storageState.json` already exists for this checkout, the Playwright server started without it (it loads a sign-in only when it starts, from the folder the session started in): say to restart it from `/mcp`, or to start the session in this checkout.
+- **Authenticated** — the navigation lands on an authed view, not the login screen. The Playwright server loads a sign-in only when it starts, from the folder the session started in, so a worktree's stack usually lands on login the first time (#1523). If it does and this checkout has `packages/e2e/.auth/storageState.json`, **load that sign-in into the running browser** and navigate again. Run this with `mcp__playwright__browser_run_code_unsafe`, with `<STATE>` the absolute path of that file and `<WEB>` the URL `worktree:check` printed:
+
+  ```js
+  async (page) => {
+    const file = '<STATE>';
+    await page.goto('<WEB>/__checkout');
+    // The code runs without file access, but setInputFiles reads the file server-side.
+    // The page reads it from a file input: no network request, so no network capture can hold it.
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = '__walk_signin'; i.style.display = 'none'; document.body.appendChild(i); });
+    await page.setInputFiles('#__walk_signin', file);
+    const state = await page.evaluate(async () => { const i = document.getElementById('__walk_signin'); const t = await i.files[0].text(); i.remove(); return JSON.parse(t); });
+    await page.context().addCookies(state.cookies || []);
+    for (const o of state.origins || []) {
+      if (!page.url().startsWith(o.origin)) await page.goto(o.origin + '/__checkout');
+      await page.evaluate((items) => { for (const { name, value } of items) localStorage.setItem(name, value); }, o.localStorage || []);
+    }
+    await page.goto('<WEB>/');
+    return { cookies: (state.cookies || []).length, origins: (state.origins || []).map((o) => o.origin) };
+  }
+  ```
+
+  Return only those counts and origins: never the file's contents, which are credentials. If the checkout has no sign-in file, or it still lands on login after loading it (expired): report `not authenticated — run npm run worktree:up -- --e2e in this checkout (npm run --workspace @portalai/e2e e2e:auth in the main checkout)` and stop.
 - **Fixture present** — the seeded `e2e-fixture` org is reachable (switch into it if the walk needs it). If absent: report `fixture org missing — run npm run --workspace @portalai/e2e e2e:seed` and stop.
 
 Record the preflight outcome (`stack ✓ · auth ✓ · fixture ✓`) at the top of the report.
@@ -50,14 +71,14 @@ For each checkbox step, in document order:
 
 1. **Drive** the action described using the `mcp__playwright__*` tools — navigate, click, type, select, etc. Use the exact prompts/inputs/values the step names.
 2. **Observe** the externally-observable result the step asserts. Read the real value from the page (text, a rendered count, a URL, a disabled state) via a snapshot / DOM read — never assume.
-3. **Capture** a screenshot (`mcp__playwright__browser_take_screenshot`) into `packages/e2e/test-results/`. For steps that assert console/network behavior, also capture `mcp__playwright__browser_console_messages` / `mcp__playwright__browser_network_requests`.
+3. **Capture** a screenshot (`mcp__playwright__browser_take_screenshot`) into `packages/e2e/test-results/walk-<SLUG>/` **of the checkout the session started in**, by absolute `filename` (create the folder first). The Playwright server writes only under the session's start folder and its `--output-dir`, so a path into another worktree is refused unless the session started in the main checkout, and a relative name lands in the start folder itself. For steps that assert console/network behavior, also capture `mcp__playwright__browser_console_messages` / `mcp__playwright__browser_network_requests`.
 4. **Classify** the step (see rules below).
 
 Do not stop the walk on a single step's `mismatch` — record it and continue, so the report covers the whole checklist. Only a **preflight** failure or a genuinely blocked navigation (can't proceed further) halts the walk; say so in the report.
 
 ### 4. Write the evidence report
 
-Write to `packages/e2e/test-results/<walk>-<SLUG>.md` (git-ignored) — `smoke-walk-<SLUG>.md` for a `.smoke.md`, `adversarial-walk-<SLUG>.md` for a `.adversarial.md` — **and** summarize in your reply. Never touch the source `.smoke.md` / `.adversarial.md`. Format:
+Write to `packages/e2e/test-results/<walk>-<SLUG>.md` (git-ignored) in the checkout the session started in, beside the screenshots — `smoke-walk-<SLUG>.md` for a `.smoke.md`, `adversarial-walk-<SLUG>.md` for a `.adversarial.md` — **and** summarize in your reply. Never touch the source `.smoke.md` / `.adversarial.md`. Format:
 
 ```markdown
 # <Smoke|Adversarial> walk — <SLUG> (#<N>)  ·  agent evidence, NOT a merge confirmation
