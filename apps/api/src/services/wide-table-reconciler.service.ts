@@ -28,7 +28,10 @@ import { PG_IDENTIFIER_MAX_BYTES } from "@portalai/core/contracts";
 
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
-import { misreadCoordinateSql } from "../utils/geojson-coordinates.util.js";
+import {
+  misreadCoordinateSql,
+  readShapeSql,
+} from "../utils/geojson-coordinates.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { withEntityLock } from "../db/advisory-lock.util.js";
@@ -881,7 +884,7 @@ export class WideTableReconcilerService {
           sql.raw(
             `ALTER TABLE ${table} ALTER COLUMN ${col} ` +
               `TYPE geometry(Geometry, 4326) ` +
-              `USING ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${col}::text), 4326))`
+              `USING ST_MakeValid(ST_SetSRID(${readShapeSql(`${col}::text`)}, 4326))`
           )
         );
         await (tx as typeof db).execute(

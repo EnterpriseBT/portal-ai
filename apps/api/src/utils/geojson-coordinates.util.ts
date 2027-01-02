@@ -1,3 +1,5 @@
+import { sql, type SQL } from "drizzle-orm";
+
 /**
  * #1482: whether PostGIS's GeoJSON reader would store the numbers a shape
  * says. The reader never fails on a coordinate it can't read: a null, text or
@@ -27,8 +29,26 @@ const COORDINATE_DEPTH: Record<string, number> = {
 /** 2^63: the reader's range for a whole number. */
 const MAX_COORDINATE = 2 ** 63;
 
-/** The reader takes a position's first three values and ignores the rest. */
-const READ_VALUES = 3;
+/** The values of a position that are stored: longitude and latitude. A height
+ *  is dropped on write (#1514) and the reader ignores anything after it. */
+const STORED_VALUES = 2;
+
+/**
+ * #1514: every write reads a shape through this, which drops its height. A
+ * geometry column holds two dimensions, and Postgres refuses the whole
+ * statement over one shape with a third.
+ */
+const READ_SHAPE = ["ST_Force2D(ST_GeomFromGeoJSON(", "))"] as const;
+
+/** A flat shape read from the GeoJSON text `json`, bound as a parameter. */
+export function readShape(json: string): SQL {
+  return sql`${sql.raw(READ_SHAPE[0])}${json}${sql.raw(READ_SHAPE[1])}`;
+}
+
+/** {@link readShape} for a SQL expression or placeholder, as text. */
+export function readShapeSql(expr: string): string {
+  return `${READ_SHAPE[0]}${expr}${READ_SHAPE[1]}`;
+}
 
 /**
  * The reader ignores the case of a member's name, and takes the first match.
@@ -41,7 +61,7 @@ function soundAtDepth(node: unknown, depth: number): boolean {
   if (!Array.isArray(node)) return false;
   return depth === 1
     ? node
-        .slice(0, READ_VALUES)
+        .slice(0, STORED_VALUES)
         .every((v) => typeof v === "number" && Math.abs(v) <= MAX_COORDINATE)
     : node.every((item) => soundAtDepth(item, depth - 1));
 }
@@ -78,7 +98,7 @@ export function misreadCoordinateSql(expr: string): string {
   const max = "9223372036854775808";
   // A value the position doesn't have makes its own test unknown, not true.
   const badValue = Array.from(
-    { length: READ_VALUES },
+    { length: STORED_VALUES },
     (_, i) =>
       `@[${i}].type() != "number" || @[${i}] > ${max} || @[${i}] < -${max}`
   ).join(" || ");

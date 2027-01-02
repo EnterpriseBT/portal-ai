@@ -30,6 +30,7 @@ import {
   type GeometryAuditRow,
 } from "../../services/geometry-audit.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
+import { readShape } from "../../utils/geojson-coordinates.util.js";
 import { assertNoRejectedGeometry } from "../../utils/wide-table-rejection.util.js";
 import { createLogger } from "../../utils/logger.util.js";
 import { environment } from "../../environment.js";
@@ -74,15 +75,16 @@ export interface WideTableRejection {
  * The one geometry write expression, shared by `upsertMany` and
  * `updatePartial` so the two paths store the same geometry (#757). `row` is
  * an audited row: `row[col]` is shape-normalized GeoJSON and the sidecar
- * holds its source SRID. Stamp that SRID, reproject to 4326 when it differs
- * (e.g. an ArcGIS 102100→3857 web-mercator source), then repair.
+ * holds its source SRID. Drop any height (#1514), stamp that SRID, reproject
+ * to 4326 when it differs (e.g. an ArcGIS 102100→3857 web-mercator source),
+ * then repair.
  */
 function geometryWriteExpr(row: Record<string, unknown>, col: string): SQL {
   const srid = Number(row[geoSridSidecarKey(col)] ?? 4326);
-  const json = JSON.stringify(row[col]);
+  const shape = readShape(JSON.stringify(row[col]));
   return srid === 4326
-    ? sql`ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${json}), 4326))`
-    : sql`ST_MakeValid(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(${json}), ${srid}), 4326))`;
+    ? sql`ST_MakeValid(ST_SetSRID(${shape}, 4326))`
+    : sql`ST_MakeValid(ST_Transform(ST_SetSRID(${shape}, ${srid}), 4326))`;
 }
 
 /**

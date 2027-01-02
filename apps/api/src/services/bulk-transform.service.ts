@@ -21,6 +21,7 @@ import { db, openDedicatedConnection } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
 import { connectorEntities } from "../db/schema/index.js";
 import {
+  castValueExpr,
   readValueExpr,
   wideTableStatementCache,
 } from "./wide-table-statement.cache.js";
@@ -361,7 +362,7 @@ function dataPatchExpr(
     const key = normalizedKeyByColumn.get(c) ?? c.replace(/^c_/, "");
     return (
       `${valueLiteral(key)}, ` +
-      readValueExpr(`${inputAlias}."v_${i}"::${pgType}`, pgType)
+      readValueExpr(castValueExpr(`${inputAlias}."v_${i}"`, pgType), pgType)
     );
   });
   const objects: string[] = [];
@@ -525,9 +526,11 @@ export class BulkTransformService {
     value: unknown,
     pgType: string
   ): Promise<boolean> {
+    // The cast the write uses, around the bound value.
+    const [before, after] = castValueExpr("?", pgType).split("?");
     try {
       await db.execute(
-        sql`SELECT ${value as never}::${sql.raw(pgType)} AS _check`
+        sql`SELECT ${sql.raw(before)}${value as never}${sql.raw(after)} AS _check`
       );
       return true;
     } catch {
@@ -928,7 +931,9 @@ export class BulkTransformService {
       // VALUES CTE as a text literal; PG won't implicitly cast text
       // to numeric/bigint/boolean/timestamp/etc. on INSERT. Falls
       // back to `text` (no-op) when a column's pgType is unknown.
-      ...cols.map((c, i) => `ir."v_${i}"::${pgTypeByColumn.get(c) ?? "text"}`),
+      ...cols.map((c, i) =>
+        castValueExpr(`ir."v_${i}"`, pgTypeByColumn.get(c) ?? "text")
+      ),
     ].join(", ");
 
     const setClause = cols
@@ -1121,7 +1126,9 @@ export class BulkTransformService {
       `${now}`,
       `ur."is_valid"`,
       `ur."source_id"`,
-      ...cols.map((c, i) => `ir."v_${i}"::${pgTypeByColumn.get(c) ?? "text"}`),
+      ...cols.map((c, i) =>
+        castValueExpr(`ir."v_${i}"`, pgTypeByColumn.get(c) ?? "text")
+      ),
     ].join(", ");
     const setClause = cols
       .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`)
@@ -1359,7 +1366,9 @@ export class BulkTransformService {
       `${now}`,
       `ur."is_valid"`,
       `ur."source_id"`,
-      ...cols.map((c, i) => `mt."v_${i}"::${pgTypeByColumn.get(c) ?? "text"}`),
+      ...cols.map((c, i) =>
+        castValueExpr(`mt."v_${i}"`, pgTypeByColumn.get(c) ?? "text")
+      ),
     ].join(", ");
     const setClause = cols
       .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`)

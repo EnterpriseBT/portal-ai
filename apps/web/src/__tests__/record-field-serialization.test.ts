@@ -248,6 +248,23 @@ describe("serializeRecordFields", () => {
     expect(data.geom).toBeNull();
   });
 
+  // #1514: the API drops a height, so an imported record with an empty one
+  // must still be editable here.
+  it.each([
+    ["a height", '{"type":"Point","coordinates":[1,2,3]}'],
+    ["a null height", '{"type":"Point","coordinates":[1,2,null]}'],
+    [
+      "null heights in a collection member",
+      '{"type":"GeometryCollection","geometries":[{"type":"LineString","coordinates":[[0,0,null],[1,1,null]]}]}',
+    ],
+  ])("accepts a geometry with %s", (_label, geom) => {
+    const { data, errors } = serializeRecordFields([col("geom", "geometry")], {
+      geom,
+    });
+    expect(errors).toEqual({});
+    expect(data.geom).toEqual(JSON.parse(geom));
+  });
+
   it("accepts finite coordinates far outside the map's range", () => {
     const geom = {
       type: "LineString",

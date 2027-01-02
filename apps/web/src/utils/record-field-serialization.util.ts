@@ -40,8 +40,9 @@ export function geoJsonGeometryError(value: unknown): string | null {
   return null;
 }
 
-/** Every number under `coordinates`, and under each member of a
- *  `geometries` list, is finite. */
+/** Every longitude and latitude under `coordinates`, and under each member of
+ *  a `geometries` list, is finite. The API drops the height after them, so an
+ *  empty one is no reason to refuse the shape (#1514). */
 function hasFiniteCoordinates(geometry: unknown): boolean {
   if (geometry === null || typeof geometry !== "object") return true;
   const { coordinates, geometries } = geometry as {
@@ -50,7 +51,7 @@ function hasFiniteCoordinates(geometry: unknown): boolean {
   };
   const finite = (node: unknown): boolean =>
     Array.isArray(node)
-      ? node.every(finite)
+      ? (Array.isArray(node[0]) ? node : node.slice(0, 2)).every(finite)
       : typeof node === "number" && Number.isFinite(node);
   if (coordinates !== undefined && !finite(coordinates)) return false;
   return Array.isArray(geometries)

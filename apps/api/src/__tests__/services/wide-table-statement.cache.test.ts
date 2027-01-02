@@ -1,22 +1,37 @@
 import { describe, it, expect } from "@jest/globals";
 
 import {
+  castValueExpr,
   writePlaceholderExpr,
   WideTableStatementCache,
 } from "../../services/wide-table-statement.cache.js";
 
+// ── castValueExpr (#1514) ────────────────────────────────────────────
+
+describe("castValueExpr", () => {
+  it("flattens a geometry before the cast its column's type checks", () => {
+    expect(castValueExpr('ir."v_0"', "geometry(Geometry, 4326)")).toBe(
+      'ST_Force2D(ir."v_0"::geometry)::geometry(Geometry, 4326)'
+    );
+  });
+
+  it("casts any other type directly", () => {
+    expect(castValueExpr('ir."v_0"', "numeric")).toBe('ir."v_0"::numeric');
+  });
+});
+
 // ── writePlaceholderExpr (#316) ──────────────────────────────────────
 
 describe("writePlaceholderExpr", () => {
-  it("wraps a geometry placeholder to parse + constrain + repair GeoJSON", () => {
+  it("wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON", () => {
     expect(writePlaceholderExpr("geometry(Geometry, 4326)", 1)).toBe(
-      "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))"
+      "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($1)), 4326))"
     );
   });
 
   it("wraps regardless of the geometry modifiers (matches on the type prefix)", () => {
     expect(writePlaceholderExpr("geometry", 7)).toBe(
-      "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326))"
+      "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($7)), 4326))"
     );
   });
 
@@ -84,7 +99,7 @@ describe("WideTableStatementCache geometry projection", () => {
     const stmt = await buildCache().get(ENTITY);
     expect(stmt.insertSqlTemplate).toContain("ST_GeomFromGeoJSON($");
     expect(stmt.insertSqlTemplate).toContain(
-      "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON("
+      "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON("
     );
   });
 
