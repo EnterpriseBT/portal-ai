@@ -45,14 +45,154 @@
 
 ## Smoke (manual, against your dev stack)
 
-1. Connector A has an entity with key `customers`. On connector B, **Create entity** with key `customers` → the dialog says the key is used by an entity on connector A, with the caption `(CONNECTOR_ENTITY_KEY_CONFLICT)`, and no entity is created. — agent-walkable
-2. Repeat on connector A itself → the same refusal. — agent-walkable
-3. Change the key to a free one and submit → the entity is created. Whether the banner clears before the submit is #1498, not this check. — agent-walkable
-4. **Create column definition** with an existing definition's key → "already has a column definition with the key …" and `(COLUMN_DEFINITION_KEY_TAKEN)`. — agent-walkable
-5. Delete an entity, then create a new one with its key → 201. — agent-walkable
-6. Help → search "key already exists" → the new troubleshooting entry is listed. — agent-walkable
-7. Swagger at `/api/docs` lists the 409 on both `POST /api/connector-entities` and `POST /api/column-definitions`. — backend
-8. A second org can create an entity and a column definition with the same keys → 201. — backend
+Walked in this worktree's stack, slot 1: web http://localhost:3010, API :3011. Branch `fix/1484-duplicate-key-conflict` (PR [#1521](https://github.com/EnterpriseBT/portal-ai/pull/1521)). No migration.
+
+### Preflight
+
+- [ ] `npm run worktree:up -- --e2e` in this worktree, then `npm run dev:agent`; `npm run -s worktree:check` prints http://localhost:3010
+- [ ] Signed in to the `e2e-fixture` org with a user who may create connectors, entities and column definitions
+- [ ] Two connectors in the org, called "A" and "B" below; connector A has an entity with key `customers` (create it if needed)
+- [ ] A column definition with key `customer_name` exists (create it if needed)
+- [ ] Reset between runs: delete any entity or column definition the steps created; the refusals write nothing
+
+### §1 — Entity key taken
+
+- [ ] On connector B, **Create entity** with key `customers` → the dialog shows "The key "customers" is already used by an entity on the connector "A". Choose another key." with the caption `(CONNECTOR_ENTITY_KEY_CONFLICT)`; connector B still has no `customers` entity
+- [ ] On connector A itself, **Create entity** with key `customers` → the same refusal, naming connector A
+- [ ] In that dialog, change the key to a free one (e.g. `customers_2`) and submit → the entity is created and appears on the connector. Whether the banner clears before the submit is #1498, not this check
+
+### §2 — Column definition key taken
+
+- [ ] **Create column definition** with key `customer_name` → the dialog shows "Your organization already has a column definition with the key "customer_name". Choose another key." with the caption `(COLUMN_DEFINITION_KEY_TAKEN)`; the Column Definitions list still has one `customer_name`
+
+### §3 — Freed and foreign keys
+
+- [ ] Delete connector A's `customers` entity, then on connector B **Create entity** with key `customers` → it is created
+- [ ] Another organization can create an entity and a column definition with keys this org uses → both 201 — backend
+
+### §4 — Docs
+
+- [ ] Help → search "key already exists" → "Creating an entity or column definition says the key is already used" is listed, with its cause and fix
+- [ ] Swagger at http://localhost:3011/api/docs lists a 409 on `POST /api/connector-entities` and `POST /api/column-definitions` — backend
+
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**Verdict: proven.** Base `origin/main`, merge base `221baf25`. Command: `npm run regression-proof -- --base origin/main`
+
+| Test | Result |
+|---|---|
+| `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router POST /api/column-definitions — a key already in use (#1484) answers 409 COLUMN_DEFINITION_KEY_TAKEN and writes nothing | caught |
+| `apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts` › Connector Entity Router POST /api/connector-entities — a key already in use (#1484) answers 409 naming the connector that holds the key, and writes nothing | caught |
+| `apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts` › Connector Entity Router POST /api/connector-entities — a key already in use (#1484) answers 409 when the key is held on the same connector | caught |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › unwrapPgError (#449) reads code + message from a Drizzle-wrapped error (.cause) | could not load on old source |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › unwrapPgError (#449) reads code from a raw (unwrapped) pg error | could not load on old source |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › unwrapPgError (#449) returns undefined code when there is none | could not load on old source |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) matches a raw 23505 on the named constraint | could not load on old source |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) matches a Drizzle-wrapped 23505, by constraint_name or by message | could not load on old source |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) does not match another constraint | could not load on old source |
+| `apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) does not match another code, or a non-pg error | could not load on old source |
+
+112 other cases in these files passed on both sources.
+
+`apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router POST /api/column-definitions — a key already in use (#1484) answers 409 COLUMN_DEFINITION_KEY_TAKEN and writes nothing, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 409
+Received: 500
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts:669:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts` › Connector Entity Router POST /api/connector-entities — a key already in use (#1484) answers 409 naming the connector that holds the key, and writes nothing, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 409
+Received: 500
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts:939:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts` › Connector Entity Router POST /api/connector-entities — a key already in use (#1484) answers 409 when the key is held on the same connector, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 409
+Received: 500
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/routes/connector-entity.router.integration.test.ts:978:26)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › unwrapPgError (#449) reads code + message from a Drizzle-wrapped error (.cause), on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › unwrapPgError (#449) reads code from a raw (unwrapped) pg error, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › unwrapPgError (#449) returns undefined code when there is none, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) matches a raw 23505 on the named constraint, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) matches a Drizzle-wrapped 23505, by constraint_name or by message, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) does not match another constraint, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+`apps/api/src/__tests__/utils/pg-error.util.test.ts` › isPgUniqueViolation (#1484) does not match another code, or a non-pg error, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../utils/pg-error.util.js' does not provide an export named 'isPgUniqueViolation'
+```
+
+### Sign-off
+
+- [ ] Every section above verified
+- [ ] <date + name> — confirmed against my own running stack
+
+### Bug-filing template
+
+Section: · Expected: · Got: · Repro: · Identifiers (org/connector/entity/column definition ids):
 
 ## Out of scope
 
