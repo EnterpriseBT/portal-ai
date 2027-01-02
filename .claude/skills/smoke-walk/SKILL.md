@@ -44,24 +44,23 @@ Before walking any step, confirm the environment. Each check has an exact remedi
   ```js
   async (page) => {
     const file = '<STATE>';
-    const url = '<WEB>/__walk-signin-state.json';
-    // The code runs without file access; route.fulfill reads the file server-side.
-    await page.route(url, (route) => route.fulfill({ path: file, contentType: 'application/json' }));
     await page.goto('<WEB>/__checkout');
-    const state = await page.evaluate(async (u) => (await fetch(u)).json(), url);
-    await page.unroute(url);
+    // The code runs without file access, but setInputFiles reads the file server-side.
+    // The page reads it from a file input: no network request, so no network capture can hold it.
+    await page.evaluate(() => { const i = document.createElement('input'); i.type = 'file'; i.id = '__walk_signin'; i.style.display = 'none'; document.body.appendChild(i); });
+    await page.setInputFiles('#__walk_signin', file);
+    const state = await page.evaluate(async () => { const i = document.getElementById('__walk_signin'); const t = await i.files[0].text(); i.remove(); return JSON.parse(t); });
     await page.context().addCookies(state.cookies || []);
     for (const o of state.origins || []) {
       if (!page.url().startsWith(o.origin)) await page.goto(o.origin + '/__checkout');
       await page.evaluate((items) => { for (const { name, value } of items) localStorage.setItem(name, value); }, o.localStorage || []);
     }
-    // A fresh navigation, so the network log the walk may capture later no longer holds the fetch above.
     await page.goto('<WEB>/');
     return { cookies: (state.cookies || []).length, origins: (state.origins || []).map((o) => o.origin) };
   }
   ```
 
-  Return only those counts and origins: never the file's contents, which are credentials. Never open `__walk-signin-state.json` in a network capture. If the checkout has no sign-in file, or it still lands on login after loading it (expired): report `not authenticated — run npm run worktree:up -- --e2e in this checkout (npm run --workspace @portalai/e2e e2e:auth in the main checkout)` and stop.
+  Return only those counts and origins: never the file's contents, which are credentials. If the checkout has no sign-in file, or it still lands on login after loading it (expired): report `not authenticated — run npm run worktree:up -- --e2e in this checkout (npm run --workspace @portalai/e2e e2e:auth in the main checkout)` and stop.
 - **Fixture present** — the seeded `e2e-fixture` org is reachable (switch into it if the walk needs it). If absent: report `fixture org missing — run npm run --workspace @portalai/e2e e2e:seed` and stop.
 
 Record the preflight outcome (`stack ✓ · auth ✓ · fixture ✓`) at the top of the report.
