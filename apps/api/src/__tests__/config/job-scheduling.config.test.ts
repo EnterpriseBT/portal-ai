@@ -71,10 +71,30 @@ describe("assertJobSchedulingConfig (#1459)", () => {
         assertJobSchedulingConfig({ ...DEFAULTS, [name]: value })
       ).toThrow(
         new RegExp(
-          `${name} must be a whole number from 1 to 2147483647 \\(got ${String(value)}\\)`
+          `${name} must be a whole number from 1 to ${name === "JOB_ORG_DEFER_MS" ? 3_600_000 : 2_147_483_647} \\(got ${String(value)}\\)`
         )
       );
     }
+  });
+
+  // #1515 review: a defer of weeks would hold a job, and its data locks,
+  // for weeks; the stranded sweep leaves a held-back job alone.
+  it("#1515: refuses a JOB_ORG_DEFER_MS above an hour", () => {
+    for (const value of [3_600_001, 2_147_483_647]) {
+      expect(() =>
+        assertJobSchedulingConfig({ ...DEFAULTS, JOB_ORG_DEFER_MS: value })
+      ).toThrow(
+        new RegExp(
+          `JOB_ORG_DEFER_MS must be a whole number from 1 to 3600000 \\(got ${value}\\)`
+        )
+      );
+    }
+  });
+
+  it("#1515: accepts a JOB_ORG_DEFER_MS of an hour", () => {
+    expect(() =>
+      assertJobSchedulingConfig({ ...DEFAULTS, JOB_ORG_DEFER_MS: 3_600_000 })
+    ).not.toThrow();
   });
 
   it.each([
@@ -82,7 +102,6 @@ describe("assertJobSchedulingConfig (#1459)", () => {
     "JOBS_PER_ORG_CAP_BULK",
     "JOBS_PER_ORG_CAP_QUERY",
     "JOBS_PER_ORG_CAP_PIPELINE",
-    "JOB_ORG_DEFER_MS",
   ] as const)("#1515: accepts a %s of 2147483647", (name) => {
     expect(() =>
       assertJobSchedulingConfig({ ...DEFAULTS, [name]: 2_147_483_647 })

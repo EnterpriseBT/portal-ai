@@ -62,7 +62,7 @@
     },
     "jobs": {
       "type": "object",
-      "description": "#1459/#1508: job scheduling. Unset (null) keeps the API's default; each is a whole number from 1 to 2147483647 (the boot guard requires at least 1; the ceiling keeps a value from being rewritten when rendered, and is the longest delay a JS timer takes).",
+      "description": "#1459/#1508: job scheduling. Unset (null) keeps the API's default; each is a whole number from 1 to 2147483647, and orgDeferMs from 1 to 3600000 (an hour: a held-back job keeps its data locks while it waits, #1515). The bounds match the API's boot guard; the ceiling also keeps a value from being rewritten when rendered.",
       "additionalProperties": false,
       "properties": {
         "bulkWorkerConcurrency": { "$ref": "#/$defs/jobSetting" },
@@ -75,7 +75,7 @@
             "pipeline": { "$ref": "#/$defs/jobSetting" }
           }
         },
-        "orgDeferMs": { "$ref": "#/$defs/jobSetting" }
+        "orgDeferMs": { "$ref": "#/$defs/jobDeferMs" }
       }
     },
     "secrets": { "type": "object" },
@@ -282,6 +282,11 @@
       "type": ["integer", "null"],
       "minimum": 1,
       "maximum": 2147483647
+    },
+    "jobDeferMs": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 3600000
     },
     "image": {
       "type": "object",

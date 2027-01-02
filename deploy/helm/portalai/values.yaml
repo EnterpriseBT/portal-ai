@@ -185,7 +185,8 @@ outbound:
   allowedPrivateHosts: []
 
 # Job scheduling (#1459). Unset (null) keeps the API's default; each must be a
-# whole number from 1 to 2147483647. A key in config wins.
+# whole number from 1 to 2147483647 (orgDeferMs: to 3600000, an hour). A key in
+# config wins.
 jobs:
   # JOBS_BULK_WORKER_CONCURRENCY (default 2): bulk jobs (transform, geocode,
   # bulk action) each API replica runs at once.
@@ -196,7 +197,7 @@ jobs:
     query: null     # JOBS_PER_ORG_CAP_QUERY (default 3): agent SQL queries
     pipeline: null  # JOBS_PER_ORG_CAP_PIPELINE (default 1): syncs, imports, system jobs
   # JOB_ORG_DEFER_MS (default 5000): how often a job held back by its
-  # organization's cap is re-checked.
+  # organization's cap is re-checked, at most an hour (3600000).
   orgDeferMs: null
 
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,
