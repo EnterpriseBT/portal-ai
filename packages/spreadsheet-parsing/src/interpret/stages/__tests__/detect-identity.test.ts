@@ -63,7 +63,7 @@ describe("detectIdentity", () => {
     }
   });
 
-  it("falls back to rowPosition when no single column AND no pair of columns produce unique keys", async () => {
+  it("falls back to rowPosition when no single column has unique values", async () => {
     const input: InterpretInput = {
       workbook: {
         sheets: [
@@ -100,7 +100,7 @@ describe("detectIdentity", () => {
     expect(candidates[0].strategy.kind).toBe("rowPosition");
   });
 
-  it("proposes a composite strategy when two columns together are unique but neither is alone", async () => {
+  it("proposes only rowPosition when two columns together are unique but neither is alone (#1492)", async () => {
     const input: InterpretInput = {
       workbook: {
         sheets: [
@@ -133,9 +133,7 @@ describe("detectIdentity", () => {
     const state = await runPipeline(input);
     const regionId = state.detectedRegions[0].id;
     const candidates = state.identityCandidates.get(regionId)!;
-    const topKind = candidates[0].strategy.kind;
-    expect(candidates.some((c) => c.strategy.kind === "composite")).toBe(true);
-    expect(["composite", "rowPosition"]).toContain(topKind);
+    expect(candidates.map((c) => c.strategy.kind)).toEqual(["rowPosition"]);
   });
 
   it("emits only rowPosition for a 2D crosstab — each body cell is a record, so a column-unique candidate would dedupe pivot×pivot records to K rows", async () => {
@@ -371,10 +369,9 @@ describe("detectIdentity", () => {
     }
   });
 
-  it("proposes a composite row strategy when records-are-columns and two rows together are unique", async () => {
+  it("proposes only row locators when records-are-columns", async () => {
     // headerAxes=["column"] — header column is column 1. Rows 1 and 2
-    // each have a duplicate ("alpha"/"beta" repeats; "alice"/"bob" repeats),
-    // but their pairwise combination is unique across records.
+    // each have a duplicate; row 3 is unique.
     const input: InterpretInput = {
       workbook: {
         sheets: [
@@ -410,10 +407,6 @@ describe("detectIdentity", () => {
     const state = await runPipeline(input);
     const regionId = state.detectedRegions[0].id;
     const candidates = state.identityCandidates.get(regionId)!;
-    // Row 3 (note: x, y, z) is alone unique, so it should win — but the
-    // composite scaffold must still produce a row-locator pair when called.
-    // Assert at minimum that the top is a row-locator-bearing column
-    // strategy and that no column-locator slipped in.
     const top = candidates[0];
     expect(top.strategy.kind).toBe("column");
     if (top.strategy.kind === "column") {
@@ -424,11 +417,6 @@ describe("detectIdentity", () => {
     for (const c of candidates) {
       if (c.strategy.kind === "column") {
         expect(c.strategy.sourceLocator.kind).toBe("row");
-      }
-      if (c.strategy.kind === "composite") {
-        for (const l of c.strategy.sourceLocators) {
-          expect(l.kind).toBe("row");
-        }
       }
     }
   });
@@ -492,9 +480,9 @@ describe("detectIdentity", () => {
       const regionId = state.detectedRegions[0].id;
       const candidates = state.identityCandidates.get(regionId)!;
       // Column-1 candidate must NOT appear — the past-bounds scan
-      // catches the blank on row 100. (`composite` or `rowPosition`
-      // may still win, both of which sidestep the drift gate; what
-      // matters is the broken column-locator is gone.)
+      // catches the blank on row 100. (`rowPosition` may still
+      // win, which sidesteps the drift gate; what matters is the
+      // broken column-locator is gone.)
       const col1Cand = candidates.find(
         (c) =>
           c.strategy.kind === "column" &&
@@ -546,7 +534,7 @@ describe("detectIdentity", () => {
       const regionId = state.detectedRegions[0].id;
       const candidates = state.identityCandidates.get(regionId)!;
       // Column-1 (the column with the past-bounds duplicate) must not
-      // be emitted. Other locators (col-2, composite, rowPosition)
+      // be emitted. Other locators (col-2, rowPosition)
       // may still win — what matters is the broken one is gone.
       const col1Cand = candidates.find(
         (c) =>

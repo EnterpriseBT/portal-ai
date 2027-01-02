@@ -1,6 +1,9 @@
 import { describe, it, expect, jest } from "@jest/globals";
 
-import type { InterpretInput } from "../../../plan/index.js";
+import type { AxisMember, InterpretInput } from "../../../plan/index.js";
+import { makeLazySheetAccessor } from "../../../workbook/index.js";
+import type { WorkbookCell } from "../../../workbook/index.js";
+import { interpret } from "../../index.js";
 import { createInitialState } from "../../state.js";
 import type { InterpretState } from "../../types.js";
 import { classifyFieldSegments } from "../classify-field-segments.js";
@@ -686,4 +689,51 @@ describe("classifyFieldSegments — injected classifier override", () => {
     expect(state.columnClassifications.get(regionId)).toEqual([]);
     expect(injected).not.toHaveBeenCalled();
   });
+});
+
+describe("a region of 200,000 rows with a header column (#1492)", () => {
+  const ROWS = 200_000;
+
+  it.each<{ headerAxes: AxisMember[] }>([
+    { headerAxes: ["column"] },
+    { headerAxes: ["row", "column"] },
+  ])(
+    "interprets header axes $headerAxes without overflowing the stack",
+    async ({ headerAxes }) => {
+      const sheet = makeLazySheetAccessor(
+        { name: "Sheet1", dimensions: { rows: ROWS, cols: 3 } },
+        async (r0, r1) => {
+          const cells: WorkbookCell[] = [];
+          for (let row = r0; row <= r1; row++) {
+            cells.push({ row, col: 1, value: `Label ${row}` });
+            cells.push({ row, col: 2, value: row === 1 ? "first" : row });
+            cells.push({ row, col: 3, value: row === 1 ? "second" : row });
+          }
+          return cells;
+        }
+      );
+      let largest = 0;
+      const plan = await interpret(
+        {
+          workbook: { sheets: [sheet] },
+          regionHints: [
+            {
+              sheet: "Sheet1",
+              bounds: { startRow: 1, startCol: 1, endRow: ROWS, endCol: 3 },
+              targetEntityDefinitionId: "people",
+              headerAxes,
+            },
+          ],
+        },
+        {
+          classifier: async (candidates) => {
+            largest = Math.max(largest, candidates.length);
+            return [];
+          },
+        }
+      );
+      expect(plan.regions).toHaveLength(1);
+      expect(largest).toBeGreaterThanOrEqual(ROWS);
+    }
+  );
 });

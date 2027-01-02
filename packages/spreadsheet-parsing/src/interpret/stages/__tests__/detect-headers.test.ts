@@ -1,6 +1,8 @@
 import { describe, it, expect } from "@jest/globals";
 
 import type { InterpretInput } from "../../../plan/index.js";
+import { makeLazySheetAccessor } from "../../../workbook/index.js";
+import type { WorkbookCell } from "../../../workbook/index.js";
 import { createInitialState } from "../../state.js";
 import { detectRegions } from "../detect-regions.js";
 import { detectHeaders } from "../detect-headers.js";
@@ -414,5 +416,38 @@ describe("detectHeaders", () => {
           'Region E10:F12 on "Sheet1" has no header column (no column in it has two or more labels). Redraw it to include its header column, or remove its column header axis.'
       );
     });
+  });
+
+  it("reads a region of 200,000 rows without overflowing the stack (#1492)", async () => {
+    const rows = 200_000;
+    const sheet = makeLazySheetAccessor(
+      { name: "Sheet1", dimensions: { rows, cols: 2 } },
+      async (r0, r1) => {
+        const cells: WorkbookCell[] = [];
+        for (let row = r0; row <= r1; row++) {
+          cells.push({ row, col: 1, value: row === 1 ? "name" : "Ada" });
+          cells.push({ row, col: 2, value: row === 1 ? "age" : row });
+        }
+        return cells;
+      }
+    );
+    const state = await detectHeaders(
+      detectRegions(
+        createInitialState({
+          workbook: { sheets: [sheet] },
+          regionHints: [
+            {
+              sheet: "Sheet1",
+              bounds: { startRow: 1, startCol: 1, endRow: rows, endCol: 2 },
+              targetEntityDefinitionId: "people",
+              headerAxes: ["row"],
+            },
+          ],
+        })
+      )
+    );
+    const candidates = state.headerCandidates.get(state.detectedRegions[0].id)!;
+    expect(candidates).toHaveLength(rows);
+    expect(candidates[0].index).toBe(1);
   });
 });
