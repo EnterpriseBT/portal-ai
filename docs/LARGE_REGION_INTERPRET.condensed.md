@@ -9,6 +9,7 @@
 | Piece | Location | Note |
 |---|---|---|
 | `detectHeaders` | `packages/spreadsheet-parsing/src/interpret/stages/detect-headers.ts:173` | **The crash.** `merged.push(...candidates)` passes one argument per row that could be a header, which is nearly every row, and overflows the stack |
+| `classifyFieldSegments` | `packages/spreadsheet-parsing/src/interpret/stages/classify-field-segments.ts:202` | **The same crash, one step later** (found in code review). With a header column, each row is a field, and the fields were passed the same way |
 | `replay` | `packages/spreadsheet-parsing/src/replay/index.ts` | Had the same bug with records. It now appends one at a time, with a comment saying why |
 | Pair search | `packages/spreadsheet-parsing/src/interpret/stages/detect-identity.ts:222`, `:289` | When no single column (or row) is unique, reads every pair of columns in full, looking for a two-column key |
 | `pickIdentity` | `packages/spreadsheet-parsing/src/interpret/stages/propose-bindings.ts:133` | The only reader of those candidates. It uses a key the user locked, otherwise always row position, so a pair never reaches the plan |
@@ -27,7 +28,7 @@ Replaying each resulting plan, as the import's commit does, also worked, in unde
 
 ## Decision 1 — the crash
 
-**Append one at a time,** as `replay` does. Keeping only the best few candidates would save memory too, but the later steps read the list, so it would be a wider change for no visible gain.
+**Append one at a time in both places,** as `replay` does. Keeping only the best few candidates would save memory too, but the later steps read the list, so it would be a wider change for no visible gain.
 
 ## Decision 2 — the pair search
 
@@ -40,14 +41,16 @@ Replaying each resulting plan, as the import's commit does, also worked, in unde
 
 **Files**
 - Edit: `detect-headers.ts` — append in a loop.
+- Edit: `classify-field-segments.ts` — the same.
 - Edit: `detect-identity.ts` — remove both pair searches, and correct the stage's comment.
 - Edit: `propose-bindings.ts` — only if its comment still mentions the removed candidates.
 - New: `release-notes/unreleased/1492-large-region-interpret.md` — `kind: fix`.
 
-**Tests** — in `packages/spreadsheet-parsing/src/interpret/stages/__tests__/`, written first. 1 and 2 must fail on the current source.
+**Tests** — in `packages/spreadsheet-parsing/src/interpret/stages/__tests__/`, written first. 1, 2 and 4 must fail on the current source.
 1. `detect-headers.test.ts`: a 200,000-row region on a lazy sheet returns row 1 as the best header.
 2. `detect-identity.test.ts`: the existing two-column case now expects row position only.
 3. `detect-identity.test.ts`: the matching two-row case never reached the search (its third row is unique), so it keeps its assertions about row locators and loses the pair part.
+4. `classify-field-segments.test.ts`: `interpret` finishes on a 200,000-row region with a header column, alone and with a header row.
 
 Run `npm run test:unit` for `packages/spreadsheet-parsing/src/interpret`, then `build`, `type-check`, `lint`, `format:check` and `lint:unused`.
 

@@ -199,15 +199,16 @@ export async function classifyFieldSegments(
       if (!segments || segments.length === 0) continue;
       const headerIndex = pickHeaderIndex(state, region.id, axis);
       if (headerIndex === null) continue;
-      annotated.push(
-        ...candidatesForAxisFieldSegments(
-          region,
-          axis,
-          segments,
-          headerIndex,
-          sheet
-        )
+      const candidates = candidatesForAxisFieldSegments(
+        region,
+        axis,
+        segments,
+        headerIndex,
+        sheet
       );
+      // One at a time: a header column has a candidate per row, and a spread
+      // that long overflows the stack (#1492).
+      for (const candidate of candidates) annotated.push(candidate);
     }
     if (annotated.length === 0) {
       next.set(region.id, []);
