@@ -32,6 +32,7 @@ import { RevalidationService } from "../services/revalidation.service.js";
 import { wideTableReconcilerService } from "../services/wide-table-reconciler.service.js";
 
 import { ilikeContains } from "../utils/filter-sql.util.js";
+import { isPgUniqueViolation } from "../utils/pg-error.util.js";
 import type { Request } from "../types/request.js";
 
 /** #316: bounded sample of offending sourceIds surfaced on a failed conversion. */
@@ -421,6 +422,12 @@ columnDefinitionRouter.get(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: COLUMN_DEFINITION_KEY_TAKEN, the organization already has a column definition with this key (#1484)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  *       500:
  *         description: Internal server error
  *         content:
@@ -496,6 +503,15 @@ columnDefinitionRouter.post(
         return DbService.repository.columnDefinitions.create(model.parse(), tx);
       }).catch((error) => {
         if (error instanceof ApiError) throw error;
+        // #1484: the org-unique key index is the one check; no pre-lookup.
+        if (isPgUniqueViolation(error, "column_definitions_org_key_unique")) {
+          throw new ApiError(
+            409,
+            ApiCode.COLUMN_DEFINITION_KEY_TAKEN,
+            `Your organization already has a column definition with the key "${parsed.data.key}". Choose another key.`,
+            { key: parsed.data.key }
+          );
+        }
         throw new ApiError(
           500,
           ApiCode.COLUMN_DEFINITION_CREATE_FAILED,

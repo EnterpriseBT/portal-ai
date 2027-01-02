@@ -649,6 +649,84 @@ describe("Column Definition Router", () => {
     });
   });
 
+  describe("POST /api/column-definitions — a key already in use (#1484)", () => {
+    it("answers 409 COLUMN_DEFINITION_KEY_TAKEN and writes nothing", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      await (db as ReturnType<typeof drizzle>).insert(columnDefinitions).values(
+        createColumnDefinition(organizationId, {
+          key: "customer_name",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/column-definitions")
+        .set("Authorization", "Bearer test-token")
+        .send({ key: "customer_name", label: "Customer name", type: "string" });
+
+      expect(res.status).toBe(409);
+      // A string, not ApiCode.*, so this test loads on the pre-fix source.
+      expect(res.body.code).toBe("COLUMN_DEFINITION_KEY_TAKEN");
+      expect(res.body.message).toBe(
+        'Your organization already has a column definition with the key "customer_name". Choose another key.'
+      );
+      expect(res.body.details).toEqual({ key: "customer_name" });
+      const rows = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(columnDefinitions)
+        .where(
+          and(
+            eq(columnDefinitions.organizationId, organizationId),
+            eq(columnDefinitions.key, "customer_name")
+          )
+        );
+      expect(rows).toHaveLength(1);
+    });
+
+    it("lets a deleted column definition's key be used again", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      await (db as ReturnType<typeof drizzle>).insert(columnDefinitions).values(
+        createColumnDefinition(organizationId, {
+          key: "customer_name",
+          deleted: now,
+          deletedBy: "SYSTEM_TEST",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/column-definitions")
+        .set("Authorization", "Bearer test-token")
+        .send({ key: "customer_name", label: "Customer name", type: "string" });
+
+      expect(res.status).toBe(201);
+    });
+
+    it("allows a key another organization uses", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const other = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        "auth0|cd-dup-other"
+      );
+      await (db as ReturnType<typeof drizzle>).insert(columnDefinitions).values(
+        createColumnDefinition(other.organizationId, {
+          key: "customer_name",
+        }) as never
+      );
+
+      const res = await request(app)
+        .post("/api/column-definitions")
+        .set("Authorization", "Bearer test-token")
+        .send({ key: "customer_name", label: "Customer name", type: "string" });
+
+      expect(res.status).toBe(201);
+    });
+  });
+
   describe("PATCH /api/column-definitions/:id", () => {
     it("#745: a malformed body names the field", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
