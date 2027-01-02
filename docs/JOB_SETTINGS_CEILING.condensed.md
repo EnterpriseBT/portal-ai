@@ -37,7 +37,90 @@ Then `npm run lint`, `npm run type-check` in `apps/api`, `npm run format:check`,
 
 ## Smoke (manual, against your dev stack)
 
-1. **Regression proof** — backend: `npm run regression-proof` shows the new refusal cases failing on the pre-fix guard.
+### Regression proof
+
+- [ ] Proof reviewed — backend
+
+**Verdict: proven.** Base `origin/main`, merge base `0973cfe4`. Command: `npm run regression-proof -- --base origin/main`
+
+| Test | Result |
+|---|---|
+| `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_BULK_WORKER_CONCURRENCY above 2147483647 | caught |
+| `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_BULK above 2147483647 | caught |
+| `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_QUERY above 2147483647 | caught |
+| `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_PIPELINE above 2147483647 | caught |
+| `apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOB_ORG_DEFER_MS above 2147483647 | caught |
+
+16 other cases in these files passed on both sources.
+
+`apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_BULK_WORKER_CONCURRENCY above 2147483647, on the old source:
+
+```text
+Error: expect(received).toThrow(expected)
+
+Expected pattern: /JOBS_BULK_WORKER_CONCURRENCY must be a whole number from 1 to 2147483647 \(got 2147483648\)/
+
+Received function did not throw
+    at apps/api/src/__tests__/config/job-scheduling.config.test.ts:72:9
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_BULK above 2147483647, on the old source:
+
+```text
+Error: expect(received).toThrow(expected)
+
+Expected pattern: /JOBS_PER_ORG_CAP_BULK must be a whole number from 1 to 2147483647 \(got 2147483648\)/
+
+Received function did not throw
+    at apps/api/src/__tests__/config/job-scheduling.config.test.ts:72:9
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_QUERY above 2147483647, on the old source:
+
+```text
+Error: expect(received).toThrow(expected)
+
+Expected pattern: /JOBS_PER_ORG_CAP_QUERY must be a whole number from 1 to 2147483647 \(got 2147483648\)/
+
+Received function did not throw
+    at apps/api/src/__tests__/config/job-scheduling.config.test.ts:72:9
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOBS_PER_ORG_CAP_PIPELINE above 2147483647, on the old source:
+
+```text
+Error: expect(received).toThrow(expected)
+
+Expected pattern: /JOBS_PER_ORG_CAP_PIPELINE must be a whole number from 1 to 2147483647 \(got 2147483648\)/
+
+Received function did not throw
+    at apps/api/src/__tests__/config/job-scheduling.config.test.ts:72:9
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+`apps/api/src/__tests__/config/job-scheduling.config.test.ts` › assertJobSchedulingConfig (#1459) #1515: refuses a JOB_ORG_DEFER_MS above 2147483647, on the old source:
+
+```text
+Error: expect(received).toThrow(expected)
+
+Expected pattern: /JOB_ORG_DEFER_MS must be a whole number from 1 to 2147483647 \(got 2147483648\)/
+
+Received function did not throw
+    at apps/api/src/__tests__/config/job-scheduling.config.test.ts:72:9
+    at new Promise (<anonymous>)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+```
+
+### Walkthrough
+
+1. **Regression proof** — backend: review the section above.
 2. Stop the API, run it once with `JOB_ORG_DEFER_MS=2147483648 npm run dev` — backend: it refuses to boot, logging `JOB_ORG_DEFER_MS must be a whole number from 1 to 2147483647 (got 2147483648)`.
 3. Same with `JOBS_PER_ORG_CAP_QUERY=1e20` — backend: refused, naming `JOBS_PER_ORG_CAP_QUERY` and `got 100000000000000000000`.
 4. Same with `JOB_ORG_DEFER_MS=2147483647` — backend: boots normally (`/api/health` answers).
