@@ -76,27 +76,84 @@ Slot 2: web on http://localhost:3020, API on :3021 (`npm run dev` in this worktr
 | Test | Result |
 |---|---|
 | `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) drops heights, writing every row of the batch | errored on old source |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) stores it flat on another entity's records, by key | errored on old source |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) stores it flat on the source's own records | errored on old source |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) stores it flat on the records a column matches | errored on old source |
+| `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) accepts it as a constant, and still refuses text that isn't a shape | caught |
 | `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion converts a column holding a shape with a height, dropping the height (#1514) | caught |
 | `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion refuses conversion when a row holds a shape PostGIS would misread, and names only those rows (#1482) | caught |
 | `apps/api/src/__tests__/__integration__/routes/entity-record.router.integration.test.ts` › Entity Record Router — geometry writes (#757) a shape with a height is created and edited, and listed flat | caught |
-| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON | caught |
-| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps regardless of the geometry modifiers (matches on the type prefix) | caught |
-| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in the INSERT template, leaves others bare | caught |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › castValueExpr flattens a geometry before the cast its column's type checks | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › castValueExpr casts any other type directly | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps regardless of the geometry modifiers (matches on the type prefix) | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a text placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a numeric placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a boolean placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a date placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a timestamptz placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a jsonb placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a text[] placeholder bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection projects a geometry column as ST_AsGeoJSON in selectAllSql, others bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in the INSERT template, leaves others bare | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection emits ST_AsGeoJSON for a geometry value inside normalizedDataJsonbExpr | could not load on old source |
+| `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in a bulk INSERT too | could not load on old source |
 | `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with a null height | caught |
 | `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with null heights in a collection member | caught |
 
-353 other cases in these files passed on both sources.
+343 other cases in these files passed on both sources.
 
 `apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) drops heights, writing every row of the batch, on the old source:
 
 ```text
-Error: Failed query: INSERT INTO "er__f63b407b-52a4-407f-a20b-4f191f788f4d" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_boundary") VALUES ($1, $2, $3, $4, $5, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($6), 4326))), ($7, $8, $9, $10, $11, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($12), 4326))), ($13, $14, $15, $16, $17, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($18), 4326))), ($19, $20, $21, $22, $23, ST_MakeValid(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON($24), $25), 4326))), ($26, $27, $28, $29, $30, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($31), 4326))) ON CONFLICT ("entity_record_id") DO UPDATE SET "organization_id" = EXCLUDED."organization_id", "synced_at" = EXCLUDED."synced_at", "is_valid" = EXCLUDED."is_valid", "source_id" = EXCLUDED."source_id", "c_boundary" = EXCLUDED."c_boundary"
-params: er-flat,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-flat,{"type":"Point","coordinates":[1,2]},er-height,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-height,{"type":"Point","coordinates":[1,2,3]},er-some,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-some,{"type":"LineString","coordinates":[[0,0,5],[1,1]]},er-reprojected,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-reprojected,{"type":"Point","coordinates":[0,0,7],"spatialReference":{"wkid":102100}},3857,er-arcgis,c43dd9b4-82c9-460e-bb0f-b0c744a0fa70,1798868158300,true,er-arcgis,{"type":"LineString","coordinates":[[0,0],[1,1]]}
+Error: Failed query: INSERT INTO "er__5b65a4b9-6b8a-4b19-8983-427f39f90935" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_boundary") VALUES ($1, $2, $3, $4, $5, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($6), 4326))), ($7, $8, $9, $10, $11, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($12), 4326))), ($13, $14, $15, $16, $17, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($18), 4326))), ($19, $20, $21, $22, $23, ST_MakeValid(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON($24), $25), 4326))), ($26, $27, $28, $29, $30, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($31), 4326))) ON CONFLICT ("entity_record_id") DO UPDATE SET "organization_id" = EXCLUDED."organization_id", "synced_at" = EXCLUDED."synced_at", "is_valid" = EXCLUDED."is_valid", "source_id" = EXCLUDED."source_id", "c_boundary" = EXCLUDED."c_boundary"
+params: er-flat,e68dca47-6d50-4286-a43b-ee6c675a1d1c,1798915665876,true,er-flat,{"type":"Point","coordinates":[1,2]},er-height,e68dca47-6d50-4286-a43b-ee6c675a1d1c,1798915665876,true,er-height,{"type":"Point","coordinates":[1,2,3]},er-some,e68dca47-6d50-4286-a43b-ee6c675a1d1c,1798915665876,true,er-some,{"type":"LineString","coordinates":[[0,0,5],[1,1]]},er-reprojected,e68dca47-6d50-4286-a43b-ee6c675a1d1c,1798915665876,true,er-reprojected,{"type":"Point","coordinates":[0,0,7],"spatialReference":{"wkid":102100}},3857,er-arcgis,e68dca47-6d50-4286-a43b-ee6c675a1d1c,1798915665876,true,er-arcgis,{"type":"LineString","coordinates":[[0,0],[1,1]]}
     at processTicksAndRejections (node:internal/process/task_queues:103:5)
     at writeChunk (apps/api/src/db/repositories/wide-table.repository.ts:584:7)
     at apps/api/src/db/repositories/wide-table.repository.ts:615:9
     at WideTableRepository.upsertMany (apps/api/src/db/repositories/wide-table.repository.ts:598:7)
     at Object.<anonymous> (apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts:515:20)
+```
+
+`apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) stores it flat on another entity's records, by key, on the old source:
+
+```text
+Error: Failed query: WITH input_rows("src_id", "v_0") AS (  VALUES ('a', 'POINT Z (1 2 3)'), ('b', '{"type":"Point","coordinates":[3,4,5]}'), ('c', 'SRID=4326;LINESTRING ZM (0 0 1 9, 1 1 2 9)'), ('d', NULL)), upserted_records AS (  INSERT INTO "entity_records" (    "id", "organization_id", "connector_entity_id", "data", "source_id",     "checksum", "synced_at", "origin", "source_portal_id", "is_valid",     "created", "created_by"  )   SELECT     gen_random_uuid(),     '16814127-b8ba-47e6-8bb3-8b3fc3d2402f',     '412a8ab4-43c4-4cc5-8e0e-9c8c377f1e23',     jsonb_build_object('boundary', ST_AsGeoJSON(ir."v_0"::geometry(Geometry, 4326))::jsonb),     "src_id"::text,     md5("src_id"::text || '|' || 1798915669702::text),     1798915669702,     'portal'::entity_record_origin,     NULL,     true,     1798915669702,     'test-system'   FROM input_rows ir   ON CONFLICT ("connector_entity_id", "source_id") WHERE "deleted" IS NULL DO UPDATE SET     "data" = COALESCE("entity_records"."data", '{}'::jsonb) || EXCLUDED."data",     "synced_at" = EXCLUDED."synced_at",     "updated" = EXCLUDED."created",     "updated_by" = EXCLUDED."created_by"   RETURNING "id", "source_id") INSERT INTO "er__412a8ab4-43c4-4cc5-8e0e-9c8c377f1e23" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_boundary") SELECT ur."id", '16814127-b8ba-47e6-8bb3-8b3fc3d2402f', 1798915669702, true, ur."source_id", ir."v_0"::geometry(Geometry, 4326) FROM upserted_records ur JOIN input_rows ir ON ir."src_id"::text = ur."source_id" ON CONFLICT ("entity_record_id") DO UPDATE SET "c_boundary" = EXCLUDED."c_boundary", "synced_at" = EXCLUDED."synced_at"
+params: 
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at Function.upsertSuccesses (apps/api/src/services/bulk-transform.service.ts:986:5)
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts:1479:7)
+```
+
+`apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) stores it flat on the source's own records, on the old source:
+
+```text
+Error: Failed query: WITH input_rows("rid", "v_0") AS (  VALUES ('360902ef-a185-4818-b55a-2fecef918d68', 'POINT Z (1 2 3)'), ('94a0d801-4147-441c-8f3c-21fdb1be5ecb', '{"type":"Point","coordinates":[3,4,5]}'), ('44808006-58c0-4ec0-a8bb-cd1b97d4140f', 'SRID=4326;LINESTRING ZM (0 0 1 9, 1 1 2 9)'), ('9ac7395b-8f42-45bd-9dee-819c66a058cb', NULL)), updated_records AS (  UPDATE "entity_records" er SET     "data" = COALESCE(er."data", '{}'::jsonb) || jsonb_build_object('boundary', ST_AsGeoJSON(ir."v_0"::geometry(Geometry, 4326))::jsonb),     "synced_at" = 1798915669786, "updated" = 1798915669786, "updated_by" = 'test-system'   FROM input_rows ir   WHERE er."id" = ir."rid"     AND er."organization_id" = 'b75465dc-2f67-435d-9425-ec25e96733f1'     AND er."connector_entity_id" = '2bbd4e97-35f4-4ec2-bdc8-268e78311250'     AND er."deleted" IS NULL   RETURNING er."id", er."source_id", er."is_valid") INSERT INTO "er__2bbd4e97-35f4-4ec2-bdc8-268e78311250" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_boundary") SELECT ur."id", 'b75465dc-2f67-435d-9425-ec25e96733f1', 1798915669786, ur."is_valid", ur."source_id", ir."v_0"::geometry(Geometry, 4326) FROM updated_records ur JOIN input_rows ir ON ir."rid" = ur."id" ON CONFLICT ("entity_record_id") DO UPDATE SET "c_boundary" = EXCLUDED."c_boundary", "synced_at" = EXCLUDED."synced_at" RETURNING "entity_record_id"
+params: 
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at Function.updateInPlace (apps/api/src/services/bulk-transform.service.ts:1159:22)
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts:1497:7)
+```
+
+`apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) stores it flat on the records a column matches, on the old source:
+
+```text
+Error: Failed query: WITH input_rows("o", "k", "v_0") AS (  VALUES (0, 'a', 'POINT Z (1 2 3)'), (1, 'b', '{"type":"Point","coordinates":[3,4,5]}'), (2, 'c', 'SRID=4326;LINESTRING ZM (0 0 1 9, 1 1 2 9)'), (3, 'd', NULL)), joined AS (  SELECT m."entity_record_id" AS "rid", ir.* FROM "bulk_transform_staging"."bt_fa260034da3c4dd88b7f7a8c75b98d34_m0_0a1b2c3d" m   JOIN input_rows ir ON m."k" = ir."k"), matched AS (  SELECT DISTINCT ON ("rid") * FROM joined ORDER BY "rid", "o" DESC), unmatched_keys AS (  INSERT INTO "bulk_transform_staging"."bt_fa260034da3c4dd88b7f7a8c75b98d34_u0_0a1b2c3d" ("k")   SELECT DISTINCT ir."k" FROM input_rows ir   WHERE NOT EXISTS (SELECT 1 FROM joined j WHERE j."k" = ir."k")   ON CONFLICT DO NOTHING), updated_records AS (  UPDATE "entity_records" er SET     "data" = COALESCE(er."data", '{}'::jsonb) || jsonb_build_object('boundary', ST_AsGeoJSON(mt."v_0"::geometry(Geometry, 4326))::jsonb),     "synced_at" = 1798915669904, "updated" = 1798915669904, "updated_by" = 'test-system'   FROM matched mt   WHERE er."id" = mt."rid"     AND er."organization_id" = 'd4cfb319-ca44-4f2f-8a42-70f8cdae73fd'     AND er."connector_entity_id" = 'e2c37793-7d6c-4e64-8986-21a661ad02fc'     AND er."deleted" IS NULL   RETURNING er."id", er."source_id", er."is_valid"), wide_rows AS (  INSERT INTO "er__e2c37793-7d6c-4e64-8986-21a661ad02fc" ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_boundary")   SELECT ur."id", 'd4cfb319-ca44-4f2f-8a42-70f8cdae73fd', 1798915669904, ur."is_valid", ur."source_id", mt."v_0"::geometry(Geometry, 4326)   FROM updated_records ur JOIN matched mt ON mt."rid" = ur."id"   ON CONFLICT ("entity_record_id") DO UPDATE SET "c_boundary" = EXCLUDED."c_boundary", "synced_at" = EXCLUDED."synced_at") SELECT (SELECT count(DISTINCT "k") FROM joined)::int AS "keys_matched", (SELECT count(*) FROM updated_records)::int AS "records_updated"
+params: 
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at Function.fillByColumn (apps/api/src/services/bulk-transform.service.ts:1389:20)
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts:1522:9)
+```
+
+`apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts` › Wide-table geometry storage (#316) a bulk transform writing a shape with a height (#1514) accepts it as a constant, and still refuses text that isn't a shape, on the old source:
+
+```text
+Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: true
+Received: false
+    at Object.<anonymous> (apps/api/src/__tests__/__integration__/db/wide-table-geometry.integration.test.ts:1545:67)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
 ```
 
 `apps/api/src/__tests__/__integration__/routes/column-definition.router.integration.test.ts` › Column Definition Router PATCH json ↔ geometry conversion converts a column holding a shape with a height, dropping the height (#1514), on the old source:
@@ -147,39 +204,124 @@ Received: 500
     at processTicksAndRejections (node:internal/process/task_queues:103:5)
 ```
 
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › castValueExpr flattens a geometry before the cast its column's type checks, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › castValueExpr casts any other type directly, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
 `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON, on the old source:
 
 ```text
-Error: expect(received).toBe(expected) // Object.is equality
+  ● Test suite failed to run
 
-Expected: "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($1)), 4326))"
-Received: "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))"
-    at Object.<anonymous> (apps/api/src/__tests__/services/wide-table-statement.cache.test.ts:12:65)
-    at new Promise (<anonymous>)
-    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
 ```
 
 `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr wraps regardless of the geometry modifiers (matches on the type prefix), on the old source:
 
 ```text
-Error: expect(received).toBe(expected) // Object.is equality
+  ● Test suite failed to run
 
-Expected: "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($7)), 4326))"
-Received: "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326))"
-    at Object.<anonymous> (apps/api/src/__tests__/services/wide-table-statement.cache.test.ts:18:49)
-    at new Promise (<anonymous>)
-    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a text placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a numeric placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a boolean placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a date placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a timestamptz placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a jsonb placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › writePlaceholderExpr leaves a text[] placeholder bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection projects a geometry column as ST_AsGeoJSON in selectAllSql, others bare, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
 ```
 
 `apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in the INSERT template, leaves others bare, on the old source:
 
 ```text
-Error: expect(received).toContain(expected) // indexOf
+  ● Test suite failed to run
 
-Expected substring: "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON("
-Received string:    "INSERT INTO \"er__ent-geo\" (\"entity_record_id\", \"organization_id\", \"synced_at\", \"is_valid\", \"source_id\", \"c_amount\", \"c_boundary\") VALUES ($1, $2, $3, $4, $5, $6, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326))) ON CONFLICT (\"entity_record_id\") DO UPDATE SET \"organization_id\" = EXCLUDED.\"organization_id\", \"synced_at\" = EXCLUDED.\"synced_at\", \"is_valid\" = EXCLUDED.\"is_valid\", \"source_id\" = EXCLUDED.\"source_id\", \"c_amount\" = EXCLUDED.\"c_amount\", \"c_boundary\" = EXCLUDED.\"c_boundary\""
-    at Object.<anonymous> (apps/api/src/__tests__/services/wide-table-statement.cache.test.ts:86:36)
-    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection emits ST_AsGeoJSON for a geometry value inside normalizedDataJsonbExpr, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
+```
+
+`apps/api/src/__tests__/services/wide-table-statement.cache.test.ts` › WideTableStatementCache geometry projection wraps the geometry placeholder in a bulk INSERT too, on the old source:
+
+```text
+  ● Test suite failed to run
+
+    SyntaxError: The requested module '../../services/wide-table-statement.cache.js' does not provide an export named 'castValueExpr'
 ```
 
 `apps/web/src/__tests__/record-field-serialization.test.ts` › serializeRecordFields accepts a geometry with a null height, on the old source:
