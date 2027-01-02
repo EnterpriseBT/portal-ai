@@ -12,6 +12,7 @@ import { wideTableColumnsRepo } from "../db/repositories/wide-table-columns.repo
 import { fieldMappingsRepo } from "../db/repositories/field-mappings.repository.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 import { db } from "../db/client.js";
+import { readShapeSql } from "../utils/geojson-coordinates.util.js";
 
 /** Wide-table column information used to build statements. */
 export interface WideTableCachedColumn {
@@ -141,12 +142,13 @@ function isGeometryPgType(pgType: string): boolean {
 /**
  * SQL expression wrapping the bound placeholder `$index` for a column's pg
  * type (#316). Default: the bare placeholder. Geometry: parse the bound
- * GeoJSON, stamp SRID 4326, and repair invalid rings — so a bound JSON value
- * becomes a valid geometry on write. Used by every INSERT tuple.
+ * GeoJSON, drop any height (#1514), stamp SRID 4326, and repair invalid rings,
+ * so a bound JSON value becomes a valid geometry on write. Used by every
+ * INSERT tuple.
  */
 export function writePlaceholderExpr(pgType: string, index: number): string {
   return isGeometryPgType(pgType)
-    ? `ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($${index}), 4326))`
+    ? `ST_MakeValid(ST_SetSRID(${readShapeSql(`$${index}`)}, 4326))`
     : `$${index}`;
 }
 

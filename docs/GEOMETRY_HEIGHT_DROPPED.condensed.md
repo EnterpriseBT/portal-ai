@@ -39,9 +39,9 @@ Refusing would lose a usable position over a value the app has nowhere to keep, 
 ## Plan — 1 slice
 
 **Files**
-- Edit: `wide-table-statement.cache.ts` — one exported helper that builds the write expression; `writePlaceholderExpr` uses it.
-- Edit: `wide-table.repository.ts` and `wide-table-reconciler.service.ts` — use the helper.
-- Edit: `geojson-coordinates.util.ts` — check two values, not three.
+- Edit: `geojson-coordinates.util.ts` — one helper that reads a shape flat, and check two values, not three.
+- Edit: `wide-table-statement.cache.ts`, `wide-table.repository.ts` and `wide-table-reconciler.service.ts` — use the helper.
+- Edit: `rest-api/geometry.util.ts` — remove `withoutHeights`, which the helper makes redundant. Its test case moves to the batch test.
 - Edit: `record-field-serialization.util.ts` (web) — the same.
 - Edit: the Geometry entry in `packages/core/src/content/glossary.util.ts` — heights aren't kept.
 - New: `release-notes/unreleased/1514-geometry-height-dropped.md` — `kind: fix`.

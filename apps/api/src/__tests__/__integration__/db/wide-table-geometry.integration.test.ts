@@ -458,6 +458,98 @@ describe("Wide-table geometry storage (#316)", () => {
     expect(lat).toBeLessThan(41);
   });
 
+  // #1514: one shape with a height used to fail every row in its batch.
+  it("drops heights, writing every row of the batch", async () => {
+    await reconciler.reconcileEntity(entityId, db);
+    const stmt = await statementCache.get(entityId, db);
+    const geomCol = stmt.columns[0].columnName;
+    const now = Date.now();
+    const shapes: Record<string, unknown> = {
+      "er-flat": { type: "Point", coordinates: [1, 2] },
+      "er-height": { type: "Point", coordinates: [1, 2, 3] },
+      "er-some": {
+        type: "LineString",
+        coordinates: [
+          [0, 0, 5],
+          [1, 1],
+        ],
+      },
+      "er-reprojected": {
+        type: "Point",
+        coordinates: [0, 0, 7],
+        spatialReference: { wkid: 102100 },
+      },
+      // An empty height is normal in ArcGIS data.
+      "er-arcgis": {
+        paths: [
+          [
+            [0, 0, null],
+            [1, 1, "NaN"],
+          ],
+        ],
+      },
+    };
+    for (const [id, geom] of Object.entries(shapes)) {
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.entityRecords)
+        .values({
+          id,
+          organizationId: orgId,
+          connectorEntityId: entityId,
+          data: { boundary: geom },
+          sourceId: id,
+          checksum: `chk-${id}`,
+          syncedAt: now,
+          origin: "sync",
+          validationErrors: null,
+          isValid: true,
+          created: now,
+          createdBy: "test-system",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+    }
+
+    const result = await new WideTableRepository(statementCache).upsertMany(
+      entityId,
+      Object.entries(shapes).map(([id, geom]) => ({
+        entity_record_id: id,
+        organization_id: orgId,
+        synced_at: now,
+        is_valid: true,
+        source_id: id,
+        [geomCol]: geom,
+      })),
+      db
+    );
+    expect(result).toEqual({ repaired: 0, rejected: [] });
+
+    const rows = (await connection.unsafe(
+      stmt.selectAllSql
+    )) as unknown as Array<Record<string, unknown>>;
+    const stored = new Map(
+      rows.map((r) => [
+        r.entity_record_id,
+        (r[geomCol] as { coordinates: unknown }).coordinates,
+      ])
+    );
+    expect(Object.fromEntries(stored)).toEqual({
+      "er-flat": [1, 2],
+      "er-height": [1, 2],
+      "er-some": [
+        [0, 0],
+        [1, 1],
+      ],
+      "er-reprojected": [0, 0],
+      "er-arcgis": [
+        [0, 0],
+        [1, 1],
+      ],
+    });
+  });
+
   it("rejects a source whose SRID PostGIS does not know", async () => {
     await reconciler.reconcileEntity(entityId, db);
     const stmt = await statementCache.get(entityId, db);

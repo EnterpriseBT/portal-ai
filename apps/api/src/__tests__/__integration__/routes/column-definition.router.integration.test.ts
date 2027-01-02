@@ -1762,6 +1762,23 @@ describe("Column Definition Router", () => {
       expect(await gistIndexCount(entityId)).toBe(1);
     });
 
+    it("converts a column holding a shape with a height, dropping the height (#1514)", async () => {
+      const { entityId, colDefId, geomCol } = await seedJsonColumnWithRows([
+        { type: "Point", coordinates: [1, 2, 3] },
+      ]);
+
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDefId}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ type: "geometry" });
+
+      expect(res.status).toBe(200);
+      const rows = await connection.unsafe(
+        `SELECT ST_AsText("${geomCol}") AS shape FROM "er__${entityId}"`
+      );
+      expect(rows.map((r) => r.shape)).toEqual(["POINT(1 2)"]);
+    });
+
     it("refuses conversion when a row holds unparseable GeoJSON (422, untouched)", async () => {
       const { entityId, colDefId, geomCol } = await seedJsonColumnWithRows([
         VALID,

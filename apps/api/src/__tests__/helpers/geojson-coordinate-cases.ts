@@ -6,7 +6,6 @@
  */
 export const MISREAD_SHAPES: Array<[name: string, json: string]> = [
   ["a null coordinate", '{"type":"Point","coordinates":[null,0]}'],
-  ["a null height", '{"type":"Point","coordinates":[1,2,null]}'],
   ["text", '{"type":"Point","coordinates":["abc",0]}'],
   ["number-like text", '{"type":"Point","coordinates":["5",0]}'],
   ["a boolean", '{"type":"Point","coordinates":[true,0]}'],
@@ -56,7 +55,15 @@ export const MISREAD_SHAPES: Array<[name: string, json: string]> = [
 export const SOUND_SHAPES: Array<[name: string, json: string]> = [
   ["a point", '{"type":"Point","coordinates":[-111.9,40.7]}'],
   ["a point with a height", '{"type":"Point","coordinates":[1,2,3]}'],
-  // The reader ignores a fourth value, so a null one misplaces nothing.
+  // A height is dropped on write (#1514), so a bad one misplaces nothing.
+  ["a null height", '{"type":"Point","coordinates":[1,2,null]}'],
+  ["a text height", '{"type":"Point","coordinates":[1,2,"abc"]}'],
+  ["a height past any double", '{"type":"Point","coordinates":[1,2,1e400]}'],
+  [
+    "a line with a height on some positions",
+    '{"type":"LineString","coordinates":[[0,0,5],[1,1],[2,2,null]]}',
+  ],
+  // The reader ignores a fourth value.
   ["a null fourth value", '{"type":"Point","coordinates":[1,2,3,null]}'],
   ["a large number", '{"type":"Point","coordinates":[20037508.34,1e18]}'],
   ["an empty point", '{"type":"Point","coordinates":[]}'],

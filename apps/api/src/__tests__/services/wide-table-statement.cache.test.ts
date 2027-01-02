@@ -8,15 +8,15 @@ import {
 // ── writePlaceholderExpr (#316) ──────────────────────────────────────
 
 describe("writePlaceholderExpr", () => {
-  it("wraps a geometry placeholder to parse + constrain + repair GeoJSON", () => {
+  it("wraps a geometry placeholder to parse + flatten + constrain + repair GeoJSON", () => {
     expect(writePlaceholderExpr("geometry(Geometry, 4326)", 1)).toBe(
-      "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))"
+      "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($1)), 4326))"
     );
   });
 
   it("wraps regardless of the geometry modifiers (matches on the type prefix)", () => {
     expect(writePlaceholderExpr("geometry", 7)).toBe(
-      "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($7), 4326))"
+      "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON($7)), 4326))"
     );
   });
 
@@ -84,7 +84,7 @@ describe("WideTableStatementCache geometry projection", () => {
     const stmt = await buildCache().get(ENTITY);
     expect(stmt.insertSqlTemplate).toContain("ST_GeomFromGeoJSON($");
     expect(stmt.insertSqlTemplate).toContain(
-      "ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON("
+      "ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON("
     );
   });
 

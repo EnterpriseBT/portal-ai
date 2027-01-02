@@ -3273,6 +3273,60 @@ describe("Entity Record Router — geometry writes (#757)", () => {
     });
   });
 
+  // #1514: the column holds no height, and the write failed with a 500.
+  it("a shape with a height is created and edited, and listed flat", async () => {
+    const { connectorEntityId } = await seedGeometryEntity();
+    const listed = async () => {
+      const list = await request(app)
+        .get(recordsUrl(connectorEntityId))
+        .set("Authorization", "Bearer test-token");
+      return list.body.payload.records.map(
+        (r: { normalizedData: { geom: unknown } }) => r.normalizedData.geom
+      );
+    };
+
+    const created = await request(app)
+      .post(recordsUrl(connectorEntityId))
+      .set("Authorization", "Bearer test-token")
+      .send({
+        normalizedData: {
+          name: "High",
+          geom: { type: "Point", coordinates: [-111.9, 40.7, 1300] },
+        },
+      });
+    expect(created.status).toBe(201);
+    expect(await listed()).toEqual([
+      { type: "Point", coordinates: [-111.9, 40.7] },
+    ]);
+
+    const edited = await request(app)
+      .patch(
+        `${recordsUrl(connectorEntityId)}/${created.body.payload.record.id}`
+      )
+      .set("Authorization", "Bearer test-token")
+      .send({
+        normalizedData: {
+          geom: {
+            type: "LineString",
+            coordinates: [
+              [0, 0, 5],
+              [1, 1, null],
+            ],
+          },
+        },
+      });
+    expect(edited.status).toBe(200);
+    expect(await listed()).toEqual([
+      {
+        type: "LineString",
+        coordinates: [
+          [0, 0],
+          [1, 1],
+        ],
+      },
+    ]);
+  });
+
   // #1482: PostGIS reads a null coordinate as 0, so each was saved there.
   describe("a null coordinate", () => {
     const NULL_POINT = { type: "Point", coordinates: [null, 0] };

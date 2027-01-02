@@ -153,7 +153,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Geometry",
     category: GlossaryCategory.DataModeling,
     definition:
-      "A column type holding a shape — a point, line, or polygon — in the WGS84 (EPSG:4326) coordinate system. Imported geometry (e.g. an ArcGIS parcel boundary) is normalized to this type so it can be queried spatially and drawn on a map.",
+      "A column type holding a shape — a point, line, or polygon — in the WGS84 (EPSG:4326) coordinate system. Imported geometry (e.g. an ArcGIS parcel boundary) is normalized to this type so it can be queried spatially and drawn on a map. Shapes are flat: a height in the source is dropped.",
     example:
       "A parcels entity has a `boundary` geometry column; the agent computes areas with PostGIS `ST_*` SQL and renders it as a map visualization.",
     relatedTerms: ["Data Types", "Map Visualization", "Column Definition"],
