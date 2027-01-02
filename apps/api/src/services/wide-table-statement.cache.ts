@@ -180,6 +180,17 @@ export function projectColumnAs(
 }
 
 /**
+ * `expr`, a value a bulk transform computed, cast to its column's pg type. A
+ * geometry arrives as PostGIS text or GeoJSON, and loses any height first
+ * (#1514): the column's type refuses one, failing the whole statement.
+ */
+export function castValueExpr(expr: string, pgType: string): string {
+  return isGeometryPgType(pgType)
+    ? `ST_Force2D(${expr}::geometry)::${pgType}`
+    : `${expr}::${pgType}`;
+}
+
+/**
  * Read-value expression for a column reference (#316) — the value form used
  * inside `jsonb_build_object`. Geometry becomes GeoJSON; everything else is
  * the bare reference.

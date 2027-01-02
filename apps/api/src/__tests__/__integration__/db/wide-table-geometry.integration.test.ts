@@ -1373,4 +1373,177 @@ describe("Wide-table geometry storage (#316)", () => {
       }
     );
   });
+
+  describe("a bulk transform writing a shape with a height (#1514)", () => {
+    const SHAPE = "c_boundary";
+    const KEY = "c_parcel";
+    const PASS = "0a1b2c3d";
+    /** As a SQL projection, a GeoJSON value and a line that isn't flat. */
+    const VALUES = [
+      ["a", "POINT Z (1 2 3)"],
+      ["b", { type: "Point", coordinates: [3, 4, 5] }],
+      ["c", "SRID=4326;LINESTRING ZM (0 0 1 9, 1 1 2 9)"],
+      ["d", null],
+    ] as const;
+    const FLAT = [
+      ["a", "SRID=4326;POINT(1 2)", { type: "Point", coordinates: [1, 2] }],
+      ["b", "SRID=4326;POINT(3 4)", { type: "Point", coordinates: [3, 4] }],
+      [
+        "c",
+        "SRID=4326;LINESTRING(0 0,1 1)",
+        {
+          type: "LineString",
+          coordinates: [
+            [0, 0],
+            [1, 1],
+          ],
+        },
+      ],
+      ["d", null, null],
+    ];
+
+    beforeEach(async () => {
+      const now = Date.now();
+      const audit = {
+        created: now,
+        createdBy: "test-system",
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      };
+      const dbTyped = db as ReturnType<typeof drizzle>;
+      const columnDefinitionId = generateId();
+      await dbTyped.insert(schema.columnDefinitions).values({
+        id: columnDefinitionId,
+        organizationId: orgId,
+        key: "parcel",
+        label: "Parcel",
+        type: "string",
+        system: false,
+        ...audit,
+      } as never);
+      await dbTyped.insert(schema.fieldMappings).values({
+        id: generateId(),
+        organizationId: orgId,
+        connectorEntityId: entityId,
+        columnDefinitionId,
+        sourceField: "parcel",
+        isPrimaryKey: false,
+        normalizedKey: "parcel",
+        required: false,
+        ...audit,
+      } as never);
+      await reconciler.reconcileEntity(entityId, db);
+    });
+
+    const upsert = (
+      successes: Array<{ sourceKey: string; value: Record<string, unknown> }>
+    ) =>
+      BulkTransformService.upsertSuccesses({
+        targetConnectorEntityId: entityId,
+        organizationId: orgId,
+        jobId: generateId(),
+        successes,
+        userId: "test-system",
+        sourcePortalId: null,
+      });
+
+    /** Records `a` to `d`, each with its own key and no shape. */
+    const seedRecords = () =>
+      upsert(
+        VALUES.map(([key]) => ({ sourceKey: key, value: { [KEY]: key } }))
+      );
+
+    /** Each record's stored shape, and the shape in its data. */
+    const stored = async () =>
+      (
+        (await db.execute(sql`
+          SELECT w."source_id", ST_AsEWKT(w.${sql.identifier(SHAPE)}) AS shape,
+            er."data"->'boundary' AS data
+          FROM ${sql.identifier(`er__${entityId}`)} w
+          JOIN "entity_records" er ON er."id" = w."entity_record_id"
+          ORDER BY w."source_id"
+        `)) as unknown as Array<{
+          source_id: string;
+          shape: string | null;
+          data: { type: string; coordinates: unknown } | null;
+        }>
+      ).map((r) => [
+        r.source_id,
+        r.shape,
+        r.data && { type: r.data.type, coordinates: r.data.coordinates },
+      ]);
+
+    it("stores it flat on another entity's records, by key", async () => {
+      await upsert(
+        VALUES.map(([key, shape]) => ({
+          sourceKey: key,
+          value: { [SHAPE]: shape },
+        }))
+      );
+      expect(await stored()).toEqual(FLAT);
+    });
+
+    it("stores it flat on the source's own records", async () => {
+      await seedRecords();
+      const rows = await (db as ReturnType<typeof drizzle>)
+        .select({
+          id: schema.entityRecords.id,
+          sourceId: schema.entityRecords.sourceId,
+        })
+        .from(schema.entityRecords)
+        .where(eq(schema.entityRecords.connectorEntityId, entityId));
+      await BulkTransformService.updateInPlace({
+        connectorEntityId: entityId,
+        organizationId: orgId,
+        jobId: generateId(),
+        successes: VALUES.map(([key, shape]) => ({
+          recordId: rows.find((r) => r.sourceId === key)!.id,
+          value: { [SHAPE]: shape },
+        })),
+        userId: "test-system",
+      });
+      expect(await stored()).toEqual(FLAT);
+    });
+
+    it("stores it flat on the records a column matches", async () => {
+      await seedRecords();
+      const jobId = generateId();
+      try {
+        await BulkTransformService.buildMatchTables({
+          jobId,
+          pass: PASS,
+          organizationId: orgId,
+          matchBy: [
+            { targetConnectorEntityId: entityId, column: KEY, pgType: "text" },
+          ],
+        });
+        await BulkTransformService.fillByColumn({
+          targetConnectorEntityId: entityId,
+          organizationId: orgId,
+          jobId,
+          matchIndex: 0,
+          pass: PASS,
+          pgType: "text",
+          successes: VALUES.map(([key, shape]) => ({
+            sourceKey: key,
+            value: { [SHAPE]: shape },
+          })),
+          userId: "test-system",
+        });
+      } finally {
+        await BulkTransformService.dropMatchTables(jobId, PASS);
+      }
+      expect(await stored()).toEqual(FLAT);
+    });
+
+    it("accepts it as a constant, and still refuses text that isn't a shape", async () => {
+      const type = "geometry(Geometry, 4326)";
+      const can = (value: string) =>
+        BulkTransformService.canCastConstant(value, type);
+      expect(await can('{"type":"Point","coordinates":[1,2,3]}')).toBe(true);
+      expect(await can("not a shape")).toBe(false);
+    });
+  });
 });

@@ -1,9 +1,24 @@
 import { describe, it, expect } from "@jest/globals";
 
 import {
+  castValueExpr,
   writePlaceholderExpr,
   WideTableStatementCache,
 } from "../../services/wide-table-statement.cache.js";
+
+// ── castValueExpr (#1514) ────────────────────────────────────────────
+
+describe("castValueExpr", () => {
+  it("flattens a geometry before the cast its column's type checks", () => {
+    expect(castValueExpr('ir."v_0"', "geometry(Geometry, 4326)")).toBe(
+      'ST_Force2D(ir."v_0"::geometry)::geometry(Geometry, 4326)'
+    );
+  });
+
+  it("casts any other type directly", () => {
+    expect(castValueExpr('ir."v_0"', "numeric")).toBe('ir."v_0"::numeric');
+  });
+});
 
 // ── writePlaceholderExpr (#316) ──────────────────────────────────────
 
